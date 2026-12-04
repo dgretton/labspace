@@ -1,0 +1,80 @@
+// UI intent heuristics, not measurement-noise or tracking-quality estimates.
+import {transformPoint} from './point.mjs';
+export const INPUT_POLICY=Object.freeze({refractory_ms:1000,max_frame_gap_ms:250,volume_ms:500,dwell_ms:450,dwell_radius_m:.006,open_ms:200,closed_ms:100,open_m:.04,closed_m:.025,gaze_ms:700,volume:{x:[-.5,.5],y:[-.65,.35],z:[-.8,-.1]}});
+const length=a=>Math.hypot(...a), sub=(a,b)=>a.map((v,i)=>v-b[i]);
+const dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0);
+export function headLocal(point,head){const [x,y,z,w]=head.quaternion_xyzw;return transformPoint({position_m:[0,0,0],quaternion_xyzw:[-x,-y,-z,w]},sub(point,head.position_m));}
+export class PinchIntent {
+  constructor(now=0){this.reset(now,'Start');}
+  reset(now,reason='Transition'){this.since=now;this.lastUpdate=null;this.ids=null;this.volumeAt=null;this.dwellAt=null;this.anchor=null;this.openAt=null;this.closedAt=null;this.phase='unknown';this.intent=null;this.reason=reason;this.latch=false;}
+  update({now,right,left,head,ids,intent='capture',fresh=true}){
+    if(this.lastUpdate!==null&&now-this.lastUpdate>INPUT_POLICY.max_frame_gap_ms)this.reset(now,'Frame gap');
+    if(!right||!left||!head){this.reset(now,'Both hands and viewer must be available');return {progress:0,reason:this.reason};}
+    if(this.ids!==ids){this.reset(now,'Source transition');this.ids=ids;}
+    this.lastUpdate=now;
+    if(this.intent!==intent){this.intent=intent;this.dwellAt=now;this.anchor=[...right];this.openAt=null;this.phase='unknown';}
+    const local=headLocal(left.wrist,head),v=INPUT_POLICY.volume;
+    const inside=local.every((n,i)=>n>=[v.x,v.y,v.z][i][0]&&n<=[v.x,v.y,v.z][i][1]);
+    if(inside)this.volumeAt??=now;else this.volumeAt=null;
+    if(intent==='capture'&&(!this.anchor||length(sub(right,this.anchor))>INPUT_POLICY.dwell_radius_m)){this.anchor=[...right];this.dwellAt=now;}
+    const dwellMs=intent==='capture'?INPUT_POLICY.dwell_ms:INPUT_POLICY.gaze_ms;
+    const dwell=(now-this.dwellAt)/dwellMs,volume=this.volumeAt===null?0:(now-this.volumeAt)/INPUT_POLICY.volume_ms;
+    const settled=(now-this.since)/INPUT_POLICY.refractory_ms;
+    const ready=dwell>=1&&volume>=1&&settled>=1;
+    const distance=length(sub(left.thumb,left.index));
+    let action=null,rejected=null;
+    if(distance>=INPUT_POLICY.open_m){
+      this.openAt??=now;this.phase='open';this.closedAt=null;
+    }else if(distance<=INPUT_POLICY.closed_m){
+      if(this.phase==='open'){
+        this.latch=ready&&this.openAt!==null&&now-this.openAt>=INPUT_POLICY.open_ms;
+        this.closedAt=now;this.phase='closing';
+      }else if(this.phase==='unknown'){
+        this.phase='held';rejected='Open left pinch before closing';
+      }
+      if(this.phase==='closing'&&now-this.closedAt>=INPUT_POLICY.closed_ms){
+        if(this.latch&&ready&&(intent!=='capture'||fresh))action=intent;
+        else rejected=!(this.latch&&ready)?'Pinch before dwell/volume/open/refractory arming':'No fresh right-hand measurement';
+        this.phase='held';this.openAt=null;this.anchor=null;this.dwellAt=now;
+      }
+    }else if(this.phase==='open'){this.phase='unknown';this.openAt=null;
+    }else if(this.phase==='closing'){
+      this.phase='held';this.openAt=null;rejected='Pinch did not stay closed';
+    }
+    const openReady=this.openAt!==null&&now-this.openAt>=INPUT_POLICY.open_ms;
+    this.reason=!inside?'Hold left hand in front':settled<1?'Wait after transition':volume<1?'Hold left hand in front briefly':dwell<1?(intent==='capture'?'Hold right fingertip still':'Look at control to arm'):!openReady?'Open left pinch':'Armed · pinch once';
+    return {action,rejected,progress:Math.max(0,Math.min(1,dwell,volume,settled,openReady?1:0)),reason:this.reason,inside};
+  }
+}
+
+// Panel is fixed in world space until the wearer moves away or turns far away.
+// Only then does it smoothly approach a new world anchor. Pitch/roll are not copied.
+export class PanelAnchor {
+  constructor(){this.reset();}
+  reset(){this.position=null;this.goal=null;this.yaw=0;this.goalYaw=0;this.time=null;this.control=null;this.controlAt=0;}
+  update(head,now){
+    const forward=sub(transformPoint(head,[0,0,-1]),head.position_m);
+    const n=Math.hypot(forward[0],forward[2]);
+    if(n<.001)return this.matrix();
+    const flat=[forward[0]/n,0,forward[2]/n],desired=head.position_m.map((x,i)=>x+flat[i]*1.25+(i===1?-.15:0));
+    const desiredYaw=Math.atan2(-flat[0],-flat[2]);
+    if(!this.position){this.position=desired;this.goal=[...desired];this.yaw=this.goalYaw=desiredYaw;}
+    const toPanel=sub(this.position,head.position_m),distance=length(toPanel);
+    if(distance>.0&&(dot(toPanel,flat)/distance<Math.cos(Math.PI/3)||distance>1.9||distance<.65||Math.abs(toPanel[1])>.7)){this.goal=desired;this.goalYaw=desiredYaw;}
+    const dt=this.time===null?0:Math.max(0,Math.min(100,now-this.time))/1000,alpha=1-Math.exp(-dt/.5);
+    this.position=this.position.map((x,i)=>x+alpha*(this.goal[i]-x));
+    const delta=Math.atan2(Math.sin(this.goalYaw-this.yaw),Math.cos(this.goalYaw-this.yaw));this.yaw+=alpha*delta;this.time=now;
+    return this.matrix();
+  }
+  matrix(){if(!this.position)return null;const c=Math.cos(this.yaw),s=Math.sin(this.yaw),[x,y,z]=this.position;return [c,0,-s,0,0,1,0,0,s,0,c,0,x,y,z,1];}
+  aim(head,now){
+    const m=this.update(head,now);if(!m)return {control:null,ready:false};
+    const normal=[m[8],m[9],m[10]],right=[m[0],m[1],m[2]],ray=sub(transformPoint(head,[0,0,-1]),head.position_m),denom=dot(ray,normal);
+    let control=null;
+    if(Math.abs(denom)>1e-8){const t=dot(sub(this.position,head.position_m),normal)/denom;
+      if(t>0){const delta=sub(head.position_m.map((v,i)=>v+t*ray[i]),this.position),x=dot(delta,right),y=delta[1];
+        if(Math.abs(x)<=.55&&y>=-.25&&y<=-.14)control=['redo','plane','done'][Math.min(2,Math.floor((x+.55)/(.55*2/3)))];}}
+    if(control!==this.control){this.control=control;this.controlAt=now;}
+    return {control,ready:!!control&&now-this.controlAt>=INPUT_POLICY.gaze_ms};
+  }
+}

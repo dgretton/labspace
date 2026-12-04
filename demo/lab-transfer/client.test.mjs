@@ -3,9 +3,9 @@ import fs from 'node:fs/promises';
 import vm from 'node:vm';
 import {webcrypto,createHash} from 'node:crypto';
 const pause=()=>new Promise(r=>setTimeout(r,5));
-async function fixture({lateStart=false,uploadFailure=false,referenceFailure=false,phase='preparing'}={}) {
- const nodes=Object.fromEntries(['mode','cal','planeFirst','start','capture','plane','stop','exit','export','status','canvas'].map(k=>[k,{disabled:false,value:'stylus',checked:false,textContent:''}]));nodes.start.disabled=true;
- const events={},resets={},uploads=[],downloads=[],timers=[],stops=[];let callback,now=0,ended=0,finishStart;
+async function fixture({lateStart=false,uploadFailure=false,eventFailure=false,referenceFailure=false,phase='preparing'}={}) {
+ const nodes=Object.fromEntries(['mode','cal','planeFirst','start','capture','plane','redo','stop','exit','export','status','canvas'].map(k=>[k,{disabled:false,value:'stylus',checked:false,textContent:''}]));nodes.start.disabled=true;
+ const events={},resets={},uploads=[],diagnostics=[],downloads=[],timers=[],stops=[];let callback,now=0,ended=0,finishStart;
  const identity=Array.from({length:16},(_,i)=>i%5===0?1:0);
  const pose=()=>({transform:{position:{x:.1,y:1,z:-.4},orientation:{x:0,y:0,z:0,w:1},matrix:identity,inverse:{matrix:identity}},emulatedPosition:false});
  const xr={inputSources:[],visibilityState:'visible',renderState:{baseLayer:{framebuffer:{},getViewport:()=>({x:0,y:0,width:100,height:100})}},addEventListener:(k,f)=>events[k]=f,requestReferenceSpace:async()=>{if(referenceFailure)throw Error('no reference');return {addEventListener:(k,f)=>resets[k]=f};},requestAnimationFrame:f=>callback=f,updateRenderState(){},end:async()=>{ended++;events.end?.();}};
@@ -14,17 +14,18 @@ async function fixture({lateStart=false,uploadFailure=false,referenceFailure=fal
   let out;if(path==='/session')out={session:'s',phase,duration_s:180};
   else if(path==='/start'){if(lateStart)await new Promise(r=>finishStart=r);const b=JSON.parse(opt.body);out={...b,duration_s:180};}
   else if(path==='/stop'){stops.push(JSON.parse(opt.body));out={phase:'closed'};}
+  else if(path==='/events'){const b=JSON.parse(opt.body);diagnostics.push(b);if(eventFailure)throw Error('event link failure');out={session:b.session,owner:b.owner,seq:b.seq,sha256:createHash('sha256').update(opt.body).digest('hex')};}
   else if(path==='/ingest'){const b=JSON.parse(opt.body);uploads.push(b);if(uploadFailure)throw Error('network failure');out={session:b.session,owner:b.owner,seq:b.seq,sha256:createHash('sha256').update(opt.body).digest('hex')};}
   else throw Error('Unexpected request');return {ok:true,json:async()=>out};
  }});
- const modules=new Map();async function load(n){if(modules.has(n))return modules.get(n);const m=new vm.SourceTextModule(await fs.readFile(new URL(n,import.meta.url),'utf8'),{context:env});modules.set(n,m);await m.link(load);return m;}
- await (await load('./client.mjs')).evaluate();
- function frame(t,{handPoseIndex=t,invalidHand=false}={}){now=t;const viewer=pose();viewer.views=[{projectionMatrix:identity,transform:{inverse:{matrix:identity}}}];callback(t,{session:xr,getViewerPose:()=>viewer,getPose:()=>pose(),getJointPose:space=>({...pose(),transform:{...pose().transform,position:{x:space.i*.01+handPoseIndex*.0001,y:1,z:-.4}},radius:invalidHand?0:.01})});}
+ const modules=new Map();function load(n){if(!modules.has(n))modules.set(n,fs.readFile(new URL(n,import.meta.url),'utf8').then(code=>new vm.SourceTextModule(code,{context:env})));return modules.get(n);}
+ const entry=await load('./client.mjs');await entry.link(load);await entry.evaluate();
+ function frame(t,{handPoseIndex=t,invalidHand=false,interaction=false,pinch=false,leftOut=false,headQ=null}={}){now=t;const viewer=pose();if(headQ)viewer.transform.orientation={x:headQ[0],y:headQ[1],z:headQ[2],w:headQ[3]};viewer.views=[{projectionMatrix:identity,transform:{inverse:{matrix:identity}}}];callback(t,{session:xr,getViewerPose:()=>viewer,getPose:()=>pose(),getJointPose:space=>{let p={x:space.i*.01+handPoseIndex*.0001,y:1,z:-.4};if(interaction){p=space.side==='left'?{x:.1+space.i*.003,y:leftOut?-.5:.8,z:-.8}:{x:.3+space.i*.003+t*.0000001,y:.9,z:-.85};if(space.side==='right'&&space.name==='index-finger-tip')p={x:.4,y:.9,z:-.85};if(space.side==='left'&&space.name==='thumb-tip')p={x:.15,y:.8,z:-.8};if(space.side==='left'&&space.name==='index-finger-tip')p={x:.15+(pinch?.01:.06),y:.8,z:-.8};}return {...pose(),transform:{...pose().transform,position:p},radius:invalidHand?0:.01};}});}
  const controller=()=>({handedness:'left',profiles:['fixture'],targetRayMode:'tracked-pointer',gripSpace:{},gamepad:{buttons:[]}});
  async function journal(){for(let i=0;i<12;i++)await pause();nodes.export.onclick();return JSON.parse(await downloads.at(-1).text());}
  const names=['wrist',...['metacarpal','phalanx-proximal','phalanx-distal','tip'].map(n=>`thumb-${n}`),...['index','middle','ring','pinky'].flatMap(n=>['metacarpal','phalanx-proximal','phalanx-intermediate','phalanx-distal','tip'].map(j=>`${n}-finger-${j}`))];
- const hand=()=>({handedness:'right',profiles:['hand'],targetRayMode:'tracked-pointer',hand:new Map(names.map((n,i)=>[n,{i}]))});
- return {nodes,xr,events,resets,uploads,timers,frame,hand,controller,journal,finishStart:()=>finishStart?.(),stops,get ended(){return ended;},get clears(){return clear;}};
+ const hand=(side='right')=>({handedness:side,profiles:['hand'],targetRayMode:'tracked-pointer',hand:new Map(names.map((n,i)=>[n,{i,name:n,side}]))});
+ return {nodes,xr,events,resets,uploads,diagnostics,timers,frame,hand,controller,journal,finishStart:()=>finishStart?.(),stops,get ended(){return ended;},get clears(){return clear;}};
 }
 const f=await fixture();assert.equal(f.nodes.start.disabled,false);assert.equal(f.uploads.length,0);await f.nodes.start.onclick();f.xr.inputSources=[f.controller()];f.frame(2999);f.nodes.capture.onclick();f.frame(3000);assert.equal(f.uploads.length,0);f.nodes.capture.onclick();f.frame(3010);await pause();let j=await f.journal();assert.equal(j.packets.length,1);let row=JSON.parse(j.packets[0].raw).records[0];assert.equal(row.feature,'front-left');assert.equal(row.point_m,null);assert.equal(row.raw.grip.position_m[1],1);assert.equal(row.reference.generation,0);
 f.resets.reset({transform:null});await pause();j=await f.journal();assert.equal(j.stopReason,'Reference reset after acquisition');assert.equal(f.ended,1);f.frame(4000);assert.equal(f.uploads.length,1);
@@ -47,3 +48,17 @@ const finger=await fixture();finger.nodes.mode.value='finger';await finger.nodes
 console.log('Actual coarse-hand path retains 25 joints and omits malformed/held samples.');
 
 assert.deepEqual(sourceModule.transformPoint({position_m:[1,2,3],quaternion_xyzw:[0,0,Math.SQRT1_2*.999,Math.SQRT1_2*.999]},[1,0,0]).map(x=>Math.round(x)),[1,3,3]);
+
+const gated=await fixture();gated.nodes.mode.value='finger';await gated.nodes.start.onclick();gated.xr.inputSources=[gated.hand('right'),gated.hand('left')];
+for(let t=3000;t<=3500;t+=50)gated.frame(t,{interaction:true,pinch:true});assert.equal(gated.uploads.length,0);
+for(let t=3600;t<=4700;t+=50)gated.frame(t,{interaction:true});
+gated.frame(4750,{interaction:true,pinch:true});gated.frame(4850,{interaction:true,pinch:true});await pause();assert.equal(gated.uploads.length,1);
+for(let t=4900;t<=5500;t+=50)gated.frame(t,{interaction:true,pinch:true});assert.equal(gated.uploads.length,1);
+gated.nodes.redo.onclick();await pause();let gj=await gated.journal();assert.equal(JSON.parse(gj.packets[1].raw).records[0].kind,'selection');assert.equal(JSON.parse(gj.packets[1].raw).records[0].target_id,JSON.parse(gj.packets[0].raw).records[0].id);
+for(let t=5600;t<=6700;t+=50)gated.frame(t,{interaction:true});gated.frame(6750,{interaction:true,pinch:true});gated.frame(6850,{interaction:true,pinch:true});await pause();assert.equal(gated.uploads.at(-1).records[0].feature,'front-left');
+const direction=[.366,-.35,-1.25],norm=Math.hypot(...direction),d=direction.map(x=>x/norm),s=Math.sqrt(2*(1-d[2])),q=[d[1]/s,-d[0]/s,0,s/2];
+for(let t=7000;t<=8000;t+=50)gated.frame(t,{interaction:true,headQ:q});gated.frame(8050,{interaction:true,pinch:true,headQ:q});gated.frame(8150,{interaction:true,pinch:true,headQ:q});await pause();gj=await gated.journal();assert.equal(gj.stopReason,'Operator Done');assert.equal(gj.eventAck,gj.eventPackets.length);assert.equal(gj.eventFailure,null);assert.ok(gated.diagnostics.some(x=>x.event.type==='pinch-rejected'));assert.ok(gated.diagnostics.some(x=>x.event.type==='final-state'));assert.equal(gated.ended,1);
+console.log('Actual client: held-pinch rejection, deliberate capture, immutable redo/replacement, gaze-and-pinch Done and streamed final events passed.');
+
+const eventFail=await fixture({eventFailure:true});await eventFail.nodes.start.onclick();eventFail.events.inputsourceschange({added:[],removed:[]});const ej=await eventFail.journal();assert.match(ej.eventFailure,/event link failure/);assert.equal(ej.eventAck,0);assert.ok(ej.events.length>0);assert.equal(ej.stopReason,'Event stream failed; export fallback needed');assert.equal(eventFail.ended,1);
+console.log('Event delivery failure stops capture and retains the fallback journal.');

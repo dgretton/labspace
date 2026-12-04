@@ -5,7 +5,8 @@ carry it to the second dock, place it, then optionally return it. Pickup and
 drop-off are distinct features. This work belongs in labspace; nestbox-ng remains
 the aligner/package. Laptop localization is an optional scene check, not a
 dependency. The first named-point collector is now available in [CAPTURE.md](CAPTURE.md),
-with mock/loopback verification and a physical Quest check pending. It has no arm
+with a first physical I/O shakedown retained. The revised arming/redo/world-panel
+controls have fixture checks and await a fresh wearer result. It has no arm
 controller or integrated sentinel/arm solve.
 
 ## First useful result
@@ -36,7 +37,10 @@ later; it has its own reference and clock, not the first headset's coordinates.
    its explicitly selected grip pose and a particular tip calibration; it is a
    different source mode, never a silent hand/controller fallback. Reuse tested
    lifecycle/receipt ideas from the live preview; do not route 3D samples through
-   its camera-specific solver. Preserve native records before deriving points.
+   its camera-specific solver. Preserve native records before deriving points. Deliberate dwell/front-volume
+   arming prevents casual pinches from counting; redo appends a discard decision.
+   The world-space panel provides Done and a plane-sample completion cue. Healthy
+   runs stream records and events; export is a failure fallback.
 3. **Locate the nest centre independently of its hand sentinel.** Following Dana's
    correction, capture four named screw-divot points with the right fingertip first.
    Use their centroid and measured edge axes, with zero seating/nest offsets explicitly

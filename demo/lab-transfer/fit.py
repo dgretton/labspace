@@ -11,11 +11,91 @@ import numpy as np
 
 
 def digest(p):
-    return hashlib.sha256(Path(p).read_bytes()).hexdigest()
+    path = Path(p)
+    if path.is_file():
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    files = [
+        path / name
+        for name in ["session.json", "start.json", "stop.json", "tip-calibration.json"]
+        if (path / name).is_file()
+    ]
+    files += list((path / "packets").glob("*.json")) + list(
+        (path / "events").glob("*.json")
+    )
+    manifest = [
+        [str(f.relative_to(path)), hashlib.sha256(f.read_bytes()).hexdigest()]
+        for f in sorted(files)
+    ]
+    return hashlib.sha256(
+        json.dumps(
+            {"protocol_file_manifest_v1": manifest}, separators=(",", ":")
+        ).encode()
+    ).hexdigest()
 
 
 def read_journal(path):
-    value = json.loads(Path(path).read_text())
+    path = Path(path)
+    if path.is_dir():
+        session = json.loads((path / "session.json").read_text())
+        start = json.loads((path / "start.json").read_text())
+        if session["session"] != start["session"]:
+            raise ValueError("Server session/start conflict")
+        streams = {}
+        for name in ["packets", "events"]:
+            items = []
+            for f in sorted((path / name).glob("[0-9]*.json")):
+                # Receipt names are excluded below by an exact numerical stem.
+                if not f.stem.isdigit():
+                    continue
+                raw = f.read_bytes().decode("utf-8")
+                obj = json.loads(raw)
+                receipt = json.loads(f.with_name(f.stem + ".receipt.json").read_text())
+                index = len(items)
+                if (
+                    int(f.stem) != index
+                    or obj.get("seq") != index
+                    or obj.get("session") != session["session"]
+                    or obj.get("owner") != start["owner"]
+                    or receipt.get("session") != session["session"]
+                    or receipt.get("owner") != start["owner"]
+                    or receipt.get("seq") != index
+                    or receipt.get("sha256") != hashlib.sha256(raw.encode()).hexdigest()
+                ):
+                    raise ValueError("Server stream receipt or identity conflict")
+                items.append({"raw": raw, "ack": receipt})
+            streams[name] = items
+        events = [json.loads(item["raw"])["event"] for item in streams["events"]]
+        finals = [event for event in events if event["type"] == "final-state"]
+        if (
+            not finals
+            or finals[-1].get("failure")
+            or finals[-1].get("pending_records") != 0
+            or finals[-1].get("packets") != len(streams["packets"])
+            or finals[-1].get("acknowledged") != len(streams["packets"])
+        ):
+            raise ValueError(
+                "Server directory lacks a complete final-state; use retained browser journal"
+            )
+        stop = (
+            json.loads((path / "stop.json").read_text())
+            if (path / "stop.json").exists()
+            else {}
+        )
+        configuration = start.get("configuration") or {}
+        value = {
+            "format": "labspace-browser-journal-v1",
+            "session": session,
+            "owner": start["owner"],
+            "packets": streams["packets"],
+            "pending": [],
+            "events": events,
+            "tip": configuration.get("tip"),
+            "tipHash": configuration.get("tip_sha256"),
+            "stopReason": finals[-1]["stopReason"] if finals else stop.get("reason"),
+            "server_final_state": finals[-1] if finals else None,
+        }
+    else:
+        value = json.loads(path.read_text())
     if value.get("format") != "labspace-browser-journal-v1":
         raise ValueError("Expected browser journal, preserving all raw packets")
     rows = []
@@ -191,7 +271,35 @@ def rigid(local, observed):
 DIVOTS = ["front-left", "front-right", "back-right", "back-left"]
 
 
+def active_points(records):
+    """Apply explicit append-only discard decisions; never rewrite acquired rows."""
+    identified = {}
+    active = []
+    for row in records:
+        if row.get("kind") == "point":
+            key = row.get("id")
+            if key:
+                if key in identified:
+                    raise ValueError("Duplicate point identity")
+                identified[key] = row
+            active.append(row)
+        elif row.get("kind") == "selection":
+            target = identified.get(row.get("target_id"))
+            if (
+                row.get("action") != "discard-point"
+                or target is None
+                or not any(r is target for r in active)
+                or row.get("feature") != target.get("feature")
+                or row.get("session") != target.get("session")
+                or row.get("reference") != target.get("reference")
+            ):
+                raise ValueError("Invalid or incompatible point discard decision")
+            active = [r for r in active if r is not target]
+    return active
+
+
 def point_observations(journal, records, tip_path=None, use_plane=False):
+    records = active_points(records)
     selected = [
         [r for r in records if r.get("kind") == "point" and r.get("feature") == n]
         for n in DIVOTS
@@ -300,10 +408,17 @@ def nest(journal_path, geometry_path, tip_path=None):
         "fourth_point_error_m": float(np.linalg.norm(predicted[3] - observed[3])),
         "geometry_sha256": digest(geometry_path),
         "journal_sha256": digest(journal_path),
+        "input_source": "server-protocol-manifest; received records only"
+        if Path(journal_path).is_dir()
+        else "browser-journal-bytes",
         "tip_calibration_sha256": digest(tip_path)
         if tip_path
         else journal.get("tipHash"),
         "geometry_revision": g["revision"],
+        "selected_point_ids": [r.get("id") for r in rows],
+        "selection_decision_ids": [
+            r.get("id") for r in records if r.get("kind") == "selection"
+        ],
         "use": "coarse-visual-only"
         if rows[0]["mode"] == "finger"
         else "provisional-stylus",
@@ -394,6 +509,10 @@ def measured_center(
             max(row["clocks"]["callback_timestamp_ms"] for row in rows),
         ],
         "features": [row["feature"] for row in rows],
+        "selected_point_ids": [r.get("id") for r in rows],
+        "selection_decision_ids": [
+            r.get("id") for r in records if r.get("kind") == "selection"
+        ],
         "observed_divots_m": dict(zip(DIVOTS, points.tolist())),
         "T_quest_datum": transform.tolist(),
         "T_quest_nest_assumed": adjusted.tolist(),
@@ -440,6 +559,9 @@ def measured_center(
             ),
         },
         "journal_sha256": digest(journal_path),
+        "input_source": "server-protocol-manifest; received records only"
+        if Path(journal_path).is_dir()
+        else "browser-journal-bytes",
         "tip_calibration_sha256": digest(tip_path)
         if tip_path
         else journal.get("tipHash"),

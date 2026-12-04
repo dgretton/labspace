@@ -14,6 +14,9 @@ from pathlib import Path
 WEB = Path(__file__).parent
 LIMIT = 2 * 1024 * 1024
 TOTAL = 64 * 1024 * 1024
+EVENT_LIMIT = 256 * 1024
+EVENT_TOTAL = 2 * 1024 * 1024
+EVENT_GRACE_S = 10
 
 
 def encoded(value):
@@ -34,8 +37,12 @@ class Session:
         self.reason = None
         self.receipts = []
         self.bytes = 0
+        self.event_receipts = []
+        self.event_bytes = 0
+        self.closed_at = None
         self.lock = threading.RLock()
         (self.output / "packets").mkdir()
+        (self.output / "events").mkdir()
         (self.output / "session.json").write_bytes(
             encoded(
                 {
@@ -53,12 +60,14 @@ class Session:
             self.stop(
                 "Capture deadline"
                 if self.deadline is not None
-                else "Preparation deadline"
+                else "Preparation deadline",
+                closed_at=deadline,
             )
 
-    def stop(self, reason):
+    def stop(self, reason, closed_at=None):
         if self.reason is None:
             self.reason = reason
+            self.closed_at = self.clock() if closed_at is None else closed_at
             (self.output / "stop.json").write_bytes(
                 encoded({"reason": reason, "wallclock_ns": time.time_ns()})
             )
@@ -110,6 +119,53 @@ class Session:
                 "configuration": value.get("configuration"),
             }
             (self.output / "start.json").write_bytes(encoded(receipt))
+            return receipt
+
+    def ingest_event(self, raw):
+        """Bounded diagnostics may finish after closure; acquisitions never can."""
+        with self.lock:
+            if len(raw) > EVENT_LIMIT:
+                raise ValueError("Event body limit")
+            value = json.loads(raw)
+            if (
+                not self.owner
+                or value.get("session") != self.id
+                or value.get("owner") != self.owner
+            ):
+                raise ValueError("Wrong event session/owner")
+            seq = value.get("seq")
+            if type(seq) is not int or seq < 0:
+                raise ValueError("Bad event sequence")
+            digest = hashlib.sha256(raw).hexdigest()
+            if seq < len(self.event_receipts):
+                if self.event_receipts[seq]["sha256"] != digest:
+                    raise ValueError("Immutable event conflict")
+                return self.event_receipts[seq]
+            self.expire()
+            if (
+                seq != len(self.event_receipts)
+                or self.event_bytes + len(raw) > EVENT_TOTAL
+                or self.closed_at is not None
+                and self.clock() >= self.closed_at + EVENT_GRACE_S
+            ):
+                raise ValueError(
+                    "Event sequence, byte budget or closing grace exhausted"
+                )
+            event = value.get("event")
+            if not isinstance(event, dict) or not isinstance(event.get("type"), str):
+                raise TypeError("Expected browser diagnostic event")
+            receipt = {
+                "session": self.id,
+                "owner": self.owner,
+                "seq": seq,
+                "sha256": digest,
+            }
+            (self.output / "events" / f"{seq:06d}.json").write_bytes(raw)
+            (self.output / "events" / f"{seq:06d}.receipt.json").write_bytes(
+                encoded(receipt)
+            )
+            self.event_receipts.append(receipt)
+            self.event_bytes += len(raw)
             return receipt
 
     def ingest(self, raw):
@@ -179,6 +235,7 @@ class Handler(BaseHTTPRequestHandler):
             "/client.mjs": ("client.mjs", "text/javascript"),
             "/point.mjs": ("point.mjs", "text/javascript"),
             "/view.mjs": ("view.mjs", "text/javascript"),
+            "/interaction.mjs": ("interaction.mjs", "text/javascript"),
         }
         if self.path not in files:
             return self.reply(404, b"{}")
@@ -202,6 +259,8 @@ class Handler(BaseHTTPRequestHandler):
             state = self.server.state
             if self.path == "/ingest":
                 result = state.ingest(raw)
+            elif self.path == "/events":
+                result = state.ingest_event(raw)
             elif self.path == "/start":
                 result = state.start(json.loads(raw))
             elif self.path == "/stop":

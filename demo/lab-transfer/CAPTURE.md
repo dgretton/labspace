@@ -3,9 +3,11 @@
 Checkpoint 095 adds a small local WebXR collector for Dana's December 3 c request.
 Checkpoint 096 follows his correction: start with four fingertip points and derive
 the centre without measured rectangle dimensions; redo with the calibrated stylus later.
-This is ready for a coordinated physical check; it has mock-browser, loopback HTTP
-and synthetic geometry tests, **not a headset verification**. It does not connect
-to the Pi or control either robot. Nestbox-ng and its camera solver are unchanged.
+The 095 page had its first physical shakedown: Dana reported a stray pinch and
+shifted divot labels. That run is retained as I/O evidence, not a nest datum.
+Checkpoint 097 adds deliberate pinch arming, redo, a world-space panel, Done and
+streamed events. These changes have synthetic/browser/localhost checks; the new
+controls still need Dana's physical check. They do not connect to either robot.
 
 ## Start on windflower locally
 
@@ -14,11 +16,13 @@ changes before updating. Commands below run locally under Dana/Claude control.
 
 ```sh
 cd /path/to/labspace/demo/lab-transfer
-python3 server.py --output /path/to/new-run --seconds 180
+python3 server.py --output /path/to/new-run --seconds 180 --port 18774
 ```
 
-Output must name a new directory. The server binds loopback port **18773**, separate
-from the optional camera demo's 18772. It waits up to 600 seconds for explicit Start;
+Output must name a new directory. The server binds loopback. The example explicitly selects **18774** with `--port`:
+18773 was occupied by an old viewer on windflower during the shakedown. The CLI
+default remains 18773 for compatibility; inspect local use and select a free port
+explicitly, without stopping an unrelated process. The optional camera demo uses 18772. It waits up to 600 seconds for explicit Start;
 only successful XR/reference/WebGL setup followed by Start begins the 180 seconds.
 The limits can be configured within 10–900 preparation and 10–300 capture seconds.
 Inspect the current USB transport/serial/model and reverse mappings locally first:
@@ -27,13 +31,16 @@ Inspect the current USB transport/serial/model and reverse mappings locally firs
 adb devices -l
 adb -s SELECTED_QUEST2_SERIAL shell getprop ro.product.model
 adb -s SELECTED_QUEST2_SERIAL reverse --list
-adb -s SELECTED_QUEST2_SERIAL reverse tcp:18773 tcp:18773
+adb -s SELECTED_QUEST2_SERIAL reverse tcp:18774 tcp:18774
 ```
 
-Replace the serial with the inspected Quest 2. If authorization is missing, resolve
+Replace the serial with the inspected Quest 2 transport. The supplied shakedown
+started on USB, then used wireless ADB and keep-awake under local control; those
+historical addresses/settings are not instructions to reconnect or reapply them. If authorization is missing, resolve
 that prerequisite with the wearer; do not change persistent device settings. Do not
-replace an unrelated existing mapping. Open `http://localhost:18773` in the Quest
-browser. Choose the source mode, then **Enter VR and start**. Required features are
+replace an unrelated existing mapping. Open `http://localhost:18774` in the Quest
+browser. Choose the source mode, then **Enter VR and start**. Use the same chosen port in the server,
+ADB reverse mapping and URL. Required features are
 immersive-vr, local-floor and hand-tracking; there is no reference/source fallback.
 A server already claimed by a page cannot be rejoined after reload.
 
@@ -48,11 +55,13 @@ A server already claimed by a page cannot be rejoined after reload.
   subsequent captures are `plane-1`, `plane-2`, … . Spread optional plane samples
   over accessible identified surface regions. The optional plane-first checkbox
   starts there directly.
-- **Right index, coarse visual:** point with the right index; pinch left thumb and
-  index to capture it. This explicit alternate control keeps the measured finger
-  extended. The source record retains all 25 selected hand joints. Malformed,
-  emulated or exactly repeated hand poses are omitted. The amber crosses are
-  visual markers, not uncertainty bounds. These points cannot qualify motion.
+- **Right index, coarse visual:** hold the measuring right fingertip still. Keep
+  the left hand in front of you with thumb and index open. A ring fills around the
+  right tip; wait for “Armed”, then pinch once. A held pinch never repeats.
+  Tracking/source transitions, missing hands and long frame gaps restart arming.
+  The source record retains all 25 selected right-hand joints; malformed, emulated
+  and exactly repeated hand poses remain omitted. The ring is an intent cue,
+  not a precision or tracking-quality indicator.
 - **Left controller pivot sweep:** keep the same stylus/attachment seated in a
   fixed cone/divot. After reference settling, the right controller trigger starts
   a 45-second sweep of varied orientations while the tip stays seated. The page
@@ -67,19 +76,74 @@ browser timer still stops acquisition if XR frames cease. Stop exits XR and trie
 to drain queued records within the original server deadline. There is no automatic
 retry, resumed session or retrospective delivery after closure.
 
-Return to the browser and **Save browser journal** after every attempt, successful
-or failed. If automatic XR exit fails, use Exit VR or the headset menu. The journal
-contains native times, reference, selected source metadata, raw poses/joints,
-calibration, capture events and all queued/pending records. A received record is
-stored as exact packet JSON with a SHA-256 receipt. Packet JSON is capped at 2 MiB,
-browser retained packet JSON at 32 MiB and server received JSON at 64 MiB. These
-are serialized-byte limits, not heap guarantees. Failures retain unsent rows in the
-browser journal; deleting/reloading the page before export can lose them.
+## Redo, plane completion and Done in VR
 
-Keep the server directory, browser journal and terminal output together. For a
-browser download on Quest, inspect its actual filename under Downloads and copy
-that file locally without deleting the headset original. Clean up only this run's
-process and its reverse mapping when finished.
+The panel stays in world space during ordinary head movement. When you move away
+or turn far from it, it follows smoothly to a new anchor in front of you. It is not
+attached to the headset view. A reset clears its old anchor.
+
+Look at a panel button briefly, then use the left pinch in finger mode or the
+right controller trigger in stylus/pivot mode:
+
+- **Redo last** removes the last point from the active selection and restores its
+  label. Repeat to step back farther. The original point stays in the journal;
+  an explicit discard decision records the change. Replacement gets a new point ID.
+- **Plane** switches to optional plane samples. After four divots this happens
+  automatically. The panel shows a goal of **12 samples**, XYZ extent and a goal-reached
+  cue. This is a completion aid, not a claim of adequate coverage or accuracy.
+  Choose Done or continue deliberately; there is no automatic plane fit/acceptance.
+- **Done / Stop** exits XR and finishes delivery. You do not have to wait for the
+  capture deadline. If tracking/control or XR exit fails, use the headset menu;
+  the independent capture deadline remains in force.
+
+The 2D page also has Redo last and Stop. These explicit buttons and controller
+trigger captures do not rely on hand-pinch inference.
+
+For reference, the first UI policy uses 1 s continuous source availability after
+transitions, a 0.45 s right-tip dwell within 6 mm, and a 0.5 s left-wrist front-volume
+hold. Relative to the viewer, that generous box is ±0.5 m sideways, −0.65 to +0.35 m
+vertically, and 0.1–0.8 m forward. Pinches need 0.2 s open and 0.1 s closed, with
+40/25 mm open/closed thresholds. Frame gaps over 0.25 s restart arming. Panel controls
+use a 0.7 s gaze dwell instead of tip dwell. These are adjustable UI heuristics,
+not measured noise or physical freshness guarantees; the actual policy is saved at Start.
+The normal three-second reference settling still precedes acquisition.
+
+## Saved data and fallback export
+
+Raw point/selection packets and browser events stream independently with exact-byte
+hash receipts. The server saves `packets/`, `events/`, session/Start configuration
+and stop state. Redo decisions, rejected pinches, source/reference/visibility changes,
+stop/errors and final delivery counts are retained. A healthy stop reports
+**Data and events saved on server**; manual journal export is then optional.
+The new interpreter can use that run directory directly:
+
+```sh
+python3 fit.py nest /path/to/completed-run --output NEW-CENTRE.json
+```
+
+It checks receipt identities and requires a complete final-state record before using
+server-only data. Directory provenance uses a hash of the named protocol-file hashes;
+it is labelled separately from a browser journal's byte hash. It never invents or
+retrospectively submits unreceived rows. New redo decisions are applied explicitly;
+old observations and earlier outputs remain intact.
+
+If the page reports a link/budget/exit failure or incomplete delivery, **Save browser
+journal** as the fallback before reload. It contains queued/pending records, events,
+receipts, errors and raw poses. A failed connection cannot stream data it never
+received. Event failure ends acquisition; there is no automatic retry or rejoin.
+Startup failure before Start can also require the fallback export.
+
+Measurement deadlines remain unchanged. Only diagnostics have a ten-second closing
+grace; it cannot renew capture or admit late measurements. Packet JSON is capped at
+2 MiB, browser retained packet JSON at 32 MiB and server received JSON at 64 MiB.
+Events have a 256 KiB body / 2 MiB stream budget. These are serialized-byte limits,
+not heap guarantees. Budget failure retains the triggering event locally and ends
+capture; further diagnostics beyond that budget are counted as suppressed in the
+fallback journal. Do not claim a complete run after such a failure.
+
+Keep the entire server directory and terminal output, plus fallback journal when
+needed. If pulling a Quest download, inspect its actual filename and preserve the
+headset original. Clean up only this run's process and reverse mapping.
 
 ## Tip calibration uses the same pose source as acquisition
 
@@ -186,11 +250,11 @@ blocker for fingertip acquisition or centre interpretation.
 ## Checks
 
 ```sh
-python3 -m unittest -v test_points.py test_center.py
+python3 -m unittest -v test_input.py test_center.py test_points.ProtocolTests
+node interaction.test.mjs
 node --experimental-vm-modules client.test.mjs
 ```
 
 These exercise new synthetic fixtures only. No old calibration, arm grid, live run,
-fit or detector is repeated. Before using the collector physically, inspect the
-first journal/receipts and confirm the controls, source mode, point labels and stop
-behaviour on Quest 2. Any change of headset/reference/placement starts a fresh run.
+fit or detector is repeated. For the next physical shakedown, inspect the server records/receipts and confirm
+arming, redo, source mode, point labels, panel comfort and Done on Quest 2. Any change of headset/reference/placement starts a fresh run.
