@@ -6,8 +6,18 @@ the centre without measured rectangle dimensions; redo with the calibrated stylu
 The 095 page had its first physical shakedown: Dana reported a stray pinch and
 shifted divot labels. That run is retained as I/O evidence, not a nest datum.
 Checkpoint 097 adds deliberate pinch arming, redo, a world-space panel, Done and
-streamed events. These changes have synthetic/browser/localhost checks; the new
-controls still need Dana's physical check. They do not connect to either robot.
+streamed events. Its first physical attempt captured one front-left point, then
+stopped on a reference reset. Dana reported that the capture/next-label feedback
+was easy to miss. Checkpoint 100 adds labelled persistent divot markers, a progress
+row and a larger next-point cue. The revised feedback still needs a wearer check;
+the first 097 attempt did not verify all controls. They do not connect to either robot.
+
+A subsequent supplied 097 run contains all four divots and twelve plane points in
+one reference. Its 16 packet and 85 event bodies/receipts match the browser journal;
+it ended at the deadline with no pending records or reported transport/exit failure.
+This verifies that capture/delivery path for that run, not every control or physical
+accuracy. The supplied centre/plane results remain coarse visual interpretations.
+No source rows were relabelled or fits rerun for this review.
 
 ## Start on windflower locally
 
@@ -98,6 +108,24 @@ right controller trigger in stylus/pivot mode:
 
 The 2D page also has Redo last and Stop. These explicit buttons and controller
 trigger captures do not rely on hand-pinch inference.
+
+Each positioned divot keeps a world-positioned cross and **FL / FR / BR / BL** label
+with a check mark. The panel keeps the last capture message, shows which divots
+are captured, and names **NEXT** in large text. A capture or Redo briefly highlights
+the panel header for 2.5 seconds; the message/progress remains after the highlight.
+Check marks mean a point is in the active local selection, not that transport is
+acknowledged or geometry is accurate. Raw-grip-only captures have progress but no
+invented position marker. Redo removes only the active marker; the original record
+and its discard decision remain. The four divots stay displayed during plane
+sampling; the most recent 100 positioned plane samples have crosses, with the latest
+labelled. This display bound never drops raw records. Label centres stay at the
+captured world positions with a small visual offset; text faces the viewer.
+
+A terminal reset still stops sampling and clears the old spatial view immediately;
+the 2D status retains its reason. No extra capture or XR-exit delay is introduced
+to display a message in an invalidated reference. Exit VR is disabled once XR has
+ended and shares an in-progress end request, preventing repeated end calls. A real
+exit failure remains visible and retained; an explicit retry is available.
 
 For reference, the first UI policy uses 1 s continuous source availability after
 transitions, a 0.45 s right-tip dwell within 6 mm, and a 0.5 s left-wrist front-volume

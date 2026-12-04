@@ -3,14 +3,14 @@ import fs from 'node:fs/promises';
 import vm from 'node:vm';
 import {webcrypto,createHash} from 'node:crypto';
 const pause=()=>new Promise(r=>setTimeout(r,5));
-async function fixture({lateStart=false,uploadFailure=false,eventFailure=false,referenceFailure=false,phase='preparing'}={}) {
+async function fixture({lateStart=false,uploadFailure=false,eventFailure=false,referenceFailure=false,exitErrorOnce=false,phase='preparing'}={}) {
  const nodes=Object.fromEntries(['mode','cal','planeFirst','start','capture','plane','redo','stop','exit','export','status','canvas'].map(k=>[k,{disabled:false,value:'stylus',checked:false,textContent:''}]));nodes.start.disabled=true;
- const events={},resets={},uploads=[],diagnostics=[],downloads=[],timers=[],stops=[];let callback,now=0,ended=0,finishStart;
+ const events={},resets={},uploads=[],diagnostics=[],downloads=[],timers=[],stops=[],painted=[];let callback,now=0,ended=0,finishStart;
  const identity=Array.from({length:16},(_,i)=>i%5===0?1:0);
  const pose=()=>({transform:{position:{x:.1,y:1,z:-.4},orientation:{x:0,y:0,z:0,w:1},matrix:identity,inverse:{matrix:identity}},emulatedPosition:false});
- const xr={inputSources:[],visibilityState:'visible',renderState:{baseLayer:{framebuffer:{},getViewport:()=>({x:0,y:0,width:100,height:100})}},addEventListener:(k,f)=>events[k]=f,requestReferenceSpace:async()=>{if(referenceFailure)throw Error('no reference');return {addEventListener:(k,f)=>resets[k]=f};},requestAnimationFrame:f=>callback=f,updateRenderState(){},end:async()=>{ended++;events.end?.();}};
+ const xr={inputSources:[],visibilityState:'visible',renderState:{baseLayer:{framebuffer:{},getViewport:()=>({x:0,y:0,width:100,height:100})}},addEventListener:(k,f)=>events[k]=f,requestReferenceSpace:async()=>{if(referenceFailure)throw Error('no reference');return {addEventListener:(k,f)=>resets[k]=f};},requestAnimationFrame:f=>callback=f,updateRenderState(){},end:async()=>{ended++;if(exitErrorOnce&&ended===1)throw Error('exit failed');events.end?.();}};
  let clear=0;const gl=new Proxy({clear:()=>clear++,getShaderParameter:()=>true,getProgramParameter:()=>true,makeXRCompatible:async()=>{},getAttribLocation:()=>0},{get:(o,k)=>o[k]??(()=>({}))});nodes.canvas.getContext=()=>gl;
- const env=vm.createContext({console,crypto:webcrypto,TextEncoder,Float32Array,AbortSignal,Date,Blob,JSON,Error,performance:{now:()=>now,timeOrigin:1000000},setTimeout:(f,ms)=>{timers.push({f,ms});return timers.length;},clearTimeout(){},XRWebGLLayer:class{},URL:{createObjectURL:b=>{downloads.push(b);return 'blob:fixture';},revokeObjectURL(){}},document:{getElementById:k=>nodes[k],createElement:tag=>tag==='canvas'?{getContext:()=>({fillRect(){},fillText(){}})}:{click(){}}},navigator:{xr:{isSessionSupported:async()=>true,requestSession:async(mode,options)=>{assert.equal(mode,'immersive-vr');assert.deepEqual(Array.from(options.requiredFeatures),['local-floor','hand-tracking']);return xr;}}},fetch:async(path,opt)=>{
+ const env=vm.createContext({console,crypto:webcrypto,TextEncoder,Float32Array,AbortSignal,Date,Blob,JSON,Error,performance:{now:()=>now,timeOrigin:1000000},setTimeout:(f,ms)=>{timers.push({f,ms});return timers.length;},clearTimeout(){},XRWebGLLayer:class{},URL:{createObjectURL:b=>{downloads.push(b);return 'blob:fixture';},revokeObjectURL(){}},document:{getElementById:k=>nodes[k],createElement:tag=>tag==='canvas'?{getContext:()=>({fillRect(){},fillText(text){painted.push(text);}})}:{click(){}}},navigator:{xr:{isSessionSupported:async()=>true,requestSession:async(mode,options)=>{assert.equal(mode,'immersive-vr');assert.deepEqual(Array.from(options.requiredFeatures),['local-floor','hand-tracking']);return xr;}}},fetch:async(path,opt)=>{
   let out;if(path==='/session')out={session:'s',phase,duration_s:180};
   else if(path==='/start'){if(lateStart)await new Promise(r=>finishStart=r);const b=JSON.parse(opt.body);out={...b,duration_s:180};}
   else if(path==='/stop'){stops.push(JSON.parse(opt.body));out={phase:'closed'};}
@@ -25,7 +25,7 @@ async function fixture({lateStart=false,uploadFailure=false,eventFailure=false,r
  async function journal(){for(let i=0;i<12;i++)await pause();nodes.export.onclick();return JSON.parse(await downloads.at(-1).text());}
  const names=['wrist',...['metacarpal','phalanx-proximal','phalanx-distal','tip'].map(n=>`thumb-${n}`),...['index','middle','ring','pinky'].flatMap(n=>['metacarpal','phalanx-proximal','phalanx-intermediate','phalanx-distal','tip'].map(j=>`${n}-finger-${j}`))];
  const hand=(side='right')=>({handedness:side,profiles:['hand'],targetRayMode:'tracked-pointer',hand:new Map(names.map((n,i)=>[n,{i,name:n,side}]))});
- return {nodes,xr,events,resets,uploads,diagnostics,timers,frame,hand,controller,journal,finishStart:()=>finishStart?.(),stops,get ended(){return ended;},get clears(){return clear;}};
+ return {nodes,xr,events,resets,painted,uploads,diagnostics,timers,frame,hand,controller,journal,finishStart:()=>finishStart?.(),stops,get ended(){return ended;},get clears(){return clear;}};
 }
 const f=await fixture();assert.equal(f.nodes.start.disabled,false);assert.equal(f.uploads.length,0);await f.nodes.start.onclick();f.xr.inputSources=[f.controller()];f.frame(2999);f.nodes.capture.onclick();f.frame(3000);assert.equal(f.uploads.length,0);f.nodes.capture.onclick();f.frame(3010);await pause();let j=await f.journal();assert.equal(j.packets.length,1);let row=JSON.parse(j.packets[0].raw).records[0];assert.equal(row.feature,'front-left');assert.equal(row.point_m,null);assert.equal(row.raw.grip.position_m[1],1);assert.equal(row.reference.generation,0);
 f.resets.reset({transform:null});await pause();j=await f.journal();assert.equal(j.stopReason,'Reference reset after acquisition');assert.equal(f.ended,1);f.frame(4000);assert.equal(f.uploads.length,1);
@@ -62,3 +62,28 @@ console.log('Actual client: held-pinch rejection, deliberate capture, immutable 
 
 const eventFail=await fixture({eventFailure:true});await eventFail.nodes.start.onclick();eventFail.events.inputsourceschange({added:[],removed:[]});const ej=await eventFail.journal();assert.match(ej.eventFailure,/event link failure/);assert.equal(ej.eventAck,0);assert.ok(ej.events.length>0);assert.equal(ej.stopReason,'Event stream failed; export fallback needed');assert.equal(eventFail.ended,1);
 console.log('Event delivery failure stops capture and retains the fallback journal.');
+
+// Persistent capture state reaches the actual renderer, including after a second point.
+const feedback=await fixture();feedback.nodes.mode.value='finger';await feedback.nodes.start.onclick();feedback.xr.inputSources=[feedback.hand()];
+feedback.frame(3000);feedback.nodes.capture.onclick();feedback.frame(3010);await pause();
+feedback.nodes.capture.onclick();feedback.frame(3020);await pause();
+assert.ok(feedback.painted.includes('FL ✓'));assert.ok(feedback.painted.includes('FR ✓'));
+assert.ok(feedback.painted.includes('FL ✓     FR ✓     BR →     BL ○'));
+assert.ok(feedback.painted.includes('NEXT: back-right'));
+feedback.nodes.redo.onclick();feedback.painted.length=0;feedback.frame(3030);
+assert.ok(feedback.painted.includes('FL ✓     FR →     BR ○     BL ○'));
+assert.ok(!feedback.painted.includes('FR ✓'));
+feedback.nodes.capture.onclick();feedback.frame(3040);await pause();
+const fb=await feedback.journal();const fbRows=fb.packets.flatMap(p=>JSON.parse(p.raw).records);
+assert.equal(fbRows[2].target_id,fbRows[1].id);assert.notEqual(fbRows[3].id,fbRows[1].id);
+feedback.resets.reset({transform:null});await pause();const draws=feedback.painted.length;feedback.frame(3050);assert.equal(feedback.painted.length,draws);
+await feedback.nodes.exit.onclick();await feedback.nodes.exit.onclick();assert.equal(feedback.ended,1);assert.equal(feedback.nodes.exit.disabled,true);
+assert.ok(!(await feedback.journal()).events.some(e=>e.type==='exit-error'));
+assert.match(feedback.nodes.status.textContent,/Reference reset after acquisition/);
+const natural=await fixture();await natural.nodes.start.onclick();natural.events.end();await pause();await natural.nodes.exit.onclick();assert.equal(natural.ended,0);assert.equal((await natural.journal()).stopReason,'XR ended');
+const exitFail=await fixture({exitErrorOnce:true});await exitFail.nodes.start.onclick();await exitFail.nodes.stop.onclick();assert.match((await exitFail.journal()).exitFailure,/exit failed/);assert.equal(exitFail.nodes.exit.disabled,false);await exitFail.nodes.exit.onclick();await exitFail.nodes.exit.onclick();assert.equal(exitFail.ended,2);assert.equal(exitFail.nodes.exit.disabled,true);
+assert.equal((await exitFail.journal()).events.filter(e=>e.type==='exit-error').length,1);
+assert.equal(late.ended,1);
+console.log('Actual feedback: persistent labels/progress, next cue, redo/replacement and reset clearing pass. Exit is idempotent after manual/natural/late-Start completion; genuine failure remains retained with explicit retry.');
+const exiting=await fixture();await exiting.nodes.start.onclick();await Promise.all([exiting.nodes.exit.onclick(),exiting.nodes.exit.onclick()]);assert.equal(exiting.ended,1);assert.equal((await exiting.journal()).stopReason,'Operator Exit VR');assert.equal(exiting.nodes.capture.disabled,true);
+console.log('Exit VR during acquisition stops sampling before the single shared end request.');

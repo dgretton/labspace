@@ -1,12 +1,13 @@
 import {FEATURES,pose,transformPoint,calibration,selected,ReferenceGuard} from './point.mjs';
-import {renderer} from './view.mjs';
+import {renderer,pointFeedback} from './view.mjs';
 import {PinchIntent,INPUT_POLICY} from './interaction.mjs';
 const $=id=>document.getElementById(id);
 const owner=crypto.randomUUID(),referenceId=crypto.randomUUID();
 let info,xr,ref,draw,guard,mode,tip=null,tipHash=null,active=false,ended=false,starting=false,stopReason='',failure=null;
 let timer,pollTimer,began=0,pivotAt=null,lastPivot=-Infinity,featureIndex=0,planeIndex=0,wantCapture=false,captureRequestedAt=null;
-let pending=[],packets=[],acknowledged=0,upload=null,journalBytes=0,events=[],points=[],lastStatus='',lastFinger=null;
+let pending=[],packets=[],acknowledged=0,upload=null,journalBytes=0,events=[],lastStatus='',lastFinger=null;
 let captureNotice='No points captured yet';
+let feedbackUntil=0,xrEnded=false,exitPromise=null;
 let sourceIds=new WeakMap(),nextSourceId=0,pivotSource=null,exitFailure=null,startReceipt=null;
 const intent=new PinchIntent();let captured=[],aim={control:null,ready:false};
 let eventPackets=[],eventAck=0,eventUpload=null,eventFailure=null,eventBytes=0,diagnosticsSuppressed=0;
@@ -39,7 +40,14 @@ function pump() {
   const item=packets[acknowledged];
   upload=(async()=>{item.dispatch_ms=Date.now();const ack=await request('/ingest',item.raw);if(ack.session!==info.session||ack.owner!==owner||ack.seq!==acknowledged||ack.sha256!==await sha(item.raw))throw Error('Receipt mismatch');item.ack=ack;item.reply_ms=Date.now();acknowledged++;})().catch(e=>{failure=String(e);stop('Upload failed; journal retained');}).finally(()=>{upload=null;pump();});
 }
-async function exitXR() {if(!xr)return;try{await xr.end();exitFailure=null;}catch(e){exitFailure=String(e);event('exit-error',{reason:exitFailure});}}
+async function exitXR() {
+  if(!xr||xrEnded)return;if(exitPromise)return exitPromise;
+  $('exit').disabled=true;
+  exitPromise=Promise.resolve().then(async()=>{try{await xr.end();xrEnded=true;exitFailure=null;}catch(e){
+    if(!xrEnded){exitFailure=String(e);event('exit-error',{reason:exitFailure});status(`Stopped: ${stopReason || 'XR exit failed'}. Export browser journal as fallback. ${exitFailure}`);}
+  }finally{exitPromise=null;$('exit').disabled=xrEnded;}});
+  return exitPromise;
+}
 async function stop(reason='Operator Stop') {
   if(ended)return;ended=true;active=false;stopReason=reason;clearTimeout(timer);clearTimeout(pollTimer);event('stop',{reason});
   $('start').disabled=true;$('capture').disabled=true;$('plane').disabled=true;$('redo').disabled=true;$('stop').disabled=true;
@@ -59,7 +67,7 @@ function undoLast(){
   const choice={format:'labspace-selection-v1',kind:'selection',id:crypto.randomUUID(),session:info.session,reference:{id:referenceId,type:'local-floor',generation:guard.generation},monotonic_ms:performance.now(),wallclock_ms:Date.now(),action:'discard-point',target_id:row.id,feature:row.feature};
   pending.push(choice);flush();event('redo-last',{selection_id:choice.id,target_id:row.id,feature:row.feature});
   featureIndex=FEATURES.indexOf(row.feature);if(featureIndex<0){featureIndex=4;planeIndex=Number(row.feature.slice(6))-1;}
-  points=captured.filter(r=>r.point_m).map(r=>r.point_m);wantCapture=false;intent.reset(performance.now(),'Redo');captureNotice=`Redo ${row.feature}; original retained`;
+  wantCapture=false;intent.reset(performance.now(),'Redo');captureNotice=`Redo ${row.feature}; original retained`;feedbackUntil=performance.now()+2500;
 }
 function planeMode(){if(!active||mode==='pivot')return;featureIndex=4;planeIndex=captured.filter(r=>r.feature.startsWith('plane-')).length;wantCapture=false;intent.reset(performance.now(),'Plane mode');event('operator-plane-mode');}
 function control(action){if(action==='done')stop('Operator Done');else if(action==='redo')undoLast();else if(action==='plane')planeMode();}
@@ -104,7 +112,7 @@ function tick(t,frame) {
       if(mode==='pivot'){if(pivotAt===null){pivotAt=now;pivotSource=sourceMetadata(s).runtime_id;event('pivot-begin');}}
       else{
         const feature=target(),record=rawRecord(frame,t,s,{kind:'point',id:crypto.randomUUID(),feature,capture_requested_ms:captureRequestedAt,mode,raw:sample,point_m:position,calibration:tip?{sha256:tipHash,revision:tip.revision}:null,use:mode==='finger'?'coarse-visual-only':position?'provisional-stylus':'raw-grip-only',uncertainty:'unavailable',accepted_for_motion:false});
-        pending.push(record);captured.push(record);captureNotice=`Captured ${feature}`;guard.record();flush();if(position)points.push(position);if(featureIndex<4)featureIndex++;else planeIndex++;
+        pending.push(record);captured.push(record);captureNotice=`Captured ${feature}`;feedbackUntil=now+2500;guard.record();flush();if(featureIndex<4)featureIndex++;else planeIndex++;
       }
     }
     if(mode==='pivot'&&pivotAt!==null){
@@ -114,9 +122,14 @@ function tick(t,frame) {
     }
     const planeRows=captured.filter(r=>r.feature.startsWith('plane-')),planePoints=planeRows.filter(r=>r.point_m).map(r=>r.point_m);
     const extent=planePoints.length?[0,1,2].map(k=>Math.round(1000*(Math.max(...planePoints.map(p=>p[k]))-Math.min(...planePoints.map(p=>p[k]))))).join(' × '):'0 × 0 × 0';
-    const next=featureIndex<4?`Next: ${target()}`:`Plane ${planeRows.length}/12${planeRows.length>=12?' · goal reached; Done or continue':''}`;
+    if(ended)return;
+    const next=featureIndex<4?`NEXT: ${target()}`:`PLANE: ${planeRows.length}/12${planeRows.length>=12?' · Done or continue':''}`;
+    const feedback=pointFeedback(captured,target(),captureNotice,now<feedbackUntil);
+    feedback.title=next;feedback.instruction=mode==='finger'?gesture.reason:tip?'Left stylus · right trigger captures':'Raw grip only · no tip marker';
+    feedback.detail=featureIndex<4?'Coarse / provisional points · uncertainty unavailable':`XYZ spread ${extent} mm · count is not accuracy`;
+    feedback.controls=`Look at a button; dwell then ${mode==='finger'?'left pinch':'right trigger'}`;
     const message=mode==='pivot'?`Left controller pivot\n${pivotAt===null?'Seat tip; right trigger starts 45 s':`${Math.ceil((45000-now+pivotAt)/1000)} seconds; keep tip seated`}\nLook at Done, wait, right trigger to stop`:`${next}\n${mode==='finger'?gesture.reason:tip?'Left stylus; right trigger captures':'Raw grip only; tip calibration missing'}\n${featureIndex<4?captureNotice:`${planePoints.length?`XYZ spread ${extent} mm`:'No point extent yet'} · count is not accuracy`}\nLook at a button; dwell then ${mode==='finger'?'left pinch':'right trigger'}\nPackets ${acknowledged}/${packets.length} · events ${eventAck}/${eventPackets.length}\nUncertainty unavailable · no arm control`;
-    status(message);draw(frame,ref,message,points.slice(-100),{control:aim.control,armed:mode==='finger'?gesture.progress>=1:aim.ready,tip:mode==='finger'?rightPosition:null,progress:gesture?.progress??0});xr.requestAnimationFrame(tick);
+    status(message);draw(frame,ref,message,mode==='pivot'?[]:feedback.markers.map(m=>m.point_m),{feedback:mode==='pivot'?null:feedback,control:aim.control,armed:mode==='finger'?gesture.progress>=1:aim.ready,tip:mode==='finger'?rightPosition:null,progress:gesture?.progress??0});xr.requestAnimationFrame(tick);
 
   }catch(e){stop(String(e));}
 }
@@ -127,7 +140,7 @@ $('start').onclick=async()=>{
  for(const id of ['mode','cal','planeFirst'])$(id).disabled=true;
  try{
   xr=await navigator.xr.requestSession('immersive-vr',{requiredFeatures:['local-floor','hand-tracking']});
-  xr.addEventListener('end',()=>stop('XR ended'));xr.addEventListener('visibilitychange',()=>{intent.reset(performance.now(),'Visibility changed');event('visibilitychange',{state:xr.visibilityState});if(active&&xr.visibilityState!=='visible')stop('Headset session not visible');});
+  xr.addEventListener('end',()=>{xrEnded=true;$('exit').disabled=true;stop('XR ended');});xr.addEventListener('visibilitychange',()=>{intent.reset(performance.now(),'Visibility changed');event('visibilitychange',{state:xr.visibilityState});if(active&&xr.visibilityState!=='visible')stop('Headset session not visible');});
   xr.addEventListener('select',e=>{if(e.inputSource.handedness==='right'&&!e.inputSource.hand)controllerSelect();});
   ref=await xr.requestReferenceSpace('local-floor');guard=new ReferenceGuard(performance.now());
   ref.addEventListener('reset',e=>{event('reference-reset',{transform:e.transform?{matrix:Array.from(e.transform.matrix)}:null});wantCapture=false;lastFinger=null;intent.reset(performance.now(),'Reference reset');draw?.reset();if(!guard.reset(performance.now()))stop('Reference reset after acquisition');});
@@ -135,11 +148,11 @@ $('start').onclick=async()=>{
   const gl=$('canvas').getContext('webgl',{xrCompatible:true,alpha:true});if(!gl)throw Error('WebGL unavailable');await gl.makeXRCompatible();xr.updateRenderState({baseLayer:new XRWebGLLayer(xr,gl)});draw=renderer(gl);
   if(ended){await exitXR();return;}xr.requestAnimationFrame(tick);
   began=performance.now();timer=setTimeout(()=>stop('Capture deadline'),info.duration_s*1000);
-  startReceipt=await request('/start',{session:info.session,owner,configuration:{mode,tip,tip_sha256:tipHash,reference_id:referenceId,axes:'WebXR right-handed Y-up metres; quaternion xyzw',features:FEATURES,plane_first:featureIndex===4,input_policy:INPUT_POLICY,plane_goal:12,panel:'lazy-world-anchor'}});
+  startReceipt=await request('/start',{session:info.session,owner,configuration:{mode,tip,tip_sha256:tipHash,reference_id:referenceId,axes:'WebXR right-handed Y-up metres; quaternion xyzw',features:FEATURES,plane_first:featureIndex===4,input_policy:INPUT_POLICY,plane_goal:12,panel:'lazy-world-anchor',capture_feedback:'labelled-divots-next-progress-v1'}});
   if(startReceipt.session!==info.session||startReceipt.owner!==owner)throw Error('Start receipt mismatch');if(ended){await exitXR();return;}
   active=true;guard.settled=performance.now();intent.reset(performance.now(),'Start');pumpEvents();$('redo').disabled=false;$('capture').disabled=false;$('plane').disabled=false;$('stop').disabled=false;$('exit').disabled=false;poll();
  }catch(e){stop(String(e));}
 };
-$('capture').onclick=capture;$('plane').onclick=planeMode;$('redo').onclick=undoLast;$('stop').onclick=()=>stop();$('exit').onclick=()=>exitXR();
+$('capture').onclick=capture;$('plane').onclick=planeMode;$('redo').onclick=undoLast;$('stop').onclick=()=>stop();$('exit').onclick=()=>ended?exitXR():stop('Operator Exit VR');
 $('export').onclick=()=>{const blob=new Blob([JSON.stringify({format:'labspace-browser-journal-v1',session:info,owner,reference_id:referenceId,mode,tip,tipHash,startReceipt,events,eventPackets,eventAck,eventFailure,eventBytes,diagnosticsSuppressed,packets,pending,acknowledged,stopReason,failure,exitFailure,journalBytes},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`lab-points-${info?.session??'unstarted'}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 try{info=await request('/session');if(info.phase!=='preparing')throw Error('Use a fresh server/run; no rejoin');if(info.tip_calibration){tip=info.tip_calibration;tipHash=info.tip_sha256;if(tip.pose_source!=='webxr-grip'||tip.status!=='repeatability_checked')throw Error('Incompatible server tip calibration');}if(!navigator.xr||!await navigator.xr.isSessionSupported('immersive-vr'))throw Error('Open localhost in the Quest browser');$('start').disabled=false;status(`Ready ${info.session}. Choose mode/calibration, then Enter VR.`);}catch(e){status(String(e));}
