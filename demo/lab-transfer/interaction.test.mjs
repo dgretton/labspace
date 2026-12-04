@@ -63,5 +63,5 @@ assert.deepEqual(panel.update({...head,position_m:[.1,1.6,0]},200),first);
 const far={...head,position_m:[2,1.6,0]},moving=panel.update(far,300);assert.ok(moving[12]>0&&moving[12]<2);
 const retained=panel.matrix();panel.reset();const reset=panel.update(far,400);assert.notDeepEqual(reset,retained);assert.equal(reset[12],2);
 panel.reset();panel.update(head,0);const d=[.366,-.35,-1.25],norm=Math.hypot(...d),u=d.map(x=>x/norm),s=Math.sqrt(2*(1-u[2])),look={...head,quaternion_xyzw:[u[1]/s,-u[0]/s,0,s/2]};
-assert.equal(panel.aim(look,100).control,'done');assert.equal(panel.aim(look,799).ready,false);assert.equal(panel.aim(look,800).ready,true);
+assert.equal(panel.aim(look,100).control,'done');for(let t=150;t<=750;t+=50)panel.aim(look,t);assert.equal(panel.aim(look,799).ready,false);assert.equal(panel.aim(look,800).ready,true);
 console.log('Pinch intent: dwell, volume, transitions, frame gaps, clean edges, held pinches and fresh-sample guards pass. World anchor, smooth follow, reset and gaze control checks pass.');

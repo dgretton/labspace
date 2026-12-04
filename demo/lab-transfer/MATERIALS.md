@@ -317,3 +317,30 @@ Per-view descriptive spread does not measure independent sensor noise, and no
 small reseating variance is invented from a trust-in-machining statement. Repeated
 seatings can test assumptions; placements used to fit are not withheld validation.
 No physical bridge, real fit, device access or motion was performed here.
+
+
+## December 4 bridge attempt and placement declarations (103)
+
+The supplied `lab-bridge-102-try2` server directory names session
+`2727bec8-ccae-4a25-9375-cfbda5bfc6a8`. Start declares finger mode, plane-first false,
+three placements and exact bridge-plan hash
+`40f4a591d7b63979b1d11d1b52a06fad3b0af0a6147720061d98f3d406b7a9eb`.
+The plan relays Dana's choices: track 17 frontmost (datum), track 17 rearmost and
+track 4 second from front. It declares the standard hand_75pct left print, blue
+nitrile glove and magnetic coupling on a white plate-footprint rectangle. Track
+17's carrier label end is declared toward the door; track 4 carrier type and
+orientation remain unconfirmed. Numeric grid indices remain null. These are
+operator declarations, not measured correspondence, runtime identity recognition
+or proof of a common seating rotation.
+
+All twelve packet bodies and forty-two event bodies match their stored receipts,
+identities and sequences. Plane mode was selected before the first point; the
+records are plane-1 through plane-12 in one reference generation 0. No divot,
+bridge-begin or sentinel clip was received. Final-state reports twelve of twelve
+packets acknowledged, zero pending, no transport/XR-exit error and Capture deadline.
+No browser journal or implementation-hash bundle was supplied. The archive cannot
+establish unsent browser content or a particular installed source revision.
+Thirty-six rejected-pinch diagnostics are not a count of intended attempts. Dana's
+soft-lock report motivates 103's UI repair, not a geometric fit or archive relabel.
+The preceding hidden-session attempt is reported context; no archive was supplied
+here to isolate its cause. No hardware or real-data fit was performed for this review.

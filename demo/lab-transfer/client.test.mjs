@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import {webcrypto,createHash} from 'node:crypto';
 const pause=()=>new Promise(r=>setTimeout(r,5));
 async function fixture({lateStart=false,uploadFailure=false,eventFailure=false,referenceFailure=false,exitErrorOnce=false,bridgePlan=null,phase='preparing'}={}) {
- const nodes=Object.fromEntries(['mode','cal','planeFirst','start','capture','plane','redo','stop','exit','export','status','canvas','sentinel'].map(k=>[k,{disabled:false,value:'stylus',checked:false,textContent:''}]));nodes.start.disabled=true;
+ const nodes=Object.fromEntries(['mode','cal','planeFirst','start','capture','plane','redo','stop','exit','export','status','canvas','sentinel','divots'].map(k=>[k,{disabled:false,value:'stylus',checked:false,textContent:''}]));nodes.start.disabled=true;
  const events={},resets={},uploads=[],diagnostics=[],downloads=[],timers=[],stops=[],painted=[];let callback,now=0,ended=0,finishStart;
  const identity=Array.from({length:16},(_,i)=>i%5===0?1:0);
  const pose=()=>({transform:{position:{x:.1,y:1,z:-.4},orientation:{x:0,y:0,z:0,w:1},matrix:identity,inverse:{matrix:identity}},emulatedPosition:false});
@@ -25,7 +25,7 @@ async function fixture({lateStart=false,uploadFailure=false,eventFailure=false,r
  async function journal(){for(let i=0;i<12;i++)await pause();nodes.export.onclick();return JSON.parse(await downloads.at(-1).text());}
  const names=['wrist',...['metacarpal','phalanx-proximal','phalanx-distal','tip'].map(n=>`thumb-${n}`),...['index','middle','ring','pinky'].flatMap(n=>['metacarpal','phalanx-proximal','phalanx-intermediate','phalanx-distal','tip'].map(j=>`${n}-finger-${j}`))];
  const hand=(side='right')=>({handedness:side,profiles:['hand'],targetRayMode:'tracked-pointer',hand:new Map(names.map((n,i)=>[n,{i,name:n,side}]))});
- return {nodes,xr,events,resets,painted,uploads,diagnostics,timers,frame,hand,controller,journal,finishStart:()=>finishStart?.(),stops,get ended(){return ended;},get clears(){return clear;}};
+ return {nodes,xr,events,resets,painted,uploads,diagnostics,timers,frame,hand,controller,journal,setNow:t=>now=t,finishStart:()=>finishStart?.(),stops,get ended(){return ended;},get clears(){return clear;}};
 }
 const f=await fixture();assert.equal(f.nodes.start.disabled,false);assert.equal(f.uploads.length,0);await f.nodes.start.onclick();f.xr.inputSources=[f.controller()];f.frame(2999);f.nodes.capture.onclick();f.frame(3000);assert.equal(f.uploads.length,0);f.nodes.capture.onclick();f.frame(3010);await pause();let j=await f.journal();assert.equal(j.packets.length,1);let row=JSON.parse(j.packets[0].raw).records[0];assert.equal(row.feature,'front-left');assert.equal(row.point_m,null);assert.equal(row.raw.grip.position_m[1],1);assert.equal(row.reference.generation,0);
 f.resets.reset({transform:null});await pause();j=await f.journal();assert.equal(j.stopReason,'Reference reset after acquisition');assert.equal(f.ended,1);f.frame(4000);assert.equal(f.uploads.length,1);
@@ -138,3 +138,54 @@ assert.equal(bj.events.filter(e=>e.type==='sentinel-clip-end').at(-1).clip.reaso
 assert.equal(bj.pending.length,0);assert.equal(bj.acknowledged,bj.packets.length);assert.equal(bj.eventAck,bj.eventPackets.length);
 assert.ok(bj.packets.flatMap(p=>JSON.parse(p.raw).records).some(r=>r.kind==='sentinel'&&r.placement_id==='seat-b'));
 console.log('Actual bridge: datum prerequisite, explicit phase/right controls, bounded clips, raw left joints, ambiguity interruption, placement declarations and terminal reference reset pass.');
+
+// Plane before divots requires two deliberate actions; Back recovers labels.
+// Panel pinches operate with the measuring right hand absent.
+const recover=await fixture({bridgePlan});recover.nodes.mode.value='finger';await recover.nodes.start.onclick();
+const lh=recover.hand('left');recover.xr.inputSources=[lh];
+for(let t=3000;t<=4500;t+=50)recover.frame(t,{interaction:true,headQ:lookAt(0)});
+recover.frame(4550,{interaction:true,pinch:true,headQ:lookAt(0)});recover.frame(4650,{interaction:true,pinch:true,headQ:lookAt(0)});
+let rj=await recover.journal();assert.equal(rj.events.filter(e=>e.type==='plane-confirm-request').length,1);assert.ok(!rj.events.some(e=>e.type==='operator-plane-mode'));
+assert.ok(recover.painted.includes('Confirm plane'));assert.equal(rj.packets.length,0);
+for(let t=4700;t<=5800;t+=50)recover.frame(t,{interaction:true,headQ:lookAt(0)});
+recover.frame(5850,{interaction:true,pinch:true,headQ:lookAt(0)});recover.frame(5950,{interaction:true,pinch:true,headQ:lookAt(0)});
+rj=await recover.journal();assert.equal(rj.events.filter(e=>e.type==='operator-plane-mode').length,1);assert.ok(recover.painted.includes('Back to divots'));
+const rh=recover.hand('right');recover.xr.inputSources=[rh,lh];
+for(let i=0;i<3;i++){recover.nodes.capture.onclick();recover.frame(6000+i*10);await pause();}
+assert.deepEqual(recover.uploads.flatMap(p=>p.records).map(r=>r.feature),['plane-1','plane-2','plane-3']);
+// A current right controller selects panel UI in finger mode, but cannot capture a grip as a fingertip.
+const rc={...recover.controller(),handedness:'right'};recover.xr.inputSources=[rh,lh,rc];
+for(let t=6100;t<=7000;t+=50)recover.frame(t,{interaction:true,headQ:lookAt(0)});
+recover.events.select({inputSource:{...rc}}); // A lookalike not in inputSources is refused.
+assert.equal((await recover.journal()).events.filter(e=>e.type==='operator-divot-mode').length,0);
+recover.events.select({inputSource:rc});
+for(let i=0;i<4;i++){recover.nodes.capture.onclick();recover.frame(7010+i*10);await pause();}
+rj=await recover.journal();assert.deepEqual(rj.packets.flatMap(p=>JSON.parse(p.raw).records).map(r=>r.feature),['plane-1','plane-2','plane-3','front-left','front-right','back-right','back-left']);
+assert.equal(rj.events.filter(e=>e.type==='operator-divot-mode').length,1);
+assert.ok(recover.painted.includes('Bridge'));assert.ok(recover.painted.includes('FL ✓     FR ✓     BR ✓     BL ✓'));
+const before=recover.uploads.length;recover.frame(7100);recover.events.select({inputSource:rc});recover.frame(7150);assert.equal(recover.uploads.length,before);
+// Four-button panel targets Bridge separately from Plane. Stale aim and ambiguous controller are refused.
+for(let t=7200;t<=8000;t+=50)recover.frame(t,{headQ:lookAt(.1375)});
+recover.xr.inputSources=[rh,lh,rc,{...rc}];recover.events.select({inputSource:rc});assert.ok(!(await recover.journal()).events.some(e=>e.type==='bridge-begin'));
+recover.xr.inputSources=[rh,lh,rc];recover.events.select({inputSource:rc});
+rj=await recover.journal();assert.equal(rj.events.find(e=>e.type==='bridge-begin').datum_point_ids.length,7);
+assert.equal(rj.startReceipt.configuration.point_selection,'independent-divot-plane-v1');
+assert.equal(rj.startReceipt.configuration.panel_policy.grace_ms,1500);
+await recover.nodes.stop.onclick();rj=await recover.journal();assert.equal(rj.eventAck,rj.eventPackets.length);assert.equal(rj.acknowledged,rj.packets.length);
+// An unconfirmed or expired early Plane request never changes the next point.
+const confirm=await fixture();confirm.nodes.mode.value='finger';await confirm.nodes.start.onclick();confirm.xr.inputSources=[confirm.hand()];confirm.frame(3000);
+confirm.nodes.plane.onclick();confirm.nodes.capture.onclick();confirm.frame(3010);await pause();assert.equal(confirm.uploads[0].records[0].feature,'front-left');
+confirm.nodes.plane.onclick();confirm.frame(8100);confirm.nodes.plane.onclick();confirm.nodes.capture.onclick();confirm.frame(8110);await pause();assert.equal(confirm.uploads[1].records[0].feature,'front-right');
+confirm.nodes.plane.onclick();confirm.nodes.divots.onclick();confirm.nodes.capture.onclick();confirm.frame(8120);await pause();assert.equal(confirm.uploads[2].records[0].feature,'back-right');await confirm.nodes.stop.onclick();
+const planeFirst=await fixture();planeFirst.nodes.mode.value='finger';planeFirst.nodes.planeFirst.checked=true;await planeFirst.nodes.start.onclick();planeFirst.xr.inputSources=[planeFirst.hand()];planeFirst.frame(3000);planeFirst.nodes.capture.onclick();planeFirst.frame(3010);await pause();planeFirst.nodes.divots.onclick();planeFirst.nodes.capture.onclick();planeFirst.frame(3020);await pause();assert.deepEqual(planeFirst.uploads.flatMap(p=>p.records).map(r=>r.feature),['plane-1','front-left']);await planeFirst.nodes.stop.onclick();
+console.log('Actual panel recovery: left-only UI, confirmed early Plane, retained plane points, Back to missing divots, distinct Bridge, controller UI without source fallback, invalid controller rejection, policy and receipts pass.');
+
+// No controller command may use a gaze result after frames stop, or after reset.
+const stale=await fixture();stale.nodes.mode.value='finger';await stale.nodes.start.onclick();const sc={...stale.controller(),handedness:'right'};stale.xr.inputSources=[sc];
+for(let t=3000;t<=3800;t+=50)stale.frame(t,{headQ:lookAt(.366)});
+stale.setNow(4100);stale.events.select({inputSource:sc});assert.equal(stale.ended,0);
+stale.frame(4150,{headQ:lookAt(.366)});stale.events.select({inputSource:sc});assert.equal(stale.ended,0);
+for(let t=4200;t<=4900;t+=50)stale.frame(t,{headQ:lookAt(.366)});
+stale.resets.reset({transform:null});stale.events.select({inputSource:sc});assert.equal(stale.ended,0);
+await stale.nodes.stop.onclick();
+console.log('Controller UI refuses stale gaze, a fresh frame after a gap, and settling after reference reset.');

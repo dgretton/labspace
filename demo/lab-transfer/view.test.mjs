@@ -12,6 +12,12 @@ assert.equal(pointFeedback([{id:'raw',feature:'front-left',point_m:null}],'front
 let text=[];const ctx={fillRect(){},fillText(s){text.push(s);}};
 paintPanel(ctx,'',{feedback:{...f,title:'PLANE: 125/12 · Done or continue',instruction:'Armed · pinch once',detail:'Count is not accuracy',controls:'Look, dwell, pinch'},control:'done',armed:true});
 assert.ok(text.includes('Captured plane-125'));assert.ok(text.includes('Done / Stop'));
+text=[];const rects=[],labels=[];
+paintPanel({fillRect:(...r)=>rects.push(r),fillText:(...t)=>labels.push(t)},'',{controls:['redo','plane','bridge','done'],buttonLabels:['Redo last','Plane','Bridge','Done / Stop'],control:'bridge',armed:true});
+assert.deepEqual(labels.filter(t=>t[2]===348).map(x=>x[0]),['Redo last','Plane','Bridge','Done / Stop']);
+assert.equal(rects.filter(r=>r[1]===300).length,4);
+assert.ok(rects.filter(r=>r[1]===300).every(r=>r[0]>=0&&r[0]+r[2]<=1024));
+assert.ok(labels.every(t=>t[1]+t[3]<=1024));
 // Exercise the real renderer at a changed head position with identity view/projection.
 const identity=Array.from({length:16},(_,i)=>i%5===0?1:0),transforms=[],positions=[];
 let head=[0,1.5,0];

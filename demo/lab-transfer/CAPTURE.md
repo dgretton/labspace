@@ -31,6 +31,13 @@ freezes the chosen datum, then records explicitly selected left-sentinel clips
 using right-hand/controller controls. It is fixture-verified only. Ordinary point
 and pivot runs remain available without a bridge plan.
 
+The first supplied 102 bridge attempt selected Plane before its first point and
+retained twelve plane-labelled samples, with no divots or sentinel clips. Dana
+reported a soft-lock and failed panel selection. Checkpoint 103 separates panel
+arming from measuring-tip capture, adds bounded gaze grace, confirmed early Plane
+selection and Back to divots. New fixtures pass; hardware usability of these fixes
+is still pending. The failed archive is preserved without relabelling or fitting.
+
 ## Start on windflower locally
 
 Use the existing labspace checkout and Python environment. Preserve its uncommitted
@@ -104,22 +111,43 @@ The panel stays in world space during ordinary head movement. When you move away
 or turn far from it, it follows smoothly to a new anchor in front of you. It is not
 attached to the headset view. A reset clears its old anchor.
 
-Look at a panel button briefly, then use the left pinch in finger mode or the
-right controller trigger in stylus/pivot mode:
+Look at a panel button for 0.7 seconds. In finger mode, keep the left hand open
+in front, then pinch left thumb and index once. A right controller trigger can
+also select panel buttons in any point mode. It does not change the selected
+measurement source: in finger mode a trigger away from a button captures nothing.
+Stylus/pivot trigger capture away from the panel remains available.
+
+Panel selection has its own arming state. It needs no measuring-right-hand pose,
+right-tip dwell or fresh right-hand measurement. The left-hand control gesture
+still requires one second of source continuity, the front-volume hold and clean
+open/closed edges. Once gaze dwell completes, readiness survives up to 1.5 seconds
+outside the exact button while gaze stays within a 4 cm margin in the panel plane.
+Looking at another button, farther away, a frame gap, missing viewer, source change,
+reference reset or activation clears the latch. A rejected pinch does not restart
+gaze dwell. Each action still requires a new open/close cycle; a held pinch cannot
+repeat. The highlight reports gaze readiness; the instruction line explains the
+left-hand requirement. The right controller does not need the left control hand.
 
 - **Redo last** removes the last point from the active selection and restores its
-  label. Repeat to step back farther. The original point stays in the journal;
-  an explicit discard decision records the change. Replacement gets a new point ID.
-- **Plane** switches to optional plane samples. After four divots this happens
-  automatically. The panel shows a goal of **12 samples**, XYZ extent and a goal-reached
-  cue. This is a completion aid, not a claim of adequate coverage or accuracy.
-  Choose Done or continue deliberately; there is no automatic plane fit/acceptance.
-- **Done / Stop** exits XR and finishes delivery. You do not have to wait for the
-  capture deadline. If tracking/control or XR exit fails, use the headset menu;
-  the independent capture deadline remains in force.
+  label. Repeat to step back farther. The original stays in the journal with an
+  explicit discard decision. Replacement gets a new point ID.
+- **Plane** switches to optional plane samples. If divots remain, the first
+  activation only displays **Confirm plane**. Activate that button again within
+  five seconds to switch. Capturing a point or choosing another action cancels
+  confirmation. After four divots, plane sampling begins automatically.
+- **Back to divots** appears in plane mode while any divot is missing. It returns
+  to the first missing label and retains every plane sample. Plane-first runs
+  offer the same return path. Mode changes never relabel earlier observations.
+- **Bridge** is a separate button when a bridge plan is loaded and all four
+  divots exist. It also requires at least three plane samples before entering the
+  sentinel phase; the four-divot state alone does not bypass that requirement.
+- **Done / Stop** exits XR and finishes delivery. If tracking/control or XR exit
+  fails, use the headset menu; the independent capture deadline remains in force.
 
-The 2D page also has Redo last and Stop. These explicit buttons and controller
-trigger captures do not rely on hand-pinch inference.
+The plane goal of twelve samples and XYZ extent are completion aids, not claims
+of adequate coverage or accuracy. There is no automatic plane fit or acceptance.
+The 2D page provides the same Plane confirmation and Back to unfinished divots,
+plus Redo, Bridge and Stop. These controls do not rely on hand-pinch inference.
 
 Each positioned divot keeps a world-positioned cross and **FL / FR / BR / BL** label
 with a check mark. The panel keeps the last capture message, shows which divots
@@ -148,9 +176,9 @@ timer persist. Crossing 25 mm begins the closed hold, which can finish inside th
 band; returning to 40 mm aborts that hold and starts a new open timer. A held pinch
 must reach 40 mm before another open/close cycle. Starting inside the band never
 creates an open edge. The saved policy names `hold-state-in-band-v1`; older runs
-retain their original policy and records. No timing or distance limits changed.
-Frame gaps over 0.25 s restart arming. Panel controls
-use a 0.7 s gaze dwell instead of tip dwell. These are adjustable UI heuristics,
+retain their original policy and records. Point-capture timing and distance limits remain unchanged.
+Frame gaps over 0.25 s restart arming. Panel controls use the separate
+gaze latch described above, with `panel_policy` saved at Start. These are adjustable UI heuristics,
 not measured noise or physical freshness guarantees; the actual policy is saved at Start.
 The normal three-second reference settling still precedes acquisition.
 

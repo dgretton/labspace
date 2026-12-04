@@ -6,6 +6,15 @@ recentering**. This records the empirical relation Dana requested in d-note
 addenda 10/11. The same session can include additional explicitly named placements.
 No scene model, robot controller or deck/template joint solver runs during capture.
 
+Checkpoint 103 fixes recovery from early Plane selection. Plane before all divots
+needs a second confirmation; Back to divots restores the first missing label while
+retaining plane samples. Bridge is a separate button once all four divots exist,
+and still requires at least three plane samples. Panel selection uses a bounded
+gaze latch independent of the measuring fingertip; a right controller can operate
+panel UI in finger mode without substituting its grip as a measurement. See
+[CAPTURE.md](CAPTURE.md) for the controls and their saved policy. These fixes have
+fixture evidence only; no successful physical bridge clip is established yet.
+
 ## Prepare locally on windflower
 
 Copy [bridge-plan.template.json](bridge-plan.template.json) to a new file. Declare
@@ -35,8 +44,8 @@ session's datum. No physical capture starts until the wearer explicitly starts.
 
 1. Capture front-left, front-right, back-right and back-left. Capture at least
    three non-collinear plane points; the existing 12-point goal is still just a cue.
-   Redo remains available during this phase. The **Bridge** panel button replaces
-   Plane after the four divots. Look at it, dwell, then use the existing left-pinch
+   Redo remains available during this phase. The separate **Bridge** panel button appears
+   alongside Plane after the four divots. Look at it, dwell, then use the existing left-pinch
    or right-controller control. The 2D Begin sentinel bridge button is also available.
 2. Bridge freezes the selected datum point IDs. Seat the sentinel at the first
    declared site; keep your own left hand out of view. Explicit operator selection
