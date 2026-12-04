@@ -4,8 +4,9 @@ December 3, 2026. Dana's goal is to pick the basket from the Vantage nest dock,
 carry it to the second dock, place it, then optionally return it. Pickup and
 drop-off are distinct features. This work belongs in labspace; nestbox-ng remains
 the aligner/package. Laptop localization is an optional scene check, not a
-dependency. This checkpoint is a plan and draft data configuration, not an arm
-controller or a completed measurement UI.
+dependency. The first named-point collector is now available in [CAPTURE.md](CAPTURE.md),
+with mock/loopback verification and a physical Quest check pending. It has no arm
+controller or integrated sentinel/arm solve.
 
 ## First useful result
 
@@ -28,7 +29,7 @@ later; it has its own reference and clock, not the first headset's coordinates.
    nest and basket/dock configuration. Mounting the arm or moving a dock creates
    a fresh placement declaration. Record the headset/reference generation and
    native clock readings. No guessed identity transform joins resets.
-2. **Capture points and show them.** Add a small labspace WebXR page with explicit
+2. **Capture points and show them.** Use the small labspace [WebXR page](CAPTURE.md) with explicit
    Start/Stop, current object/feature selection, journal export and right-hand UI.
    A right-index capture is marked coarse/visual-only. A controller stylus uses
    its explicitly selected grip pose and a particular tip calibration; it is a

@@ -1,0 +1,13 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lab points</title><style>body{font:18px system-ui;max-width:800px;margin:2em auto;padding:1em;background:#11202c;color:#eef6fc}button,select,input{font:inherit;padding:.6em;margin:.3em}button{cursor:pointer}pre{white-space:pre-wrap}canvas{display:none}a{color:#9bddff}</style>
+<h1>Nest and plane points</h1>
+<p>Quest 2 · windflower USB · one fresh reference. Four divots are ordered as seen facing the Vantage: front-left, front-right, back-right, back-left. “Front” is toward its door. Raw poses are always retained.</p>
+<label>Mode <select id="mode"><option value="stylus">Left controller stylus</option><option value="finger">Right index, coarse visual</option><option value="pivot">Left controller pivot sweep (45 seconds)</option></select></label>
+<p><label>Optional matching WebXR tip calibration <input type="file" id="cal" accept=".json"></label></p>
+<p>Without a matching calibration, stylus captures retain raw grip poses only. Old OVR/Unity probe offsets cannot be used directly. In pivot mode keep the tip seated, then press the right controller trigger to begin the sweep.</p>
+<button id="start" disabled>Enter VR and start</button><button id="capture" disabled>Capture next point</button><button id="plane" disabled>Switch to plane samples</button><button id="stop" disabled>Stop</button>
+<button id="exit" disabled>Exit VR</button><button id="export">Save browser journal</button>
+<pre id="status">Loading…</pre><canvas id="canvas"></canvas>
+<p>In VR: right controller trigger captures the next point. In coarse finger mode, pinch left thumb and index to capture the right index tip. Keep the capture hand away from the measured tip. The next label appears in the panel. After the fourth divot, captures become plane samples automatically. You can also select “Start with plane samples” before entering VR.</p>
+<label><input type="checkbox" id="planeFirst"> Start with plane samples instead of divots</label>
+<script type="module" src="/client.mjs"></script>

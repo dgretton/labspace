@@ -8,3 +8,5 @@ Start with the [lab-session plan](demo/lab-transfer/PLAN.md),
 [draft session manifest](demo/lab-transfer/session.template.json). These prepare the
 Vantage nest / second dock / sentinel / RoArm demo. The older scripts and their
 calibration data remain historical references; the new draft does not send commands.
+
+Named divot/plane acquisition: [local Quest capture](demo/lab-transfer/CAPTURE.md).

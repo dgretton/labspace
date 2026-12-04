@@ -1,0 +1,13 @@
+{
+  "frame": "lab/vantage/nest-datum",
+  "revision": null,
+  "units": "m",
+  "description": "Replace nulls with coordinates of the calibrated point seated at each named divot. For a ball stylus this is its seated centre, not the divot bottom. Front is toward Vantage door; left/right viewed facing it. Declare seating-height and nest relations.",
+  "points": {
+    "front-left": null,
+    "front-right": null,
+    "back-right": null,
+    "back-left": null
+  },
+  "T_nest_datum": null
+}
