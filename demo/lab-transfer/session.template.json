@@ -26,7 +26,8 @@
     "nest_id": null,
     "datum_geometry_revision": null,
     "T_quest_nest": null,
-    "use": "visual setup only until located"
+    "use": "visual setup only until located",
+    "datum_description": "Dana reports four probeable screw divots in a rectangle centred on the nest/platform, plus a plane; dimensions/orientation/height pending"
   },
   "stylus": {
     "controller_instance": null,
@@ -44,7 +45,7 @@
   },
   "arm": {
     "host": null,
-    "mount": "30 degree wedge available; installed placement not yet confirmed",
+    "mount": "Photographed installed on wedge with three suction fixtures; 30 degrees reported by Dana; current fixation/pose not measured",
     "placement_id": null,
     "command_coordinate_definition": null,
     "linkage_revision": null,
@@ -65,7 +66,8 @@
   "review": {
     "unresolved_fields": "null means unresolved, never zero or identity",
     "manifest_is_not_motion_authorization": true,
-    "source": "Dana December 3 lab note and chat; no physical measurements collected for this draft"
+    "source": "Dana December 3 lab note and chat; no physical measurements collected for this draft",
+    "materials": "MATERIALS.md; supplied CAD is nominal, physical instances and attachment transforms unresolved"
   },
   "sentinels": [
     {

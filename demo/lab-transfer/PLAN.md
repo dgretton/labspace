@@ -77,6 +77,12 @@ approaches next, basket transfer last. No numerical uncertainty or clearance is
 invented to advance a stage. Unknown uncertainty remains explicit; a provisional
 transform alone is insufficient to justify unattended motion.
 
+Dana's follow-up supplies four probeable screw divots in a rectangle centred on the
+nest/platform, plus optional plane samples. The next page should capture those named
+points. Rectangle dimensions, orientation and height relation remain explicit inputs.
+The present hand labels are sufficient. Proceed with a local inverse when task data
+arrives and check its result empirically; this is not an acquisition blocker.
+
 ## The arm model and what it can establish
 
 Use a forward model from command coordinates and the selected configuration to
@@ -122,9 +128,9 @@ calibration are not made independent by more timestamps.
   that old X flip is inappropriate without identifying the old source convention.
   The old files are preserved as references, not loaded as tonight's calibration.
 - The previous grid and dock-point JSON are available in [data](../data/).
-  The named CAD assets, probe-calibration app/fitter and October arm-demo directory
-  were not found in the local Dev checkout or the checked Documents/Downloads/Desktop
-  locations. Obtain their local paths/copies; do not regenerate missing originals.
+  The CAD, photos, probe-calibration sources and October arm demo have now arrived
+  in the local materials package. See [MATERIALS.md](MATERIALS.md) for independent
+  label corrections, units and the unresolved hand-point discrepancy.
 
 ## Data for this first session
 
