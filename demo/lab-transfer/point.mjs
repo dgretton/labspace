@@ -7,7 +7,8 @@ export function pose(p) {
   return finite(r.position_m,3)&&finite(r.quaternion_xyzw,4)&&Math.abs(Math.hypot(...r.quaternion_xyzw)-1)<.01?r:null;
 }
 export function transformPoint(p,offset) {
-  const [x,y,z,w]=p.quaternion_xyzw,[a,b,c]=offset;
+  const norm=Math.hypot(...p.quaternion_xyzw);
+  const [x,y,z,w]=p.quaternion_xyzw.map(v=>v/norm),[a,b,c]=offset;
   const u=[2*(y*c-z*b),2*(z*a-x*c),2*(x*b-y*a)];
   return [a+w*u[0]+y*u[2]-z*u[1],b+w*u[1]+z*u[0]-x*u[2],c+w*u[2]+x*u[1]-y*u[0]].map((v,i)=>v+p.position_m[i]);
 }

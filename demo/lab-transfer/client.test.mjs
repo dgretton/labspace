@@ -45,3 +45,5 @@ console.log('Quaternion boundary, incompatible calibration and emulated pose gua
 
 const finger=await fixture();finger.nodes.mode.value='finger';await finger.nodes.start.onclick();finger.xr.inputSources=[finger.hand()];finger.frame(3000);finger.nodes.capture.onclick();finger.frame(3010,{invalidHand:true});finger.frame(3600,{handPoseIndex:3000});assert.equal(finger.uploads.length,0);finger.nodes.capture.onclick();finger.frame(3610);await pause();let fj=await finger.journal();let fr=JSON.parse(fj.packets[0].raw).records[0];assert.equal(fr.raw.joints.length,25);assert.equal(fr.use,'coarse-visual-only');assert.equal(fr.calibration,null);await finger.nodes.stop.onclick();
 console.log('Actual coarse-hand path retains 25 joints and omits malformed/held samples.');
+
+assert.deepEqual(sourceModule.transformPoint({position_m:[1,2,3],quaternion_xyzw:[0,0,Math.SQRT1_2*.999,Math.SQRT1_2*.999]},[1,0,0]).map(x=>Math.round(x)),[1,3,3]);
