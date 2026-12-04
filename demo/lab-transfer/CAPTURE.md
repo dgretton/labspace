@@ -25,6 +25,12 @@ clears arming. Gradual-pinch and actual-client fixtures pass; this fix has not h
 a physical wearer check. No new calibration session is needed to establish the
 software bug.
 
+For Dana's same-session datum-to-sentinel and multi-site direction, checkpoint
+102 adds the optional [bridge workflow](BRIDGE.md). It keeps the current reference,
+freezes the chosen datum, then records explicitly selected left-sentinel clips
+using right-hand/controller controls. It is fixture-verified only. Ordinary point
+and pivot runs remain available without a bridge plan.
+
 ## Start on windflower locally
 
 Use the existing labspace checkout and Python environment. Preserve its uncommitted

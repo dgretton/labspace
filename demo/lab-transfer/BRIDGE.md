@@ -1,0 +1,138 @@
+# Same-session nest and sentinel bridge
+
+Capture the four divots and plane, then seat the printed left hand on that same
+nest coupling and record it from several viewpoints **without ending XR or
+recentering**. This records the empirical relation Dana requested in d-note
+addenda 10/11. The same session can include additional explicitly named placements.
+No scene model, robot controller or deck/template joint solver runs during capture.
+
+## Prepare locally on windflower
+
+Copy [bridge-plan.template.json](bridge-plan.template.json) to a new file. Declare
+the actual print/glove/coupling and seating orientation, including unknowns. The
+first placement must be the nest whose divots/plane you will capture. Give every
+new seating a distinct `id`; keep the mounting `site_id` separate. For several
+sites, add them in the order you will visit, with short readable labels. Track and
+grid index may be null while unverified; do not infer front/rear from a filename.
+
+Use the existing environment and selected Quest 2/windflower USB route from
+[CAPTURE.md](CAPTURE.md). Preserve local changes and existing runs when updating.
+
+```sh
+cd /path/to/labspace/demo/lab-transfer
+python3 server.py --output /path/to/new-run --port 18774 --seconds 300 \
+  --bridge-plan /path/to/declared-placements.json
+```
+
+The exact plan bytes/hash are retained in the server directory and the parsed
+declaration is saved at Start. The 300-second example is the existing maximum
+session budget, not a renewable timer. Preparation and explicit Start are unchanged.
+Use finger or compatible WebXR stylus datum mode; pivot mode is a separate run.
+Neither an old measured pose nor the synthetic leveled pose is loaded as this
+session's datum. No physical capture starts until the wearer explicitly starts.
+
+## In the headset
+
+1. Capture front-left, front-right, back-right and back-left. Capture at least
+   three non-collinear plane points; the existing 12-point goal is still just a cue.
+   Redo remains available during this phase. The **Bridge** panel button replaces
+   Plane after the four divots. Look at it, dwell, then use the existing left-pinch
+   or right-controller control. The 2D Begin sentinel bridge button is also available.
+2. Bridge freezes the selected datum point IDs. Seat the sentinel at the first
+   declared site; keep your own left hand out of view. Explicit operator selection
+   is essential: one left runtime handle cannot distinguish a printed hand from
+   your own hand, and two left inputs are refused. No automatic physical identity
+   recognition is claimed.
+3. The panel now says **10 s view / Next site / Done**. Look at 10 s view for
+   0.7 seconds, then pinch your **right** hand using WebXR's select action, or press
+   the right controller trigger. The left sentinel is never the UI trigger in this
+   phase. Keep the sentinel seated and change viewing direction deliberately between
+   clips. Take at least two views at the first site; more viewpoints can expose
+   view-dependent disagreement. The 2D Capture button also starts a clip.
+4. Each clip has a fixed ten-second budget, with one second of continuous source
+   settling inside it. At most ten original 25-joint rows per second are submitted;
+   unchanged, malformed/emulated and ambiguous poses are omitted. Raw orientations,
+   radii, named joints, viewer pose, clocks and source metadata are retained. Viewer
+   absence, source replacement/ambiguity, input-source changes or a frame gap over
+   0.25 seconds interrupts the clip. Partial rows and the reason remain. Start a new
+   clip explicitly; no retry or automatic resume occurs.
+5. Finish the current view before **Next site**. The panel names the next placement;
+   physically reseat the selected sentinel there before starting another view.
+   It never advances or starts measuring automatically. Use a separate placement
+   entry for a reseating at the same site. At the last site, Next site only reports
+   that the plan is complete; extra views remain possible. **Done** ends the session.
+
+A reference reset after any datum acquisition ends the entire session. No datum
+or sentinel observations are joined across it. Session deadlines, exact-byte
+receipts, byte budgets and fallback export remain as in CAPTURE.md. A clip timer
+cannot extend capture. A dead XR callback is still bounded by the independent
+session timer. Diagnostic clip begin/end and placement records stream with the
+events. Healthy server directories suffice; retain the browser journal on failure.
+
+The amber crosses in this phase show current reported joint positions, not a fitted
+template, verified physical visibility or deck alignment. The point phase's datum
+selection cannot be edited after Bridge; an incorrect datum requires a fresh run.
+
+## Inspect the empirical bridge offline
+
+List retained clips, including interrupted ones:
+
+```sh
+python3 bridge.py /path/to/completed-run
+```
+
+Explicitly select complete viewpoint clips (at least two at the independently
+measured first placement). With existing NumPy available:
+
+```sh
+python3 bridge.py /path/to/completed-run --clip FIRST-ID --clip SECOND-ID \
+  --output NEW-BRIDGE.json
+```
+
+A preserved browser journal is also accepted, including locally retained records;
+that does not assert hub delivery. Add `--tip NEW-TIP.json` for compatible raw-grip
+datum interpretation only if the physical controller/attachment stayed unchanged.
+Output is create-only. The interpreter checks explicit bridge/clip declarations,
+source/reference/time boundaries, counts, raw event consistency and available
+receipts. Incomplete/corrupt server directories and selected interrupted clips are
+refused. It derives the datum from **this journal's** four divots and plane samples,
+then expresses each selected joint/viewer observation in that datum frame.
+
+Each placement/view stays separate, with source record IDs, time interval, original
+source context, joint names, positions and descriptive mean/range/RMS about its own
+mean. These summaries are not calibrated covariance, independent samples or an
+automatically accepted hand template. They preserve disagreement for review; no
+across-view, across-site or flipped-orientation average is emitted. Raw joint
+orientations/radii remain in the cited original records. No claimed 2–3 cm sensor
+noise is assigned from Claude's estimate. Datum, tip, SLAM, glove and template
+errors remain shared. Uncertainty is unavailable; motion acceptance remains false.
+
+## Relative grid geometry and the next solve
+
+[nominal-carrier-grid-20261204.json](nominal-carrier-grid-20261204.json) records the
+inspected carrier label and supplied XML. Grid coordinates are
+`(0, 187 - 96*i, 35.9099998474)` mm, `i=0..4`, with identity grid rotation in the
+definition. With verified common axes and unchanged seating orientation, relative
+displacements are `[22.5*delta_track, -96*delta_index, 0]` mm. The 384 mm span of
+one carrier complements measurements across tracks. This is nominal geometry;
+the exported coordinates do not locate the deck in Quest.
+
+The definition explicitly permits both 0 and approximately pi radians about local
+Z when aligning labware to a site. Actual printed-dock seating may constrain that
+choice, but the supplied photos do not establish it at every planned placement.
+Frontmost grid index, physical axis signs and carrier-to-deck orientation remain
+unverified. A site translation alone cannot move the expected joint template
+correctly if the installed orientation flips. Retain alternate hypotheses or
+refuse composition until the physical selection is known; do not average them.
+
+The proposed later model is `joint_quest(s,v,j) = T_quest_deck * T_deck_site(s) *
+template_site(j)` with explicit seating/glove and view effects. A freely learned
+template translation trades off against deck origin; the independently captured
+datum supplies an anchor rather than letting both drift arbitrarily. Translation
+baselines along only one line leave rotation about that line unresolved unless
+other evidence constrains it. Non-collinear site displacements add orientation
+information. Reserve additional placements/reseatings as checks rather than calling
+every fitted seating independent validation. Shared grid/template errors and
+unverified same-type transfer remain explicit. Joint deck fitting and sentinel-only
+localization await fresh bridge data and reviewed associations; no tight priors,
+arm inverse or control executor is introduced here.

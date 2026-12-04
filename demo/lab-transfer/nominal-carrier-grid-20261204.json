@@ -1,0 +1,101 @@
+{
+  "format": "labspace-nominal-carrier-grid-v1",
+  "use": "nominal-relative-geometry-only",
+  "carrier": {
+    "label": "PLT_CAR_L5_DWP_G",
+    "part": "93522-01 G",
+    "serial_label": "SR114251",
+    "definition_id_reported": 307
+  },
+  "source": {
+    "xml_file": "labware-307.xml",
+    "sha256": "0e8f89c2290e631801a60ae911c5cc36afa697062768b983c0cf0bf161f41b51",
+    "declared_encoding": "utf-16",
+    "actual_input": "UTF-8 text carrying an XML utf-16 declaration; parsed as text without rewriting source",
+    "photo_hashes": {
+      "20261204_005519.jpg": "84532f878270a6c6a5afe4d49b08da242338eb8534380592ba7182cce745db4b",
+      "20261204_005511.jpg": "be3500186180115d7ef317fdb778cc2fbeefaddecce8def73f285b88b9b48638"
+    }
+  },
+  "units": "m",
+  "grid": {
+    "counts": [
+      1,
+      5,
+      1
+    ],
+    "step_m": [
+      0.0,
+      -0.096,
+      0.0
+    ],
+    "origin_in_carrier_m": [
+      0.0,
+      0.187,
+      0.03590999984741211
+    ],
+    "rotation_xyz_rad": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "site_origins_in_carrier_m": [
+      [
+        0.0,
+        0.187,
+        0.03590999984741211
+      ],
+      [
+        0.0,
+        0.091,
+        0.03590999984741211
+      ],
+      [
+        0.0,
+        -0.005,
+        0.03590999984741211
+      ],
+      [
+        0.0,
+        -0.101,
+        0.03590999984741211
+      ],
+      [
+        0.0,
+        -0.197,
+        0.03590999984741211
+      ]
+    ],
+    "site_footprint_m": [
+      0.127,
+      0.086
+    ],
+    "supported_seating_rotations_xyz_rad": [
+      [
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        3.1415927410125732
+      ]
+    ]
+  },
+  "track_pitch_m": 0.0225,
+  "track_pitch_source": "Previously reviewed INSTINCT main-deck site rule; different modules excluded",
+  "relative_delta_rule": "[0.0225 * (track_b-track_a), -0.096 * (index_b-index_a), 0] in verified common main-deck/carrier axes, equal seating orientation only",
+  "unverified": {
+    "physical_frontmost_grid_index": null,
+    "carrier_to_deck_rotation": null,
+    "absolute_carrier_origin_on_track": null,
+    "installed_sentinel_seating_orientation": null,
+    "datum_to_nominal_site": null,
+    "grid_to_quest": null
+  },
+  "orientation_note": "Definition permits 0 and approximately pi about Z. A site delta alone does not set the installed sentinel orientation. Verify signs/indexing and actual seating; never average flipped alternatives.",
+  "uncertainty": "unavailable; nominal dimensions are not measured covariance",
+  "covariance": null,
+  "accepted_for_motion": false
+}

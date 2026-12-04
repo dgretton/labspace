@@ -22,7 +22,7 @@
   "nest_selection": {
     "status": "reported track/site selection; not measured",
     "description": "INSTINCT track 17, frontmost site of a five-site carrier",
-    "carrier_id": null,
+    "carrier_id": "PLT_CAR_L5_DWP_G / 93522-01 G / SR114251",
     "nest_id": null,
     "datum_geometry_revision": null,
     "T_quest_nest": null,
@@ -45,7 +45,9 @@
       -0.027,
       0.014
     ],
-    "track_origin_status": "reported main-deck rule only; not nest coordinates or a Quest transform"
+    "track_origin_status": "reported main-deck rule only; not nest coordinates or a Quest transform",
+    "nominal_carrier_grid": "nominal-carrier-grid-20261204.json",
+    "grid_index": null
   },
   "stylus": {
     "controller_instance": null,
@@ -184,5 +186,15 @@
     "tracking_correspondence_revision": null,
     "T_tilted_cad_solo_cad": null,
     "status": "Nominal source coordinates with proposed joint names; no tracked template, site assignment or runtime loading"
+  },
+  "bridge": {
+    "plan_template": "bridge-plan.template.json",
+    "instructions": "BRIDGE.md",
+    "first_placement": "same site as newly acquired four divots and plane",
+    "reference_policy": "one session/generation; no old or synthetic datum reuse",
+    "placement_views": "explicit 10-second clips at declared seatings; operator selects printed left hand",
+    "empirical_output": "grouped observations and descriptive per-view summaries; not an accepted template",
+    "joint_deck_template_fit": null,
+    "accepted_for_motion": false
   }
 }

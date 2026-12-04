@@ -11,6 +11,8 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from bridge_plan import validate_plan
+
 WEB = Path(__file__).parent
 LIMIT = 2 * 1024 * 1024
 TOTAL = 64 * 1024 * 1024
@@ -86,6 +88,8 @@ class Session:
                 "reason": self.reason,
                 "tip_calibration": getattr(self, "tip", None),
                 "tip_sha256": getattr(self, "tip_hash", None),
+                "bridge_plan": getattr(self, "bridge_plan", None),
+                "bridge_plan_sha256": getattr(self, "bridge_plan_hash", None),
                 "remaining_s": max(
                     0,
                     (
@@ -96,6 +100,14 @@ class Session:
                     - self.clock(),
                 ),
             }
+
+    def attach_bridge_plan(self, path):
+        raw = Path(path).read_bytes()
+        if len(raw) > 32768:
+            raise ValueError("Bridge plan exceeds 32 KiB")
+        self.bridge_plan = validate_plan(json.loads(raw))
+        self.bridge_plan_hash = hashlib.sha256(raw).hexdigest()
+        (self.output / "bridge-plan.json").write_bytes(raw)
 
     def start(self, value):
         with self.lock:
@@ -236,6 +248,7 @@ class Handler(BaseHTTPRequestHandler):
             "/point.mjs": ("point.mjs", "text/javascript"),
             "/view.mjs": ("view.mjs", "text/javascript"),
             "/interaction.mjs": ("interaction.mjs", "text/javascript"),
+            "/bridge.mjs": ("bridge.mjs", "text/javascript"),
         }
         if self.path not in files:
             return self.reply(404, b"{}")
@@ -292,9 +305,16 @@ def main():
         "--tip", type=Path, help="Matching new WebXR tip calibration; copied into run"
     )
     parser.add_argument("--seconds", type=int, default=180)
+    parser.add_argument(
+        "--bridge-plan",
+        type=Path,
+        help="Explicit ordered placements; enables same-session sentinel clips",
+    )
     parser.add_argument("--prepare-seconds", type=int, default=600)
     args = parser.parse_args()
     state = Session(args.output, args.seconds, args.prepare_seconds)
+    if args.bridge_plan:
+        state.attach_bridge_plan(args.bridge_plan)
     if args.tip:
         raw = args.tip.read_bytes()
         if len(raw) > LIMIT:

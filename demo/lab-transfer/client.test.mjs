@@ -3,15 +3,15 @@ import fs from 'node:fs/promises';
 import vm from 'node:vm';
 import {webcrypto,createHash} from 'node:crypto';
 const pause=()=>new Promise(r=>setTimeout(r,5));
-async function fixture({lateStart=false,uploadFailure=false,eventFailure=false,referenceFailure=false,exitErrorOnce=false,phase='preparing'}={}) {
- const nodes=Object.fromEntries(['mode','cal','planeFirst','start','capture','plane','redo','stop','exit','export','status','canvas'].map(k=>[k,{disabled:false,value:'stylus',checked:false,textContent:''}]));nodes.start.disabled=true;
+async function fixture({lateStart=false,uploadFailure=false,eventFailure=false,referenceFailure=false,exitErrorOnce=false,bridgePlan=null,phase='preparing'}={}) {
+ const nodes=Object.fromEntries(['mode','cal','planeFirst','start','capture','plane','redo','stop','exit','export','status','canvas','sentinel'].map(k=>[k,{disabled:false,value:'stylus',checked:false,textContent:''}]));nodes.start.disabled=true;
  const events={},resets={},uploads=[],diagnostics=[],downloads=[],timers=[],stops=[],painted=[];let callback,now=0,ended=0,finishStart;
  const identity=Array.from({length:16},(_,i)=>i%5===0?1:0);
  const pose=()=>({transform:{position:{x:.1,y:1,z:-.4},orientation:{x:0,y:0,z:0,w:1},matrix:identity,inverse:{matrix:identity}},emulatedPosition:false});
  const xr={inputSources:[],visibilityState:'visible',renderState:{baseLayer:{framebuffer:{},getViewport:()=>({x:0,y:0,width:100,height:100})}},addEventListener:(k,f)=>events[k]=f,requestReferenceSpace:async()=>{if(referenceFailure)throw Error('no reference');return {addEventListener:(k,f)=>resets[k]=f};},requestAnimationFrame:f=>callback=f,updateRenderState(){},end:async()=>{ended++;if(exitErrorOnce&&ended===1)throw Error('exit failed');events.end?.();}};
  let clear=0;const gl=new Proxy({clear:()=>clear++,getShaderParameter:()=>true,getProgramParameter:()=>true,makeXRCompatible:async()=>{},getAttribLocation:()=>0},{get:(o,k)=>o[k]??(()=>({}))});nodes.canvas.getContext=()=>gl;
  const env=vm.createContext({console,crypto:webcrypto,TextEncoder,Float32Array,AbortSignal,Date,Blob,JSON,Error,performance:{now:()=>now,timeOrigin:1000000},setTimeout:(f,ms)=>{timers.push({f,ms});return timers.length;},clearTimeout(){},XRWebGLLayer:class{},URL:{createObjectURL:b=>{downloads.push(b);return 'blob:fixture';},revokeObjectURL(){}},document:{getElementById:k=>nodes[k],createElement:tag=>tag==='canvas'?{getContext:()=>({fillRect(){},fillText(text){painted.push(text);}})}:{click(){}}},navigator:{xr:{isSessionSupported:async()=>true,requestSession:async(mode,options)=>{assert.equal(mode,'immersive-vr');assert.deepEqual(Array.from(options.requiredFeatures),['local-floor','hand-tracking']);return xr;}}},fetch:async(path,opt)=>{
-  let out;if(path==='/session')out={session:'s',phase,duration_s:180};
+  let out;if(path==='/session')out={session:'s',phase,duration_s:180,bridge_plan:bridgePlan,bridge_plan_sha256:bridgePlan?'fixture-plan-hash':null};
   else if(path==='/start'){if(lateStart)await new Promise(r=>finishStart=r);const b=JSON.parse(opt.body);out={...b,duration_s:180};}
   else if(path==='/stop'){stops.push(JSON.parse(opt.body));out={phase:'closed'};}
   else if(path==='/events'){const b=JSON.parse(opt.body);diagnostics.push(b);if(eventFailure)throw Error('event link failure');out={session:b.session,owner:b.owner,seq:b.seq,sha256:createHash('sha256').update(opt.body).digest('hex')};}
@@ -104,3 +104,37 @@ hj=await gradual.journal();assert.equal(hj.packets.length,2);assert.equal(hj.ack
 assert.equal(JSON.parse(hj.packets[1].raw).records[0].feature,'front-right');
 await gradual.nodes.stop.onclick();hj=await gradual.journal();assert.equal(hj.eventAck,hj.eventPackets.length);assert.equal(hj.eventFailure,null);assert.equal(hj.pending.length,0);
 console.log('Actual client: gradual 90 Hz pinch captures once through the band, held band does not repeat, deliberate release rearms, next label advances and receipts/policy are retained.');
+
+const bridgePlan={format:'labspace-bridge-plan-v1',placements:[
+ {id:'seat-a',site_id:'front',label:'Front site',track:17,grid_index:null,occupancy:'fixture print/glove',orientation:'unverified'},
+ {id:'seat-b',site_id:'back',label:'Back site',track:17,grid_index:null,occupancy:'same declared print/glove, reseated',orientation:'unverified'}
+]};
+function lookAt(x){const v=[x,-.35,-1.25],n=Math.hypot(...v),d=v.map(a=>a/n),s=Math.sqrt(2*(1-d[2]));return [d[1]/s,-d[0]/s,0,s/2];}
+const bf=await fixture({bridgePlan});bf.nodes.mode.value='finger';await bf.nodes.start.onclick();bf.xr.inputSources=[bf.hand()];bf.frame(3000);
+bf.nodes.sentinel.onclick();bf.nodes.capture.onclick();bf.frame(3010);await pause();
+for(let i=1;i<7;i++){bf.nodes.capture.onclick();bf.frame(3010+i*10);await pause();}
+assert.equal(bf.uploads.length,7);bf.nodes.sentinel.onclick();
+const left=bf.hand('left'),right=bf.hand('right');bf.xr.inputSources=[left,right];
+for(let t=3100;t<=3900;t+=100)bf.frame(t,{headQ:lookAt(-.366)});
+bf.events.select({inputSource:left});bf.frame(4000,{headQ:lookAt(-.366)});assert.equal(bf.uploads.length,7);
+bf.events.select({inputSource:right});
+for(let t=4100;t<=14000;t+=100)bf.frame(t,{headQ:lookAt(-.366)});
+let bj=await bf.journal();let br=bj.packets.flatMap(p=>JSON.parse(p.raw).records);
+assert.equal(br.filter(r=>r.kind==='sentinel').length,89); // First valid frame at 4100; settles until 5100.
+assert.ok(br.filter(r=>r.kind==='sentinel').every(r=>r.raw.joints.length===25&&r.site_id==='front'&&r.source.handedness==='left'));
+assert.equal(bj.events.filter(e=>e.type==='sentinel-clip-end')[0].clip.reason,'Clip complete');
+assert.equal(bj.events.find(e=>e.type==='bridge-begin').datum_point_ids.length,7);
+assert.ok(bf.painted.includes('10 s view'));assert.ok(bf.painted.includes('Next site'));
+// Replaced/ambiguous left inputs terminate only this clip and preserve its partial rows.
+bf.events.select({inputSource:right});for(let t=14100;t<=15400;t+=100)bf.frame(t,{headQ:lookAt(-.366)});
+bf.xr.inputSources=[left,bf.hand('left'),right];bf.frame(15500,{headQ:lookAt(-.366)});
+bj=await bf.journal();assert.match(bj.events.filter(e=>e.type==='sentinel-clip-end').at(-1).clip.reason,/ambiguous/);
+// Next site needs a deliberate right control action, never an automatic identity guess.
+bf.xr.inputSources=[left,right];for(let t=15600;t<=16400;t+=100)bf.frame(t,{headQ:lookAt(0)});bf.events.select({inputSource:right});
+bj=await bf.journal();assert.equal(bj.events.filter(e=>e.type==='sentinel-placement').at(-1).placement.id,'seat-b');
+bf.nodes.capture.onclick();for(let t=16500;t<=17800;t+=100)bf.frame(t,{headQ:lookAt(0)});
+bf.resets.reset({transform:null});bj=await bf.journal();assert.equal(bj.stopReason,'Reference reset after acquisition');
+assert.equal(bj.events.filter(e=>e.type==='sentinel-clip-end').at(-1).clip.reason,'Reference reset after acquisition');
+assert.equal(bj.pending.length,0);assert.equal(bj.acknowledged,bj.packets.length);assert.equal(bj.eventAck,bj.eventPackets.length);
+assert.ok(bj.packets.flatMap(p=>JSON.parse(p.raw).records).some(r=>r.kind==='sentinel'&&r.placement_id==='seat-b'));
+console.log('Actual bridge: datum prerequisite, explicit phase/right controls, bounded clips, raw left joints, ambiguity interruption, placement declarations and terminal reference reset pass.');

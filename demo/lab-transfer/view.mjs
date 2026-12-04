@@ -25,7 +25,7 @@ export function paintPanel(ctx,message,ui={}){
     ctx.fillStyle='#f2f7ff';ctx.font='31px sans-serif';message.split('\n').slice(0,6).forEach((s,i)=>ctx.fillText(s,24,40+i*43,974));
   }
   ctx.font='31px sans-serif';
-  for(const [i,name] of ['redo','plane','done'].entries()){ctx.fillStyle=ui.control===name?(ui.armed?'#256f45':'#57683a'):'#294257';ctx.fillRect(i*341+8,300,325,76);ctx.fillStyle='#fff';ctx.fillText(['Redo last','Plane','Done / Stop'][i],i*341+24,348,300);}
+  for(const [i,name] of ['redo','plane','done'].entries()){ctx.fillStyle=ui.control===name?(ui.armed?'#256f45':'#57683a'):'#294257';ctx.fillRect(i*341+8,300,325,76);ctx.fillStyle='#fff';ctx.fillText((ui.buttonLabels??['Redo last','Plane','Done / Stop'])[i],i*341+24,348,300);}
 }
 function multiply(a,b) {const c=new Float32Array(16);for(let j=0;j<4;j++)for(let i=0;i<4;i++)for(let k=0;k<4;k++)c[4*j+i]+=a[4*k+i]*b[4*j+k];return c;}
 export function renderer(gl) {
@@ -47,7 +47,7 @@ export function renderer(gl) {
     const layer=frame.session.renderState.baseLayer;gl.bindFramebuffer(gl.FRAMEBUFFER,layer.framebuffer);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     const viewer=frame.getViewerPose(ref);if(!viewer)return;
     const head=pose(viewer);if(!head)return;const model=anchor.update(head,performance.now());if(!model)return;
-    const key=JSON.stringify([message,ui.control,ui.armed,ui.feedback]);
+    const key=JSON.stringify([message,ui.control,ui.armed,ui.feedback,ui.buttonLabels]);
     if(key!==previous) {paintPanel(ctx,message,ui);
       gl.bindTexture(gl.TEXTURE_2D,tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,panel);previous=key;}
     const labelled=(ui.feedback?.markers??[]).filter(m=>m.label).map((m,i)=>({...m,tex:labelTexture(m.label,i)}));

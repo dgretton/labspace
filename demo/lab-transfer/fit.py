@@ -16,7 +16,13 @@ def digest(p):
         return hashlib.sha256(path.read_bytes()).hexdigest()
     files = [
         path / name
-        for name in ["session.json", "start.json", "stop.json", "tip-calibration.json"]
+        for name in [
+            "session.json",
+            "start.json",
+            "stop.json",
+            "tip-calibration.json",
+            "bridge-plan.json",
+        ]
         if (path / name).is_file()
     ]
     files += list((path / "packets").glob("*.json")) + list(
@@ -93,6 +99,7 @@ def read_journal(path):
             "tipHash": configuration.get("tip_sha256"),
             "stopReason": finals[-1]["stopReason"] if finals else stop.get("reason"),
             "server_final_state": finals[-1] if finals else None,
+            "startReceipt": start,
         }
     else:
         value = json.loads(path.read_text())

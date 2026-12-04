@@ -6,8 +6,10 @@ drop-off are distinct features. This work belongs in labspace; nestbox-ng remain
 the aligner/package. Laptop localization is an optional scene check, not a
 dependency. The first named-point collector is now available in [CAPTURE.md](CAPTURE.md),
 with a first physical I/O shakedown retained. The revised arming/redo/world-panel
-controls have fixture checks and await a fresh wearer result. It has no arm
-controller or integrated sentinel/arm solve.
+controls have fixture checks and await a fresh wearer result. The optional
+[same-session bridge](BRIDGE.md) now records datum plus sentinel views at declared
+placements and exports grouped empirical observations. It has no arm controller,
+joint deck/template solve or accepted sentinel pose.
 
 ## First useful result
 
@@ -71,7 +73,9 @@ later; it has its own reference and clock, not the first headset's coordinates.
    residuals, missing/excluded points and reasons. Review the proposed thumb base
    first; preserve any alternative selection. The old right-human-hand pointing
    run is not a printed-left-sentinel calibration. No automatic template fit or
-   cross-rig transform is implemented.
+   cross-rig transform is implemented. The bridge collector can now retain the
+   independently measured datum and selected sentinel views in the same reference,
+   with separate empirical summaries per view/placement. See [BRIDGE.md](BRIDGE.md).
 5. **Build an arm map during useful movements.** Keep each requested command,
    dispatch/reply times, raw reply, independently observed hand samples and the
    declared settle interval. Estimate the full hand pose at each command, including
@@ -184,7 +188,9 @@ the requested critique.
 
 Selected for measurement: Quest 2 with windflower USB, using existing environments.
 The new local note selects track 17 and the frontmost site of a five-site carrier
-in INSTINCT. Carrier identifier, numeric site and actual coordinates remain
+in INSTINCT. The new photos identify PLT_CAR_L5_DWP_G, part 93522-01 G, label
+SR114251. Its supplied definition has five sites at -96 mm pitch and equal height;
+the numeric frontmost index, installed orientation and absolute coordinates remain
 unresolved. The nominal track origin does not locate the nest or Quest reference.
 Mounting sites carry the persistent labels; hand occupancy, glove and attachments
 are configuration. The stylus source/fit remains pending when precision is needed.

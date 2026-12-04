@@ -1,0 +1,15 @@
+{
+  "format": "labspace-bridge-plan-v1",
+  "note": "Edit a copy before launch. First placement is the divot/plane datum site. Track and grid index are declarations, not observations. Null preserves unverified indexing. Add placements only for the sites actually selected for this session.",
+  "placements": [
+    {
+      "id": "front-seating-1",
+      "site_id": "vantage-nest-17-front",
+      "label": "Track 17 frontmost",
+      "track": 17,
+      "grid_index": null,
+      "occupancy": "Declare actual print type, glove and coupling before launch; identity may be unknown",
+      "orientation": "Unverified; record installed direction before geometric composition"
+    }
+  ]
+}

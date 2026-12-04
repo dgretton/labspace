@@ -283,3 +283,37 @@ requires a separately established relation; this file does not enable rejoining
 the closed capture. It retains zero assumed seating/offset, unavailable uncertainty,
 null covariance and `accepted_for_motion: false`. No current scene loader, arm map
 or measurement interpreter is changed to consume it automatically.
+
+
+## Carrier grid and same-session bridge (102)
+
+Both new carrier photos were inspected independently. The close label reads
+`PLT_CAR_L5_DWP_G`, `93522-01 G`, `SR114251`; the wider photo shows the same carrier
+with a row of sites on the deck. Images do not verify the numbered track/index,
+coordinate signs, a current lease on the setup or clearance for moving equipment.
+
+The full supplied `labware-307.xml` was parsed as text, then its escaped Labware
+payload parsed separately. Its bytes contain a UTF-16 XML declaration but UTF-8
+text; the source was not rewritten. The site grid directly specifies XCount=1,
+YCount=5, ZCount=1, Delta=(0,-96,0) mm, translation=(0,187,35.9099998474) mm and
+zero rotation. The 127 by 86 mm footprint and six-track tag match the reported
+carrier type. The site alignment explicitly permits zero and approximately pi
+rotation about Z, a material ambiguity omitted from the incoming summary.
+[The nominal grid record](nominal-carrier-grid-20261204.json) retains source hashes
+and unknown physical index/axis/seating relations. Nominal equality of site heights
+is not a calibrated gravity or tracking observation.
+
+Dana's addenda 10/11 prioritize a measured bridge over combining approximate CAD
+and synthetic touch data into ground truth. [BRIDGE.md](BRIDGE.md) describes the
+implemented same-session datum/sentinel clips, explicit placement declarations and
+grouped empirical export. The original synthetic leveled file remains a separate
+visual aid and is not an input to this measurement interpretation. The current
+solo CAD frame is not silently assigned to a Vantage-mounted printed hand.
+
+The recipe can collect multiple sites now; the joint deck/template solve and
+sentinel-only localization still need fresh observations and reviewed orientation
+associations. The first bridge anchor retains its datum's shared uncertainty.
+Per-view descriptive spread does not measure independent sensor noise, and no
+small reseating variance is invented from a trust-in-machining statement. Repeated
+seatings can test assumptions; placements used to fit are not withheld validation.
+No physical bridge, real fit, device access or motion was performed here.
