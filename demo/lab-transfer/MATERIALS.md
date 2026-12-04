@@ -6,6 +6,14 @@ under `nestbox-lab/from-windflower-20261203/`; derived inventory and mesh views 
 in `nestbox-lab/20261118/lab-materials-094/`. This is nominal geometry and visual
 identification, not a new measurement, fit or verified physical assembly.
 
+**Current correction (099):** the old and new hand-point coordinates belong to
+the level **solo dock-alignment rig**, not the tilted 098 corner/pickup frame.
+The new 20-point reference supersedes the old 19 design coordinates for that rig:
+all 19 matching points are exactly 5 mm higher in Z, with X/Y unchanged, plus a
+new thumb-base candidate. See the [solo-rig review below](#solo-rig-hand-reference-099).
+Earlier incoming README claims that all hand and pickup points share one frame
+are superseded by Dana's later clarification.
+
 ## Corrections that affect use
 
 - **Part Studio 3 Part 1 is the sloped receiving dock.** Parts 2 and 3 are the
@@ -17,8 +25,9 @@ identification, not a new measurement, fit or verified physical assembly.
   `SI_UNIT($,.METRE.)`. The STL numbers follow the supplied millimetre export
   convention; STL itself declares no units. Do not apply one unit rule to both.
 - **The selected fingertip in the screenshot is (-178.651, -0.092, 138.142) mm.**
-  The 19-point JSON's corresponding entry has Z = 133.142 mm. Both are retained;
-  neither is adopted as a calibrated joint centre. Do not silently fix the JSON.
+  The old 19-point JSON's corresponding entry has Z = 133.142 mm. Checkpoint 099
+  resolves this as part of the exact +5 mm design update across all 19 matching
+  solo-rig points. Both files are retained; neither is a calibrated joint centre.
 - The old probe fit is `needs_review` (9.491 mm RMS, 5.497 mm split-half offset
   difference, copied from its report). It belongs to the old stylus and OVRPlugin
   controller-node pose in Unity coordinates. It cannot be loaded directly as a
@@ -149,7 +158,7 @@ directions are verified, reversing Y also requires reversing X: the correspondin
 rotation is diag(-1, -1, 1), not a one-axis reflection. Origin/height/seating are
 still unresolved; `T_datum_dock_bottom` is null. Do not compose it as identity or
 replace the four screw divots with these four bottom corners. The old 19 guessed
-joint points retain their 5 mm index-tip discrepancy and are not a tracked template.
+joint points are superseded for the solo rig by 099 below; neither set is a tracked template.
 The new JSON is reference data; no runtime code automatically consumes it.
 
 ### Deck and arm access reports
@@ -177,3 +186,73 @@ for a reported connectivity check; it is not a fresh connection made here or a
 lease on the process/address. Dana explicitly says they are **not ready to catch
 the arm**. No motion, bridge initialization, deployment or repeated SSH probe was
 performed. A concrete supervised first move still needs current setup and stop.
+
+## Solo-rig hand reference (099)
+
+Dana clarifies that the old hand file was exported from a different file and
+provides its corresponding solo-rig bottom rectangle. The four new screenshot
+readouts, in **filename order**, are:
+
+| solo-rig-bottom-corner | X, Y, Z (mm) |
+|---|---:|
+| 1 | (64.250, -53.867, -24.000) |
+| 2 | (-64.250, -53.867, -24.000) |
+| 3 | (-64.250, 31.683, -24.000) |
+| 4 | (64.250, 31.683, -24.000) |
+
+The nominal rectangle is 128.50 by 85.55 mm, at constant CAD Z = -24 mm, with
+centroid (0, -11.092, -24) mm. A `solo_bottom` frame at that centroid retains the
+solo CAD axes; converting points subtracts the centroid without a rotation.
+"Level" describes this CAD plane, not independently measured physical gravity.
+Door/front orientation and the physical site represented by this rig remain
+unassigned. The tilted 098 bottom rectangle has different coordinates and a
+different in-plane depth. No rigid relation between the two designs is supplied.
+Do not reuse 098 pickup positions in the solo frame or infer a transform merely
+from the similar rectangles. Screenshots sharing a `Part Studio 3` tab or a
+`Derived 1` tree item do not establish cross-export coordinate identity.
+
+All twenty `hand-point-NN-onshape.png` coordinate readouts were viewed and match
+the new `hand_points_solo_rig_20261203.json`. Exact decimal comparison against
+the retained old `demo/data/dock_hand_positions.json` confirms that old rows 1–19
+match new points 02–20 with delta (0, 0, +5.000) mm. New point 01 is
+(-182.750, -18.092, 19.946) mm. This resolves the earlier Z discrepancy; it does
+not calibrate a tracked-joint offset. Old source files and earlier issued results
+remain unchanged.
+
+[nominal-solo-rig-20261203.json](nominal-solo-rig-20261203.json) stores SI points,
+corner/point screenshot hashes, both translation directions and stable CAD feature
+IDs. Claude's names are separate `proposed_webxr_joint` fields, all unconfirmed:
+
+| Screenshot / feature IDs | Proposed correspondence |
+|---|---|
+| 01–04 / cad-01–cad-04 | Thumb metacarpal, proximal, distal, tip |
+| 05–08 / cad-05–cad-08 | Index proximal, intermediate, distal, tip |
+| 09–12 / cad-09–cad-12 | Middle proximal, intermediate, distal, tip |
+| 13–16 / cad-13–cad-16 | Ring proximal, intermediate, distal, tip |
+| 17–20 / cad-17–cad-20 | Pinky proximal, intermediate, distal, tip |
+
+No CAD wrist or four finger-metacarpal counterparts were supplied. Dana warns that
+a feature may not appear in both systems. Claude reports `thumb-metacarpal` present
+in the prior Quest run; that report does not confirm its anatomical correspondence
+or guarantee presence in a future observation. The selected markers and supplied
+stick figure show plausible finger ordering with no obvious chain swap, but cannot
+establish whether a marker represents the same joint centre, knuckle surface or
+anatomical feature as WebXR. Thumb-base correspondence remains the first item to
+review, not a proven bad point.
+
+The supplied `hand-stick-figures.png` compares the labelled CAD chains with a posed
+**right human hand** from the old pointing run, in separate PCA views. It is useful
+for a gross connectivity check; it is not a same-object/pose/handedness comparison,
+a rigid fit or residual validation of the printed left sentinel. Its different
+pose and views prevent interpreting visual differences as calibration error. That
+plot was inspected, not regenerated; the old capture was not reopened for fitting.
+
+When fresh selected-site sentinel data arrives, explicitly select only usable
+correspondences present in both sets. Preserve missing/excluded points and reasons;
+never synthesize a wrist or metacarpal to fill the template. Report per-joint residual
+vectors and norms after a fit, distinguishing fitted residuals from independent
+checks. An optional thumb-base exclusion must be a recorded model choice with its
+support/consequences reported; it is not automatic removal of an inconvenient
+residual. Low residuals alone cannot validate semantics or shared bias. No such
+fit ran here. The new reference is not loaded automatically, has uncertainty
+unavailable/covariance null and remains unaccepted for motion.

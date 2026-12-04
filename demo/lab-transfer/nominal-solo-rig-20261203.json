@@ -1,0 +1,561 @@
+{
+  "format": "labspace-nominal-solo-rig-v1",
+  "status": "design_reference_with_proposed_joint_names",
+  "units": "metres; source readouts are millimetres",
+  "uncertainty_status": "unavailable",
+  "covariance": null,
+  "accepted_for_motion": false,
+  "source": {
+    "path": "hand_points_solo_rig_20261203.json",
+    "sha256": "0e8f0b5b3b2e67ce10a8557a912558c70a40b52036025fb682d919f10cdb641c"
+  },
+  "frame_declaration_source": {
+    "path": "README.md",
+    "sha256": "373d7b8d589ed70cc98be308e9d99458417e037aefac9fe86e1701e9a3b71386"
+  },
+  "frames": {
+    "solo_cad": "Solo dock-alignment rig frame declared by Dana in late material note; screenshots show Part Studio 3 / Derived 1, which is not a cross-export frame identity",
+    "solo_bottom": "Origin at bottom-corner centroid; axes parallel to solo_cad; +Z is source CAD +Z, not established physical gravity",
+    "tilted_cad": "Separate 098 corner/pickup frame; no supplied relation to solo_cad"
+  },
+  "transform_convention": "p_target = T_target_source @ p_source; homogeneous column vectors",
+  "T_solo_cad_solo_bottom": [
+    [
+      1,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      1,
+      0,
+      -0.011092
+    ],
+    [
+      0,
+      0,
+      1,
+      -0.024
+    ],
+    [
+      0,
+      0,
+      0,
+      1
+    ]
+  ],
+  "T_solo_bottom_solo_cad": [
+    [
+      1,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      1,
+      0,
+      0.011092
+    ],
+    [
+      0,
+      0,
+      1,
+      0.024
+    ],
+    [
+      0,
+      0,
+      0,
+      1
+    ]
+  ],
+  "T_tilted_cad_solo_cad": null,
+  "door_side_in_solo_cad": null,
+  "physical_site_assignment": null,
+  "nominal_bottom_size_m": [
+    0.1285,
+    0.08555
+  ],
+  "bottom_corners": [
+    {
+      "id": "solo-corner-1",
+      "source": {
+        "path": "solo-rig-bottom-corner-1-onshape.png",
+        "sha256": "277d35837e6aa55753e6045b75047b09e53b06df178e5bb7f5c36f248b8b25d9"
+      },
+      "point_solo_cad_m": [
+        0.06425,
+        -0.053867,
+        -0.024
+      ],
+      "point_solo_bottom_m": [
+        0.06425,
+        -0.042775,
+        0.0
+      ]
+    },
+    {
+      "id": "solo-corner-2",
+      "source": {
+        "path": "solo-rig-bottom-corner-2-onshape.png",
+        "sha256": "fc2668d8866aa2e78a68aece5f1838814bf52a36b2d814bc44bdcbf71fd6d295"
+      },
+      "point_solo_cad_m": [
+        -0.06425,
+        -0.053867,
+        -0.024
+      ],
+      "point_solo_bottom_m": [
+        -0.06425,
+        -0.042775,
+        0.0
+      ]
+    },
+    {
+      "id": "solo-corner-3",
+      "source": {
+        "path": "solo-rig-bottom-corner-3-onshape.png",
+        "sha256": "c51a46bce0db4511fc71510e32f8668f348995450f3b9f77d97e82a2256e0478"
+      },
+      "point_solo_cad_m": [
+        -0.06425,
+        0.031683,
+        -0.024
+      ],
+      "point_solo_bottom_m": [
+        -0.06425,
+        0.042775,
+        0.0
+      ]
+    },
+    {
+      "id": "solo-corner-4",
+      "source": {
+        "path": "solo-rig-bottom-corner-4-onshape.png",
+        "sha256": "4bf16bf02ffa46f9fd59dadbbbe19706c3bd337a427a433d91b5079149471109"
+      },
+      "point_solo_cad_m": [
+        0.06425,
+        0.031683,
+        -0.024
+      ],
+      "point_solo_bottom_m": [
+        0.06425,
+        0.042775,
+        0.0
+      ]
+    }
+  ],
+  "features": [
+    {
+      "id": "cad-01",
+      "proposed_webxr_joint": "thumb-metacarpal",
+      "correspondence_status": "unconfirmed",
+      "point_solo_cad_m": [
+        -0.18275,
+        -0.018092,
+        0.019946
+      ],
+      "point_solo_bottom_m": [
+        -0.18275,
+        -0.007,
+        0.043946
+      ],
+      "source": {
+        "path": "hand-point-01-onshape.png",
+        "sha256": "5016c35a2b69b8e75901052b474e8ca178360e73e7cd3812958edbc6580cb009"
+      }
+    },
+    {
+      "id": "cad-02",
+      "proposed_webxr_joint": "thumb-phalanx-proximal",
+      "correspondence_status": "unconfirmed",
+      "point_solo_cad_m": [
+        -0.198454,
+        -0.013092,
+        0.039045
+      ],
+      "point_solo_bottom_m": [
+        -0.198454,
+        -0.002,
+        0.063045
+      ],
+      "source": {
+        "path": "hand-point-02-onshape.png",
+        "sha256": "e1a1b4bb3e0cbdaa5a70254c7c8d6229ebba4d0a5d2b88975e62f8b37a14793d"
+      }
+    },
+    {
+      "id": "cad-03",
+      "proposed_webxr_joint": "thumb-phalanx-distal",
+      "correspondence_status": "unconfirmed",
+      "point_solo_cad_m": [
+        -0.210303,
+        -0.021092,
+        0.060271
+      ],
+      "point_solo_bottom_m": [
+        -0.210303,
+        -0.01,
+        0.084271
+      ],
+      "source": {
+        "path": "hand-point-03-onshape.png",
+        "sha256": "b5cc98f1635eb731dcd253bcf23f7b24e10f0b6770dd24e0c49dcf1650053adf"
+      }
+    },
+    {
+      "id": "cad-04",
+      "proposed_webxr_joint": "thumb-tip",
+      "correspondence_status": "unconfirmed",
+      "point_solo_cad_m": [
+        -0.222944,
+        -0.025092,
+        0.07703
+      ],
+      "point_solo_bottom_m": [
+        -0.222944,
+        -0.014,
+        0.10103
+      ],
+      "source": {
+        "path": "hand-point-04-onshape.png",
+        "sha256": "e3f1419c6c7a1a1d1448b752b6a1c70d597f896d10e8264ecc71261f15202bc3"
+      }
+    },
+    {
+      "id": "cad-05",
+      "proposed_webxr_joint": "index-finger-phalanx-proximal",
+      "correspondence_status": "unconfirmed",
+      "point_solo_cad_m": [
+        -0.172724,
+        0.010908,
+        0.072723
+      ],
+      "point_solo_bottom_m": [
+        -0.172724,
+        0.022,
+        0.096723
+      ],
+      "source": {
+        "path": "hand-point-05-onshape.png",
+        "sha256": "d37beb565401af73da15583b22098ae676bdb3104f25c631942ac6cf5343b31e"
+      }
+    },
+    {
+      "id": "cad-06",
+      "proposed_webxr_joint": "index-finger-phalanx-intermediate",
+      "correspondence_status": "unconfirmed",
+      "point_solo_cad_m": [
+        -0.176484,
+        0.005908,
+        0.106541
+      ],
+      "point_solo_bottom_m": [
+        -0.176484,
+        0.017,
+        0.130541
+      ],
+      "source": {
+        "path": "hand-point-06-onshape.png",
+        "sha256": "98a5a04d2031cb4fc9808c8564fbd6a5e802f59692a96c312225b198079aa02b"
+      }
+    },
+    {
+      "id": "cad-07",
+      "proposed_webxr_joint": "index-finger-phalanx-distal",
+      "correspondence_status": "unconfirmed",
+      "point_solo_cad_m": [
+        -0.178007,
+        0.003908,
+        0.122789
+      ],
+      "point_solo_bottom_m": [
+        -0.178007,
+        0.015,
+        0.146789
+      ],
+      "source": {
+        "path": "hand-point-07-onshape.png",
+        "sha256": "f6aa9f02eebdd167ef6b293f1fc6e0ea687695d306297732af24f630b19457a1"
+      }
+    },
+    {
+      "id": "cad-08",
+      "proposed_webxr_joint": "index-finger-tip",
+      "correspondence_status": "unconfirmed",
+      "point_solo_cad_m": [
+        -0.178651,
+        -9.2e-05,
+        0.138142
+      ],
+      "point_solo_bottom_m": [
+        -0.178651,
+        0.011,
+        0.162142
+      ],
+      "source": {
+        "path": "hand-point-08-onshape.png",
+        "sha256": "7ead62a86e9f9ccaf6d15131be06b6c4ca8d16190efd6323cf3e6da7fb4ae86e"
+      }
+    },
+    {
+      "id": "cad-09",
+      "proposed_webxr_joint": "middle-finger-phalanx-proximal",
+      "correspondence_status": "unconfirmed",
+      "point_solo_cad_m": [
+        -0.15369,
+        0.009908,
+        0.073936
+      ],
+      "point_solo_bottom_m": [
+        -0.15369,
+        0.021,
+        0.097936
+      ],
+      "source": {
+        "path": "hand-point-09-onshape.png",
+        "sha256": "de24f9a2263e55b279c0935ae6a6a75f19479c63488f6d5054499259de3b1eca"
+      }
+    },
+    {
+      "id": "cad-10",
+      "proposed_webxr_joint": "middle-finger-phalanx-intermediate",
+      "correspondence_status": "unconfirmed",
+      "point_solo_cad_m": [
+        -0.152515,
+        0.009908,
+        0.112483
+      ],
+      "point_solo_bottom_m": [
+        -0.152515,
+        0.021,
+        0.136483
+      ],
+      "source": {
+        "path": "hand-point-10-onshape.png",
+        "sha256": "ec7b90e6106183987e14afd885a06813bfe9ce7d25c54b05cd2241eeb091ef56"
+      }
+    },
+    {
+      "id": "cad-11",
+      "proposed_webxr_joint": "middle-finger-phalanx-distal",
+      "correspondence_status": "unconfirmed",
+      "point_solo_cad_m": [
+        -0.151832,
+        0.008908,
+        0.129578
+      ],
+      "point_solo_bottom_m": [
+        -0.151832,
+        0.02,
+        0.153578
+      ],
+      "source": {
+        "path": "hand-point-11-onshape.png",
+        "sha256": "107b6c60cf81d8c2c7c4c93a51fc8d08f227fdf56bfe182e54e9b54646df2ead"
+      }
+    },
+    {
+      "id": "cad-12",
+      "proposed_webxr_joint": "middle-finger-tip",
+      "correspondence_status": "unconfirmed",
+      "point_solo_cad_m": [
+        -0.15046,
+        0.007908,
+        0.147602
+      ],
+      "point_solo_bottom_m": [
+        -0.15046,
+        0.019,
+        0.171602
+      ],
+      "source": {
+        "path": "hand-point-12-onshape.png",
+        "sha256": "2541c62c8412f961c423f780a8384e791a1e0c86f7d0ed8ffc3e1cfc1f31abae"
+      }
+    },
+    {
+      "id": "cad-13",
+      "proposed_webxr_joint": "ring-finger-phalanx-proximal",
+      "correspondence_status": "unconfirmed",
+      "point_solo_cad_m": [
+        -0.135482,
+        0.003908,
+        0.068754
+      ],
+      "point_solo_bottom_m": [
+        -0.135482,
+        0.015,
+        0.092754
+      ],
+      "source": {
+        "path": "hand-point-13-onshape.png",
+        "sha256": "f1caa970b8219fbd9b6b241386b882c697099362aeb0e819fc31684091ea6394"
+      }
+    },
+    {
+      "id": "cad-14",
+      "proposed_webxr_joint": "ring-finger-phalanx-intermediate",
+      "correspondence_status": "unconfirmed",
+      "point_solo_cad_m": [
+        -0.129602,
+        0.005908,
+        0.105487
+      ],
+      "point_solo_bottom_m": [
+        -0.129602,
+        0.017,
+        0.129487
+      ],
+      "source": {
+        "path": "hand-point-14-onshape.png",
+        "sha256": "fa667fac54565da4b64aa411c02e3beab495388e358c1cc3541672776567a4d1"
+      }
+    },
+    {
+      "id": "cad-15",
+      "proposed_webxr_joint": "ring-finger-phalanx-distal",
+      "correspondence_status": "unconfirmed",
+      "point_solo_cad_m": [
+        -0.126677,
+        0.003908,
+        0.122195
+      ],
+      "point_solo_bottom_m": [
+        -0.126677,
+        0.015,
+        0.146195
+      ],
+      "source": {
+        "path": "hand-point-15-onshape.png",
+        "sha256": "a36d2e76ae2c9a612867858b44f9c0c3223d4761178dde22b2e01b9b10edc655"
+      }
+    },
+    {
+      "id": "cad-16",
+      "proposed_webxr_joint": "ring-finger-tip",
+      "correspondence_status": "unconfirmed",
+      "point_solo_cad_m": [
+        -0.123329,
+        0.002908,
+        0.139296
+      ],
+      "point_solo_bottom_m": [
+        -0.123329,
+        0.014,
+        0.163296
+      ],
+      "source": {
+        "path": "hand-point-16-onshape.png",
+        "sha256": "7fe9d4c110c9eb8920e7199faec4df44342b8b8c86c16205f9fadcb078fd2bcd"
+      }
+    },
+    {
+      "id": "cad-17",
+      "proposed_webxr_joint": "pinky-finger-phalanx-proximal",
+      "correspondence_status": "unconfirmed",
+      "point_solo_cad_m": [
+        -0.117963,
+        -9.2e-05,
+        0.061902
+      ],
+      "point_solo_bottom_m": [
+        -0.117963,
+        0.011,
+        0.085902
+      ],
+      "source": {
+        "path": "hand-point-17-onshape.png",
+        "sha256": "e250dea7877137b63627efe4109e61c4992a234fd8a610ed49931ff1d29181b0"
+      }
+    },
+    {
+      "id": "cad-18",
+      "proposed_webxr_joint": "pinky-finger-phalanx-intermediate",
+      "correspondence_status": "unconfirmed",
+      "point_solo_cad_m": [
+        -0.11039,
+        0.001908,
+        0.08499
+      ],
+      "point_solo_bottom_m": [
+        -0.11039,
+        0.013,
+        0.10899
+      ],
+      "source": {
+        "path": "hand-point-18-onshape.png",
+        "sha256": "6804ca45cd62fcf261fce91b1ba4f8f565ebb9eee65daf3374823ea788dca1f8"
+      }
+    },
+    {
+      "id": "cad-19",
+      "proposed_webxr_joint": "pinky-finger-phalanx-distal",
+      "correspondence_status": "unconfirmed",
+      "point_solo_cad_m": [
+        -0.105624,
+        -9.2e-05,
+        0.096308
+      ],
+      "point_solo_bottom_m": [
+        -0.105624,
+        0.011,
+        0.120308
+      ],
+      "source": {
+        "path": "hand-point-19-onshape.png",
+        "sha256": "f3fb1a292fdc1667cdaedd495c1ea8558cdc3fdc5276831e3c5b109346c8d30f"
+      }
+    },
+    {
+      "id": "cad-20",
+      "proposed_webxr_joint": "pinky-finger-tip",
+      "correspondence_status": "unconfirmed",
+      "point_solo_cad_m": [
+        -0.100256,
+        -0.002092,
+        0.111967
+      ],
+      "point_solo_bottom_m": [
+        -0.100256,
+        0.009,
+        0.135967
+      ],
+      "source": {
+        "path": "hand-point-20-onshape.png",
+        "sha256": "5c1289aed680282411bcb42d401e3409cb2e6aa5217d425218680d3055fd432a"
+      }
+    }
+  ],
+  "supersedes_design_coordinates": {
+    "path": "demo/data/dock_hand_positions.json",
+    "sha256": "63725ec6122f4d801e02933a2f5570e326fff9bca5ce034cb0851549b13f67d9",
+    "correspondence": "old rows 1..19 map in order to cad-02..cad-20",
+    "delta_solo_cad_m": [
+      0,
+      0,
+      0.005
+    ],
+    "new_feature": "cad-01",
+    "meaning": "Current source replaces old nominal coordinates for this rig, not a calibrated tracking correction. Old file remains unchanged."
+  },
+  "absent_proposed_webxr_features": [
+    "wrist",
+    "index-finger-metacarpal",
+    "middle-finger-metacarpal",
+    "ring-finger-metacarpal",
+    "pinky-finger-metacarpal"
+  ],
+  "future_correspondence_review": [
+    "Use only explicitly selected correspondences present and usable in both supplied sets; do not manufacture missing joints.",
+    "Report per-joint residual vectors/norms and inclusion/exclusion reasons; distinguish fit residuals from withheld checks and accuracy.",
+    "Review cad-01 / proposed thumb-metacarpal first; an exclusion is an explicit model selection, not deletion or proof that other joints are correct.",
+    "Use the selected printed left-hand mounting site and reference; the supplied posed right-human-hand plot is a structural illustration, not fit evidence.",
+    "A low residual does not validate joint semantics, shared tracking bias, physical site identity or calibrated uncertainty."
+  ],
+  "runtime_use": "Reference only. No collector, fitter or motion code loads it automatically; no template fit performed.",
+  "source_package": "nestbox-lab/from-windflower-20261203/lab-cad-20261203; source and screenshot paths are relative to this package; old design path is relative to labspace"
+}

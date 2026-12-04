@@ -65,6 +65,13 @@ later; it has its own reference and clock, not the first headset's coordinates.
    indistinguishable left hands appear, omit/refuse association rather than
    choose by runtime handle or average them. A stationary pose is not proof of
    tracking failure; repeated raw callbacks are not independent measurements.
+   The [current solo-rig reference](nominal-solo-rig-20261203.json) has twenty CAD
+   features with proposed joint names, separately from the tilted pickup frame.
+   Use only explicit correspondences present in both sets and report per-joint
+   residuals, missing/excluded points and reasons. Review the proposed thumb base
+   first; preserve any alternative selection. The old right-human-hand pointing
+   run is not a printed-left-sentinel calibration. No automatic template fit or
+   cross-rig transform is implemented.
 5. **Build an arm map during useful movements.** Keep each requested command,
    dispatch/reply times, raw reply, independently observed hand samples and the
    declared settle interval. Estimate the full hand pose at each command, including
@@ -200,3 +207,8 @@ uncertainty or collision margin. Collector datum +Y is back, while dock-bottom
 +Y is toward the door: do not join those frames as identity. The seating/height
 relation stays unresolved. These files are reference/configuration only; no arm
 map, inverse, executor or automatic CAD-to-capture composition is implemented.
+The later solo-rig material resolves the old hand file's 5 mm Z discrepancy and
+supplies its own level bottom rectangle. It does not put the hand points in the
+tilted pickup frame. Physical site assignment and the relation between these
+designs remain explicit unknowns; neither shared filenames nor identical prints
+establish that relation.

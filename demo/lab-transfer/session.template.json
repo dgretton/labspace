@@ -102,7 +102,7 @@
     "unresolved_fields": "null means unresolved, never zero or identity",
     "manifest_is_not_motion_authorization": true,
     "source": "Dana December 3 lab/c/d/e notes and chat; new CAD screenshot values are approximate design references",
-    "materials": "MATERIALS.md and nominal-geometry-20261203.json; seating, tracked-template and installed grip relations remain unresolved"
+    "materials": "MATERIALS.md, nominal-geometry-20261203.json and nominal-solo-rig-20261203.json; separate source frames, seating, joint correspondences and installed grip relations remain unresolved"
   },
   "docks": {
     "nest-dock": {
@@ -176,5 +176,13 @@
       "reseating_check": null,
       "identity_policy": "site is labelled; occupying print may be unknown; glove is per-occupancy configuration"
     }
-  ]
+  ],
+  "nominal_hand_reference": {
+    "path": "nominal-solo-rig-20261203.json",
+    "frame": "solo_cad",
+    "physical_site_assignment": null,
+    "tracking_correspondence_revision": null,
+    "T_tilted_cad_solo_cad": null,
+    "status": "Nominal source coordinates with proposed joint names; no tracked template, site assignment or runtime loading"
+  }
 }

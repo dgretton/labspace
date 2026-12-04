@@ -179,7 +179,7 @@
   "unresolved": [
     "Current physical dock/basket/cord state and transfer of this design to each mounting site",
     "Dock-bottom centre/height/seating relation to the measured screw-divot datum",
-    "Hand-template alignment; retained old index-tip Z discrepancy of 5 mm",
+    "Tracked hand-template alignment and relation to the separate solo-rig design frame; the old 5 mm design discrepancy is resolved there by 099",
     "Grip offset in tracked hand frame; local arm response and approach/clearance/stop"
   ],
   "source_note": {
@@ -187,5 +187,10 @@
     "sha256": "2276a2469a68fb86c3a968ce31223e15829b9c6288d5ec5254a0a6d62d1a4e25"
   },
   "supersession": "Earlier held/lowered mate-connector screenshots use unspecified origins; retained as history, not combined or inverted here.",
-  "runtime_use": "Reference only. No collector, fitter or arm controller loads this file automatically."
+  "runtime_use": "Reference only. No collector, fitter or arm controller loads this file automatically.",
+  "separate_hand_reference": {
+    "path": "nominal-solo-rig-20261203.json",
+    "T_cad_solo_cad": null,
+    "status": "Separate source frame. No supplied transform, automatic join or hand template in this pickup frame."
+  }
 }
