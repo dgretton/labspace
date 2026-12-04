@@ -15,7 +15,45 @@ g=new PinchIntent();stable(g,0,1500);g.update({now:1550,...base,left:null});stab
 g=new PinchIntent();stable(g,0,1500);g.update({now:1550,...close,right:[.32,1.2,-.4]});assert.equal(g.update({now:1650,...close,right:[.32,1.2,-.4]}).action,null);
 g=new PinchIntent();stable(g,0,1500);g.update({now:1550,...close,ids:'new/right'});assert.equal(g.update({now:1650,...close,ids:'new/right'}).action,null);
 g=new PinchIntent();stable(g,0,1500);g.update({now:2500,...close});assert.equal(g.update({now:2600,...close}).action,null);
-g=new PinchIntent();stable(g,0,1500);g.update({now:1550,...base,left:{...base.left,index:[-.065,1.2,-.4]}});g.update({now:1600,...close});assert.equal(g.update({now:1700,...close}).action,null);
+const atDistance=distance=>({...base,left:{...base.left,thumb:[0,1.2,-.4],index:[distance,1.2,-.4]}});
+// A normal 90 Hz pinch passes through the band; it need not jump 40 -> 25 mm.
+g=new PinchIntent();stable(g,0,1500);
+const gradual=[.045,.035,.028,.020,...Array(11).fill(.030)].map((distance,i)=>g.update({now:1500+(i+1)*1000/90,...atDistance(distance)}));
+assert.equal(gradual.filter(x=>x.action==='capture').length,1);
+assert.ok(gradual.every(x=>!x.rejected));
+assert.equal(g.phase,'held');
+assert.equal(stable(g,1700,1950,atDistance(.039)).action,null);
+assert.equal(g.phase,'held'); // Band-only release does not rearm a held pinch.
+// Crossing the open boundary aborts a short closure and starts a NEW open timer.
+g=new PinchIntent();stable(g,0,1500);g.update({now:1550,...atDistance(.025)});
+assert.equal(g.phase,'closing');g.update({now:1590,...atDistance(.035)});
+assert.equal(g.update({now:1600,...atDistance(.040)}).rejected,'Pinch did not stay closed');
+assert.equal(g.openAt,1600);g.update({now:1650,...atDistance(.025)});
+assert.equal(g.update({now:1750,...atDistance(.025)}).action,null);
+stable(g,1800,2300,atDistance(.040));g.update({now:2350,...atDistance(.025)});
+assert.equal(g.update({now:2450,...atDistance(.035)}).action,'capture');
+// An initially ambiguous distance does not create an open edge.
+g=new PinchIntent();stable(g,0,1500,atDistance(.030));
+assert.equal(g.update({now:1550,...atDistance(.025)}).rejected,'Open left pinch before closing');
+assert.equal(g.update({now:1650,...atDistance(.025)}).action,null);
+// The band keeps the open timer through harmless bounces above the close edge.
+g=new PinchIntent();stable(g,0,1500);
+for(const [now,distance] of [[1550,.035],[1600,.039],[1650,.045],[1700,.026]]){
+ assert.equal(g.update({now,...atDistance(distance)}).progress,1);assert.equal(g.openAt,0);
+}
+g.update({now:1750,...atDistance(.025)});assert.equal(g.update({now:1850,...atDistance(.035)}).action,'capture');
+// Gaps, source changes, intent changes and missing data still erase band state.
+for(const change of [{now:2000},{ids:'new/right'},{intent:'done'},{left:null}]){
+ g=new PinchIntent();stable(g,0,1500);g.update({now:1550,...atDistance(.030),...change});
+ const now=change.now??1550;
+ assert.equal(g.update({now:now+50,...atDistance(.025),ids:change.ids??base.ids,intent:change.intent??'capture'}).action,null);
+ assert.equal(g.update({now:now+150,...atDistance(.030),ids:change.ids??base.ids,intent:change.intent??'capture'}).action,null);
+}
+// Dwell, volume and source freshness remain required at completion in the band.
+for(const change of [{right:[.32,1.2,-.4]},{left:{...atDistance(.030).left,wrist:[1,1.2,-.4]}},{fresh:false}]){
+ g=new PinchIntent();stable(g,0,1500);g.update({now:1550,...atDistance(.020)});
+ assert.equal(g.update({now:1650,...atDistance(.030),...change}).action,null);
+}
 g=new PinchIntent();stable(g,0,1500);g.update({now:1550,...close});assert.equal(g.update({now:1650,...close,fresh:false}).action,null);
 g=new PinchIntent();stable(g,0,1500,{...base,intent:'done'});g.update({now:1550,...close,intent:'done'});assert.equal(g.update({now:1650,...close,intent:'done'}).action,'done');
 const panel=new PanelAnchor(),first=panel.update(head,0);

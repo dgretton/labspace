@@ -19,6 +19,12 @@ This verifies that capture/delivery path for that run, not every control or phys
 accuracy. The supplied centre/plane results remain coarse visual interpretations.
 No source rows were relabelled or fits rerun for this review.
 
+Dana subsequently reported frequent disarming while closing a pinch. Checkpoint
+101 fixes a state-machine error: crossing the 25–40 mm hysteresis band no longer
+clears arming. Gradual-pinch and actual-client fixtures pass; this fix has not had
+a physical wearer check. No new calibration session is needed to establish the
+software bug.
+
 ## Start on windflower locally
 
 Use the existing labspace checkout and Python environment. Preserve its uncommitted
@@ -127,11 +133,17 @@ to display a message in an invalidated reference. Exit VR is disabled once XR ha
 ended and shares an in-progress end request, preventing repeated end calls. A real
 exit failure remains visible and retained; an explicit retry is available.
 
-For reference, the first UI policy uses 1 s continuous source availability after
+For reference, the UI policy uses 1 s continuous source availability after
 transitions, a 0.45 s right-tip dwell within 6 mm, and a 0.5 s left-wrist front-volume
 hold. Relative to the viewer, that generous box is ±0.5 m sideways, −0.65 to +0.35 m
 vertically, and 0.1–0.8 m forward. Pinches need 0.2 s open and 0.1 s closed, with
-40/25 mm open/closed thresholds. Frame gaps over 0.25 s restart arming. Panel controls
+40/25 mm open/closed thresholds. Between those boundaries the last state and its
+timer persist. Crossing 25 mm begins the closed hold, which can finish inside the
+band; returning to 40 mm aborts that hold and starts a new open timer. A held pinch
+must reach 40 mm before another open/close cycle. Starting inside the band never
+creates an open edge. The saved policy names `hold-state-in-band-v1`; older runs
+retain their original policy and records. No timing or distance limits changed.
+Frame gaps over 0.25 s restart arming. Panel controls
 use a 0.7 s gaze dwell instead of tip dwell. These are adjustable UI heuristics,
 not measured noise or physical freshness guarantees; the actual policy is saved at Start.
 The normal three-second reference settling still precedes acquisition.

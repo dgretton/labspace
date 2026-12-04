@@ -256,3 +256,30 @@ support/consequences reported; it is not automatic removal of an inconvenient
 residual. Low residuals alone cannot validate semantics or shared bias. No such
 fit ran here. The new reference is not loaded automatically, has uncertainty
 unavailable/covariance null and remains unaccepted for motion.
+
+## Supplied leveled visual pose (101)
+
+Dana's d-note addendum 8 requests a level approximation for visual testing, such
+as drawing a box around the Vantage. The supplied
+`lab-points-097-nest-fingertip/nest-fit-leveled-SYNTHETIC.json` is explicitly
+`SYNTHETIC-for-visual-testing-only`. Its source hash matches `nest-fit-plane.json`.
+Inspection confirms the same measured centroid, the original X heading projected
+into the local-floor horizontal plane, and local +Z replaced by Quest +Y. The
+resulting rotation is orthonormal and right-handed. This is an imposed level
+orientation, not a new measurement, fit, calibrated gravity reference or identified
+cause of the original tilt. The original files remain unchanged.
+
+The supplied file inherits `method`, `axes`, `normal_source`, shape diagnostics
+and the fitter's implementation hash from its source. Those fields describe the
+original interpretation; they do not validate the leveled transform or identify
+the code that leveled it. The `synthetic` block describes the replacement. Its
+reported `heading_change_deg` must not be read as a changed horizontal heading:
+the projected heading is unchanged by construction.
+
+Use this pose only as an explicitly labelled synthetic visual reference for its
+named session `5cb38174-8a22-46cc-a7f3-0f6adef2ee72`, local-floor reference
+`8ff40e74-0fb4-412a-af1c-2a90ac9faabf`, generation 0. A fresh headset reference
+requires a separately established relation; this file does not enable rejoining
+the closed capture. It retains zero assumed seating/offset, unavailable uncertainty,
+null covariance and `accepted_for_motion: false`. No current scene loader, arm map
+or measurement interpreter is changed to consume it automatically.

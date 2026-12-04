@@ -20,7 +20,7 @@ async function fixture({lateStart=false,uploadFailure=false,eventFailure=false,r
  }});
  const modules=new Map();function load(n){if(!modules.has(n))modules.set(n,fs.readFile(new URL(n,import.meta.url),'utf8').then(code=>new vm.SourceTextModule(code,{context:env})));return modules.get(n);}
  const entry=await load('./client.mjs');await entry.link(load);await entry.evaluate();
- function frame(t,{handPoseIndex=t,invalidHand=false,interaction=false,pinch=false,leftOut=false,headQ=null}={}){now=t;const viewer=pose();if(headQ)viewer.transform.orientation={x:headQ[0],y:headQ[1],z:headQ[2],w:headQ[3]};viewer.views=[{projectionMatrix:identity,transform:{inverse:{matrix:identity}}}];callback(t,{session:xr,getViewerPose:()=>viewer,getPose:()=>pose(),getJointPose:space=>{let p={x:space.i*.01+handPoseIndex*.0001,y:1,z:-.4};if(interaction){p=space.side==='left'?{x:.1+space.i*.003,y:leftOut?-.5:.8,z:-.8}:{x:.3+space.i*.003+t*.0000001,y:.9,z:-.85};if(space.side==='right'&&space.name==='index-finger-tip')p={x:.4,y:.9,z:-.85};if(space.side==='left'&&space.name==='thumb-tip')p={x:.15,y:.8,z:-.8};if(space.side==='left'&&space.name==='index-finger-tip')p={x:.15+(pinch?.01:.06),y:.8,z:-.8};}return {...pose(),transform:{...pose().transform,position:p},radius:invalidHand?0:.01};}});}
+ function frame(t,{handPoseIndex=t,invalidHand=false,interaction=false,pinch=false,pinchDistance=null,leftOut=false,headQ=null}={}){now=t;const viewer=pose();if(headQ)viewer.transform.orientation={x:headQ[0],y:headQ[1],z:headQ[2],w:headQ[3]};viewer.views=[{projectionMatrix:identity,transform:{inverse:{matrix:identity}}}];callback(t,{session:xr,getViewerPose:()=>viewer,getPose:()=>pose(),getJointPose:space=>{let p={x:space.i*.01+handPoseIndex*.0001,y:1,z:-.4};if(interaction){p=space.side==='left'?{x:.1+space.i*.003,y:leftOut?-.5:.8,z:-.8}:{x:.3+space.i*.003+t*.0000001,y:.9,z:-.85};if(space.side==='right'&&space.name==='index-finger-tip')p={x:.4,y:.9,z:-.85};if(space.side==='left'&&space.name==='thumb-tip')p={x:.15,y:.8,z:-.8};if(space.side==='left'&&space.name==='index-finger-tip')p={x:.15+(pinchDistance??(pinch?.01:.06)),y:.8,z:-.8};}return {...pose(),transform:{...pose().transform,position:p},radius:invalidHand?0:.01};}});}
  const controller=()=>({handedness:'left',profiles:['fixture'],targetRayMode:'tracked-pointer',gripSpace:{},gamepad:{buttons:[]}});
  async function journal(){for(let i=0;i<12;i++)await pause();nodes.export.onclick();return JSON.parse(await downloads.at(-1).text());}
  const names=['wrist',...['metacarpal','phalanx-proximal','phalanx-distal','tip'].map(n=>`thumb-${n}`),...['index','middle','ring','pinky'].flatMap(n=>['metacarpal','phalanx-proximal','phalanx-intermediate','phalanx-distal','tip'].map(j=>`${n}-finger-${j}`))];
@@ -87,3 +87,20 @@ assert.equal(late.ended,1);
 console.log('Actual feedback: persistent labels/progress, next cue, redo/replacement and reset clearing pass. Exit is idempotent after manual/natural/late-Start completion; genuine failure remains retained with explicit retry.');
 const exiting=await fixture();await exiting.nodes.start.onclick();await Promise.all([exiting.nodes.exit.onclick(),exiting.nodes.exit.onclick()]);assert.equal(exiting.ended,1);assert.equal((await exiting.journal()).stopReason,'Operator Exit VR');assert.equal(exiting.nodes.capture.disabled,true);
 console.log('Exit VR during acquisition stops sampling before the single shared end request.');
+
+// Real client sees gradual pinches, band jitter and a second deliberate release.
+const gradual=await fixture();gradual.nodes.mode.value='finger';await gradual.nodes.start.onclick();gradual.xr.inputSources=[gradual.hand('right'),gradual.hand('left')];
+for(let t=3000;t<=4500;t+=50)gradual.frame(t,{interaction:true});
+for(const [i,distance] of [.045,.035,.028,.020,...Array(11).fill(.030)].entries())gradual.frame(4500+(i+1)*1000/90,{interaction:true,pinchDistance:distance});
+let hj=await gradual.journal();assert.equal(hj.packets.length,1);assert.equal(hj.acknowledged,1);
+assert.equal(JSON.parse(hj.packets[0].raw).records[0].feature,'front-left');
+assert.equal(hj.startReceipt.configuration.input_policy.pinch_semantics,'hold-state-in-band-v1');
+assert.ok(!hj.events.some(e=>e.type==='pinch-rejected'));
+for(let t=4700;t<=5100;t+=50)gradual.frame(t,{interaction:true,pinchDistance:.039});
+assert.equal(gradual.uploads.length,1);
+for(let t=5150;t<=5700;t+=50)gradual.frame(t,{interaction:true,pinchDistance:.045});
+for(const [i,distance] of [.035,.028,.020,...Array(11).fill(.030)].entries())gradual.frame(5700+(i+1)*1000/90,{interaction:true,pinchDistance:distance});
+hj=await gradual.journal();assert.equal(hj.packets.length,2);assert.equal(hj.acknowledged,2);
+assert.equal(JSON.parse(hj.packets[1].raw).records[0].feature,'front-right');
+await gradual.nodes.stop.onclick();hj=await gradual.journal();assert.equal(hj.eventAck,hj.eventPackets.length);assert.equal(hj.eventFailure,null);assert.equal(hj.pending.length,0);
+console.log('Actual client: gradual 90 Hz pinch captures once through the band, held band does not repeat, deliberate release rearms, next label advances and receipts/policy are retained.');

@@ -1,6 +1,6 @@
 // UI intent heuristics, not measurement-noise or tracking-quality estimates.
 import {transformPoint} from './point.mjs';
-export const INPUT_POLICY=Object.freeze({refractory_ms:1000,max_frame_gap_ms:250,volume_ms:500,dwell_ms:450,dwell_radius_m:.006,open_ms:200,closed_ms:100,open_m:.04,closed_m:.025,gaze_ms:700,volume:{x:[-.5,.5],y:[-.65,.35],z:[-.8,-.1]}});
+export const INPUT_POLICY=Object.freeze({pinch_semantics:'hold-state-in-band-v1',refractory_ms:1000,max_frame_gap_ms:250,volume_ms:500,dwell_ms:450,dwell_radius_m:.006,open_ms:200,closed_ms:100,open_m:.04,closed_m:.025,gaze_ms:700,volume:{x:[-.5,.5],y:[-.65,.35],z:[-.8,-.1]}});
 const length=a=>Math.hypot(...a), sub=(a,b)=>a.map((v,i)=>v-b[i]);
 const dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0);
 export function headLocal(point,head){const [x,y,z,w]=head.quaternion_xyzw;return transformPoint({position_m:[0,0,0],quaternion_xyzw:[-x,-y,-z,w]},sub(point,head.position_m));}
@@ -24,7 +24,9 @@ export class PinchIntent {
     const distance=length(sub(left.thumb,left.index));
     let action=null,rejected=null;
     if(distance>=INPUT_POLICY.open_m){
-      this.openAt??=now;this.phase='open';this.closedAt=null;
+      if(this.phase==='closing')rejected='Pinch did not stay closed';
+      if(this.phase!=='open')this.openAt=now;
+      this.phase='open';this.closedAt=null;this.latch=false;
     }else if(distance<=INPUT_POLICY.closed_m){
       if(this.phase==='open'){
         this.latch=ready&&this.openAt!==null&&now-this.openAt>=INPUT_POLICY.open_ms;
@@ -32,14 +34,13 @@ export class PinchIntent {
       }else if(this.phase==='unknown'){
         this.phase='held';rejected='Open left pinch before closing';
       }
-      if(this.phase==='closing'&&now-this.closedAt>=INPUT_POLICY.closed_ms){
-        if(this.latch&&ready&&(intent!=='capture'||fresh))action=intent;
-        else rejected=!(this.latch&&ready)?'Pinch before dwell/volume/open/refractory arming':'No fresh right-hand measurement';
-        this.phase='held';this.openAt=null;this.anchor=null;this.dwellAt=now;
-      }
-    }else if(this.phase==='open'){this.phase='unknown';this.openAt=null;
-    }else if(this.phase==='closing'){
-      this.phase='held';this.openAt=null;rejected='Pinch did not stay closed';
+    }
+    // In the hysteresis band, retain the observed state and its timers. Once the
+    // close edge is crossed, closure persists until the open edge is observed.
+    if(this.phase==='closing'&&now-this.closedAt>=INPUT_POLICY.closed_ms){
+      if(this.latch&&ready&&(intent!=='capture'||fresh))action=intent;
+      else rejected=!(this.latch&&ready)?'Pinch before dwell/volume/open/refractory arming':'No fresh right-hand measurement';
+      this.phase='held';this.openAt=null;this.anchor=null;this.dwellAt=now;
     }
     const openReady=this.openAt!==null&&now-this.openAt>=INPUT_POLICY.open_ms;
     this.reason=!inside?'Hold left hand in front':settled<1?'Wait after transition':volume<1?'Hold left hand in front briefly':dwell<1?(intent==='capture'?'Hold right fingertip still':'Look at control to arm'):!openReady?'Open left pinch':'Armed · pinch once';
