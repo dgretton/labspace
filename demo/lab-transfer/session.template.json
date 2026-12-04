@@ -20,8 +20,8 @@
     "environment_policy": "reuse existing environments; no unchanged dependency reinstall"
   },
   "nest_selection": {
-    "status": "operator placeholder, not measured",
-    "description": "more or less center, frontmost position toward the door",
+    "status": "reported track/site selection; not measured",
+    "description": "INSTINCT track 17, frontmost site of a five-site carrier",
     "carrier_id": null,
     "nest_id": null,
     "datum_geometry_revision": null,
@@ -36,7 +36,16 @@
         0
       ],
       "status": "explicit zero assumptions for coarse first pass, not measured geometry"
-    }
+    },
+    "track_number": 17,
+    "site_position": "frontmost toward door",
+    "selection_source": "from-windflower-20261203/vantage-20261203/README.md; relayed viewer interpretation",
+    "track_origin_report_m": [
+      0.37,
+      -0.027,
+      0.014
+    ],
+    "track_origin_status": "reported main-deck rule only; not nest coordinates or a Quest transform"
   },
   "stylus": {
     "controller_instance": null,
@@ -53,7 +62,7 @@
     "uncertainty": "unavailable; no numerical sigma assigned"
   },
   "arm": {
-    "host": null,
+    "host": "pi@sdna-hdb",
     "mount": "Photographed installed on wedge with three suction fixtures; 30 degrees reported by Dana; current fixation/pose not measured",
     "placement_id": null,
     "command_coordinate_definition": null,
@@ -63,7 +72,19 @@
     "task_waypoints": null,
     "physical_stop_procedure": null,
     "motion_enabled": false,
-    "command_reply_semantics": "existing wrapper response is not independently observed arrival"
+    "command_reply_semantics": "existing wrapper response is not independently observed arrival",
+    "access_report": {
+      "source": "FROM-DANA-20261203-e.md, Claude read-only check from windflower",
+      "alias": "roarm",
+      "ssh_address": "100.78.66.117",
+      "ssh_port": 2222,
+      "server_port": 8659,
+      "serial_path": "/dev/ttyUSB0",
+      "pi_revision_reported": "1c2daa5",
+      "status": "relayed successful read-only check, not a current process/address lease",
+      "arm_side_owner": "Semai"
+    },
+    "readiness": "Dana explicitly said not ready to catch the arm; no motion"
   },
   "model": {
     "arm_map_revision": null,
@@ -80,38 +101,9 @@
   "review": {
     "unresolved_fields": "null means unresolved, never zero or identity",
     "manifest_is_not_motion_authorization": true,
-    "source": "Dana December 3 lab note and chat; no physical measurements collected for this draft",
-    "materials": "MATERIALS.md; supplied CAD is nominal, physical instances and attachment transforms unresolved"
+    "source": "Dana December 3 lab/c/d/e notes and chat; new CAD screenshot values are approximate design references",
+    "materials": "MATERIALS.md and nominal-geometry-20261203.json; seating, tracked-template and installed grip relations remain unresolved"
   },
-  "sentinels": [
-    {
-      "instance_id": "nest-hand",
-      "handedness": "left",
-      "cad_type_revision": null,
-      "print_scale": null,
-      "glove": "reported rubber glove",
-      "attachment_revision": null,
-      "tracking_template_revision": null
-    },
-    {
-      "instance_id": "dock-b-hand",
-      "handedness": "left",
-      "cad_type_revision": null,
-      "print_scale": null,
-      "glove": null,
-      "attachment_revision": null,
-      "tracking_template_revision": null
-    },
-    {
-      "instance_id": "arm-hand",
-      "handedness": "left",
-      "cad_type_revision": null,
-      "print_scale": null,
-      "glove": null,
-      "attachment_revision": null,
-      "tracking_template_revision": null
-    }
-  ],
   "docks": {
     "nest-dock": {
       "geometry_revision": null,
@@ -120,7 +112,10 @@
       "dropoff_point_m": null,
       "approach_direction": null,
       "clearance_m": null,
-      "gripper_contact_geometry": null
+      "gripper_contact_geometry": null,
+      "nominal_geometry_reference": "nominal-geometry-20261203.json",
+      "nominal_geometry_status": "candidate approximate design; verify physical part/string/configuration and seating at this site",
+      "T_datum_dock_bottom": null
     },
     "dock-b": {
       "geometry_revision": null,
@@ -129,7 +124,57 @@
       "dropoff_point_m": null,
       "approach_direction": null,
       "clearance_m": null,
-      "gripper_contact_geometry": null
+      "gripper_contact_geometry": null,
+      "nominal_geometry_reference": "nominal-geometry-20261203.json",
+      "nominal_geometry_status": "candidate approximate design; verify physical part/string/configuration and seating at this site",
+      "T_datum_dock_bottom": null
     }
-  }
+  },
+  "sentinel_mount_sites": [
+    {
+      "handedness": "left",
+      "cad_type_revision": null,
+      "print_scale": null,
+      "glove": "reported in earlier session; current occupancy must declare",
+      "attachment_revision": null,
+      "tracking_template_revision": null,
+      "site_id": "vantage-nest-17-front",
+      "physical_hand_id": null,
+      "occupancy_revision": null,
+      "placement_id": null,
+      "coupling": "magnetic kinematic coupling, reported by Dana",
+      "reseating_check": null,
+      "identity_policy": "site is labelled; occupying print may be unknown; glove is per-occupancy configuration"
+    },
+    {
+      "handedness": "left",
+      "cad_type_revision": null,
+      "print_scale": null,
+      "glove": null,
+      "attachment_revision": null,
+      "tracking_template_revision": null,
+      "site_id": "dock-b",
+      "physical_hand_id": null,
+      "occupancy_revision": null,
+      "placement_id": null,
+      "coupling": "magnetic kinematic coupling, reported by Dana",
+      "reseating_check": null,
+      "identity_policy": "site is labelled; occupying print may be unknown; glove is per-occupancy configuration"
+    },
+    {
+      "handedness": "left",
+      "cad_type_revision": null,
+      "print_scale": null,
+      "glove": null,
+      "attachment_revision": null,
+      "tracking_template_revision": null,
+      "site_id": "arm",
+      "physical_hand_id": null,
+      "occupancy_revision": null,
+      "placement_id": null,
+      "coupling": "magnetic kinematic coupling, reported by Dana",
+      "reseating_check": null,
+      "identity_policy": "site is labelled; occupying print may be unknown; glove is per-occupancy configuration"
+    }
+  ]
 }

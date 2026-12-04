@@ -1,0 +1,191 @@
+{
+  "format": "labspace-nominal-dock-geometry-v1",
+  "status": "approximate_design_reference_only",
+  "uncertainty_status": "unavailable",
+  "covariance": null,
+  "accepted_for_motion": false,
+  "units": "metres; source screenshot readouts in millimetres",
+  "transform_convention": "p_target = T_target_source @ p_source; homogeneous column vectors",
+  "frames": {
+    "cad": "Part Studio 3 frame declared by Dana for the new corner and assembly pickup screenshots",
+    "dock_bottom": "Origin at four bottom-corner centroid; +X follows CAD +X; +Y in bottom face toward door; +Z = X cross Y, chosen toward CAD +Z",
+    "datum": "Collector: +X left-to-right, +Y toward back, +Z = X cross Y; distinct origin and axes from dock_bottom"
+  },
+  "bottom_corners": [
+    {
+      "screenshot": {
+        "path": "lab-cad-20261203/dock-bottom-corner-1-onshape.png",
+        "sha256": "b8396cfba40ec70421330cfda727a0bb2228cea67001ac81d7af3d05641d61cd"
+      },
+      "point_cad_m": [
+        0.06436199999999999,
+        0.056929,
+        -0.06560099999999999
+      ],
+      "point_dock_bottom_m": [
+        0.06424999999999999,
+        0.04293836500147624,
+        4.336808689942018e-18
+      ]
+    },
+    {
+      "screenshot": {
+        "path": "lab-cad-20261203/dock-bottom-corner-2-onshape.png",
+        "sha256": "53f1f71290ae30d907d9a61116ac17e1ae533816c42f950318392d0a49b3fbd5"
+      },
+      "point_cad_m": [
+        0.06436199999999999,
+        -0.028620999999999997,
+        -0.058116999999999995
+      ],
+      "point_dock_bottom_m": [
+        0.06424999999999999,
+        -0.04293836500147624,
+        2.6020852139652106e-18
+      ]
+    },
+    {
+      "screenshot": {
+        "path": "lab-cad-20261203/dock-bottom-corner-3-onshape.png",
+        "sha256": "3a86a4e18b8cd421dbf74ab6e017951d5b2b4277b9a3e394f13b74e733a7ccd9"
+      },
+      "point_cad_m": [
+        -0.064138,
+        -0.028620999999999997,
+        -0.058116999999999995
+      ],
+      "point_dock_bottom_m": [
+        -0.06425,
+        -0.04293836500147624,
+        2.6020852139652106e-18
+      ]
+    },
+    {
+      "screenshot": {
+        "path": "lab-cad-20261203/dock-bottom-corner-4-onshape.png",
+        "sha256": "a552f7e26d2f6f247b0e92c61c773b097006cfca7e5665d9ffb2925557f547bd"
+      },
+      "point_cad_m": [
+        -0.064138,
+        0.056929,
+        -0.06560099999999999
+      ],
+      "point_dock_bottom_m": [
+        -0.06425,
+        0.04293836500147624,
+        4.336808689942018e-18
+      ]
+    }
+  ],
+  "T_cad_dock_bottom": [
+    [
+      1.0,
+      0.0,
+      0.0,
+      0.00011199999999999477
+    ],
+    [
+      0.0,
+      0.9961953604551401,
+      0.08714817156804522,
+      0.014154000000000002
+    ],
+    [
+      0.0,
+      -0.08714817156804522,
+      0.9961953604551401,
+      -0.061859
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "T_dock_bottom_cad": [
+    [
+      1.0,
+      0.0,
+      0.0,
+      -0.00011199999999999477
+    ],
+    [
+      0.0,
+      0.9961953604551401,
+      -0.08714817156804522,
+      -0.019491047876909764
+    ],
+    [
+      0.0,
+      0.08714817156804522,
+      0.9961953604551401,
+      0.0603901535820204
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "nominal_bottom_size_m": [
+    0.1285,
+    0.08587673000295248
+  ],
+  "dock_axis_rotation_about_cad_x_deg": -4.999564546474327,
+  "pickup_configurations": {
+    "lower": {
+      "screenshot": {
+        "path": "lab-cad-20261203/pickup-point-lower-assembly-onshape.png",
+        "sha256": "6a0259794d78b8dbb2a9740bed5c63f2386e5aff081d1c3e26c6ae92f4bed994"
+      },
+      "point_cad_m": [
+        0.0011120000000000001,
+        0.06607299999999999,
+        -0.08404500000000001
+      ],
+      "point_dock_bottom_m": [
+        0.0010000000000000054,
+        0.053654936253879064,
+        -0.01757694434741641
+      ],
+      "status": "approximate ball pickup location for this handle/string configuration; not a trajectory waypoint"
+    },
+    "upper": {
+      "screenshot": {
+        "path": "lab-cad-20261203/pickup-point-upper-assembly-onshape.png",
+        "sha256": "7b163a3295cb3169c5193b69c6049d7de6d090ef2b2dce08dffc45c03df66de0"
+      },
+      "point_cad_m": [
+        0.0011120000000000001,
+        0.026005,
+        0.110821
+      ],
+      "point_dock_bottom_m": [
+        0.0010000000000000054,
+        -0.003242835049616184,
+        0.17305580782464652
+      ],
+      "status": "approximate ball pickup location for this handle/string configuration; not a trajectory waypoint"
+    }
+  },
+  "operator_reported_grab_tolerance": {
+    "magnitude_m": 0.005,
+    "source": "Dana in lab-cad-20261203/README.md, upper pickup section",
+    "meaning": "Reported +/-5 mm slip in all directions still allows grabbing the ball; not a probability distribution, uncertainty bound on CAD/localization, or collision margin"
+  },
+  "T_datum_dock_bottom": null,
+  "unresolved": [
+    "Current physical dock/basket/cord state and transfer of this design to each mounting site",
+    "Dock-bottom centre/height/seating relation to the measured screw-divot datum",
+    "Hand-template alignment; retained old index-tip Z discrepancy of 5 mm",
+    "Grip offset in tracked hand frame; local arm response and approach/clearance/stop"
+  ],
+  "source_note": {
+    "path": "lab-cad-20261203/README.md",
+    "sha256": "2276a2469a68fb86c3a968ce31223e15829b9c6288d5ec5254a0a6d62d1a4e25"
+  },
+  "supersession": "Earlier held/lowered mate-connector screenshots use unspecified origins; retained as history, not combined or inverted here.",
+  "runtime_use": "Reference only. No collector, fitter or arm controller loads this file automatically."
+}

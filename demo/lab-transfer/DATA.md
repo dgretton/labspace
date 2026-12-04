@@ -105,8 +105,13 @@ groups in interpretations, not invented precision in the raw data. Keep a comman
 intent, transport reply and observed outcome as separate records linked by command
 ID; retain the exact planning answer/revision that motivated the intent.
 
-CAD type revisions, physical instance IDs and attachment/placement revisions stay
-distinct. A reusable type calibration and an instance correction may share evidence;
+CAD type revisions, mounting-site IDs, physical instance IDs (when known) and
+attachment/placement revisions stay distinct. Dana's interchangeable prints are
+labelled by mounting site for this demo; the glove is an occupancy/configuration
+attribute, not an identity. Removal/reseating retains the site label while recording
+the new attachment state and its compatibility check. Reported magnetic-coupling
+repeatability does not establish calibrated tracked-template transfer or collision
+safety. A reusable type calibration and an instance correction may share evidence;
 do not count them again as fresh observations. JSON is enough for tonight. The
 draft manifest describes the inputs we need, not a final public schema, motion
 permission, calibrated geometry or implemented synchronization contract.

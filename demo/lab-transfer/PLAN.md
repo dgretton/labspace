@@ -12,7 +12,7 @@ controller or integrated sentinel/arm solve.
 ## First useful result
 
 Use Quest 2 with windflower over USB in one reference session to identify the Vantage nest, the second dock
-and the three physical left-hand sentinels. Display their measured features and
+and the three sentinel mounting sites. Display their measured features and
 the proposed basket route. Then learn the arm's local command-to-observation map
 from short, supervised task movements, including the hand's orientation and the
 fixed offset to the extended grip point. Do not begin with a whole-workspace scan
@@ -26,8 +26,10 @@ later; it has its own reference and clock, not the first headset's coordinates.
 
 ## Sequence and exit criteria
 
-1. **Declare the setup.** Label the physical hands `nest`, `dock-b` and `arm`, and
-   record print version/scale, glove and attachments. Select the actual carrier,
+1. **Declare the setup.** Label mounting sites `vantage-nest-17-front`, `dock-b`
+   and `arm`, per Dana's interchangeable-print/kinematic-coupling direction.
+   Record the occupying hand's known type/scale, glove, attachment and reseating;
+   physical print identity can remain unknown. Select the actual carrier,
    nest and basket/dock configuration. Mounting the arm or moving a dock creates
    a fresh placement declaration. Record the headset/reference generation and
    native clock readings. No guessed identity transform joins resets.
@@ -56,8 +58,10 @@ later; it has its own reference and clock, not the first headset's coordinates.
    independently known placements to check it. One rigid pose alone cannot
    separate an unknown nest pose from an unknown template alignment. Transfer
    the template only under a stated same-type/scale/attachment assumption and
-   check each instance, especially the glove. Keep shared template errors shared.
-   Capture one explicitly selected physical left hand at a time. If multiple
+   check each mounting/occupancy, especially a changed glove or reseating. Dana's
+   reported coupling repeatability is not calibrated tracking uncertainty. Keep
+   shared template errors shared. Capture the hand at one explicitly selected
+   mounting site at a time. If multiple
    indistinguishable left hands appear, omit/refuse association rather than
    choose by runtime handle or average them. A stationary pose is not proof of
    tracking failure; repeated raw callbacks are not independent measurements.
@@ -89,7 +93,7 @@ Dana's follow-up supplies four probeable screw divots in a rectangle centred on 
 nest/platform, plus optional plane samples. His addendum explicitly removes rectangle
 dimensions as a prerequisite: start with fingertip points and redo with the stylus.
 The current page and offline centre interpretation implement that sequence. The
-present hand labels are sufficient. Proceed with a local inverse when task data
+mounting-site labels are sufficient. Proceed with a local inverse when task data
 arrives and check its result empirically; this is not an acquisition blocker.
 
 ## The arm model and what it can establish
@@ -137,9 +141,13 @@ calibration are not made independent by more timestamps.
 ## Existing code: reuse and limits
 
 - [bridge.py](../../roarm/bridge.py) and [send_coords.py](../../roarm/send_coords.py)
-  provide a laptop-to-Pi route. Their default `pi@sdna-hdb` is a historical candidate,
-  not a selected endpoint. Opening the bridge can start a remote server; it is
-  not a read-only connectivity probe. No bridge command was executed for this plan.
+  provide a laptop-to-Pi route. Claude now reports a successful read-only
+  `ssh roarm` check from windflower to `pi@sdna-hdb` (Tailscale 100.78.66.117,
+  SSH port 2222), with the server already listening on 8659 and `/dev/ttyUSB0`
+  present. This is relayed access evidence, not a current process lease or an
+  execution here. Semai owns arm-side work. Opening the bridge can start a remote
+  server; it is not a read-only probe. Dana says they are not ready to catch the
+  arm. No device access or motion follows from this material review.
 - [roarm_server.py](../../roarm/roarm_server.py) reports success after reading some
   serial text and waiting an estimated duration. That is not confirmed arrival.
   It exposes no explicit stop command in this wrapper. Define the actual stop
@@ -168,14 +176,27 @@ selection and status. See [DATA.md](DATA.md) for the small file convention and
 the requested critique.
 
 Selected for measurement: Quest 2 with windflower USB, using existing environments.
-The current nest label is provisionally center/frontmost toward the door, per Dana;
-its carrier/slot and coordinates remain unresolved. Missing inputs are physical
-sentinel identity/attachments and the stylus source/fit when precision is needed.
+The new local note selects track 17 and the frontmost site of a five-site carrier
+in INSTINCT. Carrier identifier, numeric site and actual coordinates remain
+unresolved. The nominal track origin does not locate the nest or Quest reference.
+Mounting sites carry the persistent labels; hand occupancy, glove and attachments
+are configuration. The stylus source/fit remains pending when precision is needed.
 Rectangle dimensions do not block the initial centre; seating/nest offsets remain
 explicit assumptions until measured. Missing inputs for motion additionally include
-current mount, Pi endpoint,
+current mount and the selected endpoint's current state,
 tool/linkage geometry, gripper convention, both dock contact features, approach
 directions, clearances, a supported workspace and stop procedure. The Vantage's
 own motion is outside this transfer plan; it must be in the agreed stationary
 state during RoArm operations. A whole-machine CAD model and synchronization
 framework are not prerequisites for the first point-capture milestone.
+
+The new [nominal geometry](nominal-geometry-20261203.json) and
+[material assessment](MATERIALS.md#december-3-late-additions-mounting-sites-and-pickup-geometry)
+record the dock's bottom face and approximate lower/held ball configurations in
+one CAD frame. The lower ball lies below and beyond the door-side edge; those
+clearances require a physical check at each dock. The held point is not a release
+pose or a complete route. Dana's reported +/-5 mm grab tolerance is not a sensor
+uncertainty or collision margin. Collector datum +Y is back, while dock-bottom
++Y is toward the door: do not join those frames as identity. The seating/height
+relation stays unresolved. These files are reference/configuration only; no arm
+map, inverse, executor or automatic CAD-to-capture composition is implemented.
