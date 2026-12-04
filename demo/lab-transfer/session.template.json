@@ -1,0 +1,119 @@
+{
+  "format": "labspace-transfer-session-draft-v1",
+  "status": "draft_unmeasured",
+  "session_id": null,
+  "operator": "Dana",
+  "headset": {
+    "model": "Quest 2",
+    "serial": null,
+    "route": "USB ADB reverse to windflower loopback",
+    "selection": "confirmed by Dana in chat; fresh transport/serial inspection pending",
+    "reference_space": "local-floor",
+    "reference_id": null,
+    "reference_generation": null,
+    "coordinates": "native WebXR right-handed Y-up, metres; quaternion xyzw",
+    "clock_mapping": null
+  },
+  "host": {
+    "label": "windflower",
+    "control": "local Dana/Claude",
+    "environment_policy": "reuse existing environments; no unchanged dependency reinstall"
+  },
+  "nest_selection": {
+    "status": "operator placeholder, not measured",
+    "description": "more or less center, frontmost position toward the door",
+    "carrier_id": null,
+    "nest_id": null,
+    "datum_geometry_revision": null,
+    "T_quest_nest": null,
+    "use": "visual setup only until located"
+  },
+  "stylus": {
+    "controller_instance": null,
+    "pose_space": "grip",
+    "tip_offset_m": null,
+    "calibration_revision": null,
+    "uncertainty": "unavailable; new stylus fit pending",
+    "old_fit_valid_for_this_stylus": false
+  },
+  "pointing": {
+    "hand": "right",
+    "joint": "index-finger-tip",
+    "use": "coarse visualization",
+    "uncertainty": "unavailable; no numerical sigma assigned"
+  },
+  "arm": {
+    "host": null,
+    "mount": "30 degree wedge available; installed placement not yet confirmed",
+    "placement_id": null,
+    "command_coordinate_definition": null,
+    "linkage_revision": null,
+    "gripper_units_and_open_closed_values": null,
+    "workspace": null,
+    "task_waypoints": null,
+    "physical_stop_procedure": null,
+    "motion_enabled": false,
+    "command_reply_semantics": "existing wrapper response is not independently observed arrival"
+  },
+  "model": {
+    "arm_map_revision": null,
+    "template_revision": null,
+    "shared_calibration_dependencies": [],
+    "uncertainty": "unavailable",
+    "accepted_for_motion": false
+  },
+  "review": {
+    "unresolved_fields": "null means unresolved, never zero or identity",
+    "manifest_is_not_motion_authorization": true,
+    "source": "Dana December 3 lab note and chat; no physical measurements collected for this draft"
+  },
+  "sentinels": [
+    {
+      "instance_id": "nest-hand",
+      "handedness": "left",
+      "cad_type_revision": null,
+      "print_scale": null,
+      "glove": "reported rubber glove",
+      "attachment_revision": null,
+      "tracking_template_revision": null
+    },
+    {
+      "instance_id": "dock-b-hand",
+      "handedness": "left",
+      "cad_type_revision": null,
+      "print_scale": null,
+      "glove": null,
+      "attachment_revision": null,
+      "tracking_template_revision": null
+    },
+    {
+      "instance_id": "arm-hand",
+      "handedness": "left",
+      "cad_type_revision": null,
+      "print_scale": null,
+      "glove": null,
+      "attachment_revision": null,
+      "tracking_template_revision": null
+    }
+  ],
+  "docks": {
+    "nest-dock": {
+      "geometry_revision": null,
+      "placement_id": null,
+      "pickup_point_m": null,
+      "dropoff_point_m": null,
+      "approach_direction": null,
+      "clearance_m": null,
+      "gripper_contact_geometry": null
+    },
+    "dock-b": {
+      "geometry_revision": null,
+      "placement_id": null,
+      "pickup_point_m": null,
+      "dropoff_point_m": null,
+      "approach_direction": null,
+      "clearance_m": null,
+      "gripper_contact_geometry": null
+    }
+  }
+}
