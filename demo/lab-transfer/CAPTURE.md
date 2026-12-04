@@ -1,6 +1,8 @@
 # Four divots and a plane
 
 Checkpoint 095 adds a small local WebXR collector for Dana's December 3 c request.
+Checkpoint 096 follows his correction: start with four fingertip points and derive
+the centre without measured rectangle dimensions; redo with the calibrated stylus later.
 This is ready for a coordinated physical check; it has mock-browser, loopback HTTP
 and synthetic geometry tests, **not a headset verification**. It does not connect
 to the Pi or control either robot. Nestbox-ng and its camera solver are unchanged.
@@ -117,36 +119,74 @@ already available in the headset browser.
 
 ## Interpret the four divots
 
-Fill a copy of [datum.template.json](datum.template.json) with the actual named
-**seated calibrated-point** coordinates in metres and a geometry revision.
-For a ball stylus these are the seated ball centres, including the seating height,
-not the screw tops or divot bottoms. Nulls deliberately
-prevent fitting. The rectangle being centred on the nest does not establish its
-height or orientation by itself. Specify its frame and any platform/nest relation
-explicitly. Do not substitute the three visible fixture screws for Dana's four
-nest divots. No spacing or vertical offset was guessed from the photos.
+Start with **Right index, coarse visual** (the page default). Capture front-left,
+front-right, back-right and back-left, then save the journal. No dimension file or
+stylus calibration is needed for this first interpretation:
+
+```sh
+python3 fit.py nest POINT-JOURNAL.json --output NEW-CENTRE.json
+```
+
+The origin is the mean of all four measured points. +X follows the mean of the
+left-to-right front/back edges, projected into their best-fit plane. +Y points
+back, orthogonal to +X; +Z = +X cross +Y. Labels determine the normal sign, not
+headset world-up. Source coordinates remain native WebXR Y-up; this constructed
+local datum uses its own labelled axes. Degenerate or crossed labels are refused.
+The output reports measured edge lengths, diagonals, corner angles, opposite-edge
+differences and planarity. These are shape diagnostics, **not an independent check
+or calibrated accuracy**. All four points contribute; none is withheld in this mode.
+
+Optional `--plane` uses at least three same-session `plane-*` samples for the
+normal. It leaves the four-point centroid unchanged and reports plane residuals
+and disagreement with the divot normal. Omit that flag to use only the four divots;
+plane records remain in the journal. The optional plane must be from the same
+reference and source mode. Its parallel relation to the nest is an assumption.
+
+`T_quest_datum` always locates the measured-point centroid. A separate
+`T_quest_nest_assumed` applies declared offsets in the constructed local axes:
+
+```text
+nest = centroid + R @ (nest_offset - [0, 0, seating_height])
+```
+
+`--seating-height-m H` subtracts H along local +Z; `--nest-offset-m X Y Z` adds the
+nest relation. Both default to zero, recorded explicitly as provisional assumptions.
+No default establishes measured surface height, screw depth, finger contact or
+ball-centre compensation. Dana's centred-rectangle statement supports the first
+coarse centre; exact rectangle dimensions are **not a prerequisite**.
+
+Redo the four captures in a fresh run with the same named points after the new
+WebXR stylus calibration is available. For raw-grip acquisitions made before that
+calibration was ready, add `--tip NEW-TIP.json` only if the physical controller/mount
+was unchanged. Interpretation uses original poses and names that calibration;
+it does not modify observations, earlier answers or delivery receipts.
+
+Multiple observations of a named divot require explicit selection; the utility
+refuses to silently choose one. Outputs name source/target/reference/time interval,
+selected features, journal/calibration/code hashes and assumptions. Finger results
+remain coarse visual-only; stylus results provisional. Uncertainty is unavailable,
+covariance null, and no transform is accepted for motion. This is an offline
+interpretation, not a Nestbox query or an arm map.
+
+### Optional known-coordinate check
+
+If independently specified coordinates become useful, the original mode remains:
 
 ```sh
 python3 fit.py nest POINT-JOURNAL.json DATUM.json --output NEW-NEST.json
 ```
 
-For raw-grip acquisitions made before a matching new WebXR calibration was ready,
-add `--tip NEW-TIP.json` only when the physical controller/mount was unchanged.
-Interpretation uses the raw poses and names that calibration; it does not alter
-issued records or deliver unreceived packets to a closed hub.
-
-The first three points fit a provisional rigid datum pose; **the fourth is withheld
-and reported as a check**, not averaged back into the fit. Multiple observations of
-a named divot require an explicit selection rather than silently choosing one.
-The output names source/target/reference/time interval, file hashes and geometry
-revision. It is an offline rigid interpretation, not an integrated Nestbox query or
-calibrated uncertainty. Plane records are preserved for later interpretation and
-are not used in this initial four-divot fit. No transform is accepted for motion.
+Fill a copy of [datum.template.json](datum.template.json) with the actual named
+seated calibrated-point coordinates, frame and revision in metres. For a ball,
+these are seated ball centres, not screw tops/divot bottoms. This mode fits the
+first three correspondences and withholds the fourth. It requires those coordinates
+and does not accept the measured-centre plane/offset flags. It is optional, not a
+blocker for fingertip acquisition or centre interpretation.
 
 ## Checks
 
 ```sh
-python3 -m unittest -v test_points.py
+python3 -m unittest -v test_points.py test_center.py
 node --experimental-vm-modules client.test.mjs
 ```
 

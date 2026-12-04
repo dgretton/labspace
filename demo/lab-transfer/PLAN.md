@@ -13,7 +13,8 @@ controller or integrated sentinel/arm solve.
 Use Quest 2 with windflower over USB in one reference session to identify the Vantage nest, the second dock
 and the three physical left-hand sentinels. Display their measured features and
 the proposed basket route. Then learn the arm's local command-to-observation map
-from short, supervised task movements. Do not begin with a whole-workspace scan
+from short, supervised task movements, including the hand's orientation and the
+fixed offset to the extended grip point. Do not begin with a whole-workspace scan
 or reuse the old polynomial map for the new wedge placement.
 
 Dana reports both headsets and all the mechanical pieces are in the lab. Quest 2
@@ -36,14 +37,15 @@ later; it has its own reference and clock, not the first headset's coordinates.
    different source mode, never a silent hand/controller fallback. Reuse tested
    lifecycle/receipt ideas from the live preview; do not route 3D samples through
    its camera-specific solver. Preserve native records before deriving points.
-3. **Locate one nest independently.** Probe at least three identified,
-   non-collinear datum points with matching local geometry; spread them over the
-   nest, and include another point for checking. Additional depth variation is
-   useful where accessible. A deck layout locates the nest in the machine, but
-   does not locate that machine in the headset. Coarse pointing can show a box
-   while stylus calibration or exact datum geometry is pending; it cannot qualify
-   a mechanical target. Whole-machine dimensions and a complete deck export are
-   optional if the one nest's datum geometry is available.
+3. **Locate the nest centre independently of its hand sentinel.** Following Dana's
+   correction, capture four named screw-divot points with the right fingertip first.
+   Use their centroid and measured edge axes, with zero seating/nest offsets explicitly
+   marked as assumptions. No rectangle dimensions are needed. Report side lengths,
+   diagonals and planarity as shape diagnostics; all four contribute to the centre.
+   Redo with the calibrated stylus later. Optional same-session plane samples can
+   supply the normal. Coarse finger points cannot qualify a mechanical target.
+   Independently known-coordinate geometry and its withheld fourth-point check remain
+   an optional separate mode; a whole-machine deck export is unnecessary for this step.
 4. **Relate the sentinels.** Observe the nest sentinel while its physical pose is
    independently constrained. Keep raw named WebXR joints, not a fabricated CAD
    joint center. Estimate a tracked template relative to the fixture; repeat at
@@ -57,8 +59,9 @@ later; it has its own reference and clock, not the first headset's coordinates.
    tracking failure; repeated raw callbacks are not independent measurements.
 5. **Build an arm map during useful movements.** Keep each requested command,
    dispatch/reply times, raw reply, independently observed hand samples and the
-   declared settle interval. A command is an input, not a measurement that the
-   arm reached it. Log failed/interrupted attempts too, with their actual outcome.
+   declared settle interval. Estimate the full hand pose at each command, including
+   orientation, then apply the fixed hand-frame grip offset. A command is an input,
+   not a measurement that the arm reached it. Log failed/interrupted attempts too, with their actual outcome.
    Start from locally supervised task waypoints with clearance; refine from
    those observations rather than requiring a separate exhaustive calibration.
    If no such waypoint/path can be specified yet, measurement/visualization can
@@ -79,19 +82,35 @@ invented to advance a stage. Unknown uncertainty remains explicit; a provisional
 transform alone is insufficient to justify unattended motion.
 
 Dana's follow-up supplies four probeable screw divots in a rectangle centred on the
-nest/platform, plus optional plane samples. The next page should capture those named
-points. Rectangle dimensions, orientation and height relation remain explicit inputs.
-The present hand labels are sufficient. Proceed with a local inverse when task data
+nest/platform, plus optional plane samples. His addendum explicitly removes rectangle
+dimensions as a prerequisite: start with fingertip points and redo with the stylus.
+The current page and offline centre interpretation implement that sequence. The
+present hand labels are sufficient. Proceed with a local inverse when task data
 arrives and check its result empirically; this is not an acquisition blocker.
 
 ## The arm model and what it can establish
 
-Use a forward model from command coordinates and the selected configuration to
-observed sentinel features. Smoothness does not imply invertibility: a smooth map
-may fold or collapse a direction. A local inverse needs supported rank and one
-identified branch; a global inverse needs more. Invert only within observed local
-support and the separately declared mechanical workspace. Preserve multiple
-solutions or refuse. A numerical minimizer returning a vector is not that proof.
+Dana's addendum requires the forward map to predict the **full hand-sentinel pose**,
+not only its position or the arm base. For a command c (three command coordinates),
+write that observed pose as `T_quest_hand(c) = [R(c), t(c)]`. A fixed offset
+`o_hand_grip` in the physical hand frame gives:
+
+```text
+p_quest_grip(c) = t(c) + R(c) @ o_hand_grip
+```
+
+The extended grabber's offset rotates with the hand. Adding a fixed vector in Quest
+coordinates would be wrong as arm orientation changes. The offset must name the
+actual installed hand/gripper attachment; the CAD can propose it, or fresh data
+can fit it. The material review alone has not identified that transform.
+
+To place the grip point at a target, solve the three command unknowns for
+`p_quest_grip(c) - target = 0` within the observed local task region and declared
+workspace. This is the small inverse Dana described, using the arm's own IK beneath
+it. Start from the preceding supported command and inspect the predicted hand/tool
+orientation and observed outcome. Check local inversion empirically as task data
+arrives; preserve alternate branches or refuse unsupported extrapolation. No arm
+map or inverse is implemented or fitted by the present point collector.
 
 Begin with the simplest model supported by current task data, showing residuals
 and unsupported directions. Do not copy the old degree-four fit or claim a
@@ -147,8 +166,10 @@ the requested critique.
 Selected for measurement: Quest 2 with windflower USB, using existing environments.
 The current nest label is provisionally center/frontmost toward the door, per Dana;
 its carrier/slot and coordinates remain unresolved. Missing inputs are physical
-sentinel identity, nest datum geometry, and the stylus source/fit if precision is
-needed. Missing inputs for motion additionally include current mount, Pi endpoint,
+sentinel identity/attachments and the stylus source/fit when precision is needed.
+Rectangle dimensions do not block the initial centre; seating/nest offsets remain
+explicit assumptions until measured. Missing inputs for motion additionally include
+current mount, Pi endpoint,
 tool/linkage geometry, gripper convention, both dock contact features, approach
 directions, clearances, a supported workspace and stop procedure. The Vantage's
 own motion is outside this transfer plan; it must be in the agreed stationary

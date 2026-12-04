@@ -188,28 +188,54 @@ def rigid(local, observed):
     return result
 
 
-def nest(journal_path, geometry_path, tip_path=None):
-    journal, records = read_journal(journal_path)
-    g = json.loads(Path(geometry_path).read_text())
-    if g.get("units") != "m" or not g.get("frame") or not g.get("revision"):
-        raise ValueError("Declare geometry frame, revision and metre units")
-    names = ["front-left", "front-right", "back-right", "back-left"]
-    local = np.array([xyz(g["points"][n]) for n in names])
+DIVOTS = ["front-left", "front-right", "back-right", "back-left"]
+
+
+def point_observations(journal, records, tip_path=None, use_plane=False):
     selected = [
         [r for r in records if r.get("kind") == "point" and r.get("feature") == n]
-        for n in names
+        for n in DIVOTS
     ]
     if any(len(r) != 1 for r in selected):
         raise ValueError(
             "Exactly one explicitly named observation per divot required; choose repeats explicitly"
         )
     rows = [r[0] for r in selected]
+    if use_plane:
+        plane_rows = [
+            r
+            for r in records
+            if r.get("kind") == "point" and r.get("feature", "").startswith("plane-")
+        ]
+        if len(plane_rows) < 3 or len({r["feature"] for r in plane_rows}) != len(
+            plane_rows
+        ):
+            raise ValueError("Select at least three uniquely named plane samples")
+        rows += plane_rows
     if (
         len({json.dumps(r["reference"], sort_keys=True) for r in rows}) != 1
-        or len({r["source"]["runtime_id"] for r in rows}) != 1
+        or len(
+            {
+                (
+                    r["source"]["runtime_id"],
+                    r["source"].get("handedness"),
+                    tuple(r["source"].get("profiles", [])),
+                )
+                for r in rows
+            }
+        )
+        != 1
         or len({r["mode"] for r in rows}) != 1
+        or any(
+            r.get("session", journal["session"]["session"])
+            != journal["session"]["session"]
+            for r in rows
+        )
     ):
         raise ValueError("Do not join references, modes or source replacements")
+    times = np.array([r["clocks"]["callback_timestamp_ms"] for r in rows], dtype=float)
+    if not np.isfinite(times).all():
+        raise ValueError("Invalid acquisition times")
     tip = json.loads(Path(tip_path).read_text()) if tip_path else journal.get("tip")
     observed = []
     mode = rows[0]["mode"]
@@ -221,6 +247,8 @@ def nest(journal_path, geometry_path, tip_path=None):
             matches = [j for j in joints if j["name"] == "index-finger-tip"]
             if len(matches) != 1:
                 raise ValueError("Missing/ambiguous index tip")
+            if matches[0].get("emulated_position"):
+                raise ValueError("Emulated index tip")
             observed.append(xyz(matches[0]["position_m"]))
         elif mode == "stylus":
             if (
@@ -243,7 +271,17 @@ def nest(journal_path, geometry_path, tip_path=None):
             )
         else:
             raise ValueError("Unknown source mode")
-    observed = np.array(observed)
+    return rows, np.array(observed)
+
+
+def nest(journal_path, geometry_path, tip_path=None):
+    journal, records = read_journal(journal_path)
+    g = json.loads(Path(geometry_path).read_text())
+    if g.get("units") != "m" or not g.get("frame") or not g.get("revision"):
+        raise ValueError("Declare geometry frame, revision and metre units")
+    names = DIVOTS
+    local = np.array([xyz(g["points"][n]) for n in names])
+    rows, observed = point_observations(journal, records, tip_path)
     # Three declared points define the provisional pose; fourth is not used to fit it.
     transform = rigid(local[:3], observed[:3])
     predicted = local @ transform[:3, :3].T + transform[:3, 3]
@@ -252,8 +290,8 @@ def nest(journal_path, geometry_path, tip_path=None):
         "source": g["frame"],
         "target": rows[0]["reference"],
         "acquisition_interval_ms": [
-            rows[0]["clocks"]["callback_timestamp_ms"],
-            rows[-1]["clocks"]["callback_timestamp_ms"],
+            min(r["clocks"]["callback_timestamp_ms"] for r in rows),
+            max(r["clocks"]["callback_timestamp_ms"] for r in rows),
         ],
         "T_quest_datum": transform.tolist(),
         "fit_features": names[:3],
@@ -266,11 +304,153 @@ def nest(journal_path, geometry_path, tip_path=None):
         if tip_path
         else journal.get("tipHash"),
         "geometry_revision": g["revision"],
-        "use": "coarse-visual-only" if mode == "finger" else "provisional-stylus",
+        "use": "coarse-visual-only"
+        if rows[0]["mode"] == "finger"
+        else "provisional-stylus",
         "accepted_for_motion": False,
         "uncertainty": "unavailable",
         "covariance": None,
         "note": "First three points fit, fourth withheld as a check. Shared tracking/calibration errors remain. Transform locates the declared datum frame; a nest relation exists only if supplied by geometry. Plane samples retained but not fitted here.",
+    }
+
+
+def plane_normal(points):
+    centred = points - points.mean(axis=0)
+    _, singular, vt = np.linalg.svd(centred, full_matrices=False)
+    # Relative numerical degeneracy only, not a measured-noise/accuracy threshold.
+    if (
+        singular[0] == 0
+        or min(singular[1], singular[1] - singular[2]) <= singular[0] * 1e-10
+    ):
+        raise ValueError("Plane normal is degenerate or ambiguous")
+    return vt[-1]
+
+
+def measured_center(
+    journal_path,
+    tip_path=None,
+    use_plane=False,
+    seating_height_m=0.0,
+    nest_offset_m=(0.0, 0.0, 0.0),
+):
+    journal, records = read_journal(journal_path)
+    rows, observed = point_observations(journal, records, tip_path, use_plane)
+    points = observed[:4]
+    centre = points.mean(axis=0)
+    right = ((points[1] - points[0]) + (points[2] - points[3])) / 2
+    back = ((points[3] - points[0]) + (points[2] - points[1])) / 2
+    cross = np.cross(right, back)
+    scale = max(np.linalg.norm(right), np.linalg.norm(back))
+    if scale == 0 or np.linalg.norm(cross) <= scale**2 * 1e-10:
+        raise ValueError("Divot axes are collapsed or collinear")
+    cross /= np.linalg.norm(cross)
+    normal_points = observed[4:] if use_plane else points
+    normal = plane_normal(normal_points)
+    if abs(np.dot(normal, cross)) <= 1e-10:
+        raise ValueError("Plane cannot orient the labelled divot axes")
+    if np.dot(normal, cross) < 0:
+        normal = -normal
+    right = right - normal * np.dot(right, normal)
+    if np.linalg.norm(right) <= scale * 1e-10:
+        raise ValueError("Front edges do not define an in-plane axis")
+    right /= np.linalg.norm(right)
+    back_axis = np.cross(normal, right)
+    # Reject crossed/nonconvex cycles; label direction, not headset world-up, sets the sign.
+    edges = np.roll(points, -1, axis=0) - points
+    turns = [np.dot(np.cross(edges[i], edges[(i + 1) % 4]), normal) for i in range(4)]
+    directions = [right, back_axis, -right, -back_axis]
+    if min(turns) <= scale**2 * 1e-10 or any(
+        np.dot(e, d) <= scale * 1e-10 for e, d in zip(edges, directions)
+    ):
+        raise ValueError("Divot labels do not form a consistent convex rectangle cycle")
+    r = np.column_stack([right, back_axis, normal])
+    transform = np.eye(4)
+    transform[:3, :3] = r
+    transform[:3, 3] = centre
+    if not np.isfinite(seating_height_m):
+        raise ValueError("Finite seating height required")
+    offset = xyz(nest_offset_m)
+    adjusted = transform.copy()
+    adjusted[:3, 3] += r @ (offset - np.array([0.0, 0.0, seating_height_m]))
+    lengths = np.linalg.norm(edges, axis=1)
+    distances = (points - centre) @ normal
+    own_normal = plane_normal(points)
+    own_distances = (points - centre) @ own_normal
+    plane_distances = (normal_points - normal_points.mean(axis=0)) @ normal
+    return {
+        "format": "labspace-measured-centre-v1",
+        "method": "four-point-centroid-and-labelled-axes",
+        "source": "measured-divot-centre",
+        "target": rows[0]["reference"],
+        "session": journal["session"]["session"],
+        "units": "m",
+        "axes": {
+            "x": "left to right, projected mean front/back edge",
+            "y": "toward back, orthogonal to x",
+            "z": "x cross y; signed by labels",
+        },
+        "acquisition_interval_ms": [
+            min(row["clocks"]["callback_timestamp_ms"] for row in rows),
+            max(row["clocks"]["callback_timestamp_ms"] for row in rows),
+        ],
+        "features": [row["feature"] for row in rows],
+        "observed_divots_m": dict(zip(DIVOTS, points.tolist())),
+        "T_quest_datum": transform.tolist(),
+        "T_quest_nest_assumed": adjusted.tolist(),
+        "declared_offsets": {
+            "seating_height_m": float(seating_height_m),
+            "nest_offset_in_datum_m": offset.tolist(),
+            "status": "operator assumptions; default zero is not measured",
+            "formula": "nest = centroid + R @ (nest_offset - [0,0,seating_height])",
+        },
+        "normal_source": "explicit-plane-samples" if use_plane else "four-divots",
+        "checks": {
+            "edge_lengths_m": dict(
+                zip(["front", "right", "back", "left"], lengths.tolist())
+            ),
+            "diagonals_m": [
+                float(np.linalg.norm(points[2] - points[0])),
+                float(np.linalg.norm(points[3] - points[1])),
+            ],
+            "opposite_edge_length_difference_m": [
+                float(lengths[0] - lengths[2]),
+                float(lengths[1] - lengths[3]),
+            ],
+            "corner_angles_deg": [
+                float(
+                    np.degrees(
+                        np.arccos(
+                            np.clip(
+                                np.dot(-edges[i - 1], edges[i])
+                                / (lengths[i - 1] * lengths[i]),
+                                -1,
+                                1,
+                            )
+                        )
+                    )
+                )
+                for i in range(4)
+            ],
+            "divot_best_plane_rms_m": float(np.sqrt(np.mean(own_distances**2))),
+            "divot_distances_to_centroid_plane_m": distances.tolist(),
+            "divot_max_distance_to_centroid_plane_m": float(np.max(np.abs(distances))),
+            "normal_fit_rms_m": float(np.sqrt(np.mean(plane_distances**2))),
+            "normal_vs_divot_normal_deg": float(
+                np.degrees(np.arccos(np.clip(abs(np.dot(own_normal, normal)), 0, 1)))
+            ),
+        },
+        "journal_sha256": digest(journal_path),
+        "tip_calibration_sha256": digest(tip_path)
+        if tip_path
+        else journal.get("tipHash"),
+        "implementation_sha256": digest(__file__),
+        "use": "coarse-visual-only"
+        if rows[0]["mode"] == "finger"
+        else "provisional-stylus",
+        "accepted_for_motion": False,
+        "uncertainty": "unavailable",
+        "covariance": None,
+        "note": "All four points define the centre; no withheld independent check. Diagnostics describe measured shape, not accuracy. Plane samples change orientation only, not the centroid. Labelled x/y alignment and the nest offsets are assumptions. Shared finger/tip/tracking errors remain. Local journal use does not imply hub delivery.",
     }
 
 
@@ -284,16 +464,41 @@ def main():
     q.add_argument("--output", required=True)
     q = sub.add_parser("nest")
     q.add_argument("journal")
-    q.add_argument("geometry")
+    q.add_argument(
+        "geometry",
+        nargs="?",
+        help="Optional known-coordinate geometry; omit to use measured centroid/axes",
+    )
     q.add_argument("--tip")
+    q.add_argument(
+        "--plane",
+        action="store_true",
+        help="Use same-journal plane samples for the normal (measured-centre mode only)",
+    )
+    q.add_argument("--seating-height-m", type=float, default=None)
+    q.add_argument("--nest-offset-m", type=float, nargs=3, default=None)
     q.add_argument("--output", required=True)
     args = p.parse_args()
     if args.action == "pivot":
         if not np.isfinite(args.max_rms_mm) or args.max_rms_mm <= 0:
             raise ValueError("Positive screening threshold required")
         value = pivot(args.first, args.second, args.max_rms_mm)
-    else:
+    elif args.geometry:
+        if (
+            args.plane
+            or args.seating_height_m is not None
+            or args.nest_offset_m is not None
+        ):
+            p.error("Plane/offset options apply only when geometry is omitted")
         value = nest(args.journal, args.geometry, args.tip)
+    else:
+        value = measured_center(
+            args.journal,
+            args.tip,
+            args.plane,
+            args.seating_height_m if args.seating_height_m is not None else 0.0,
+            args.nest_offset_m if args.nest_offset_m is not None else (0.0, 0.0, 0.0),
+        )
     with open(args.output, "x") as f:
         json.dump(value, f, indent=2, allow_nan=False)
         f.write("\n")

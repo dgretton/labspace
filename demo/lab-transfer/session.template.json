@@ -27,7 +27,16 @@
     "datum_geometry_revision": null,
     "T_quest_nest": null,
     "use": "visual setup only until located",
-    "datum_description": "Dana reports four probeable screw divots in a rectangle centred on the nest/platform, plus a plane; dimensions/orientation/height pending"
+    "datum_description": "Four named measured screw-divot points define centroid and axes without rectangle dimensions. Finger first, redo with calibrated stylus.",
+    "provisional_offsets": {
+      "seating_height_m": 0,
+      "nest_offset_in_datum_m": [
+        0,
+        0,
+        0
+      ],
+      "status": "explicit zero assumptions for coarse first pass, not measured geometry"
+    }
   },
   "stylus": {
     "controller_instance": null,
@@ -61,7 +70,12 @@
     "template_revision": null,
     "shared_calibration_dependencies": [],
     "uncertainty": "unavailable",
-    "accepted_for_motion": false
+    "accepted_for_motion": false,
+    "arm_forward_output": "Full T_quest_hand(command), including orientation",
+    "grip_offset_in_hand_m": null,
+    "grip_offset_attachment_revision": null,
+    "grip_prediction": "t(command) + R(command) @ grip_offset_in_hand_m",
+    "inverse_task": "Solve three command coordinates to place grip point; check locally on fresh supervised task data"
   },
   "review": {
     "unresolved_fields": "null means unresolved, never zero or identity",
