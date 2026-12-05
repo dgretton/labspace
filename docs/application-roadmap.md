@@ -296,9 +296,12 @@ new evidence. Fresh actionable demo direction interrupts this track; the latest
 design checkpoint makes resumption straightforward. Notify only for meaningful
 decisions/results, failures or information actually needed from Dana.
 
-**Current state:** charter and objective sequence recorded; A1 walkthrough review
-is next. No application framework selected, no public schema changed, no new GUI,
-detector, runtime, synchronization or hardware work performed for this roadmap.
+**Current state:** charter and objective sequence recorded. The [A1 paper
+walkthrough](application-journeys.md) covers seven journeys and records working
+responsibility decisions; user validation and A6's challenge review remain open.
+Next is A2's action/state/authority table, starting with partial sharing, result-only
+readers and scoped departure. No application framework selected, no public schema
+changed, no new GUI, detector, runtime, synchronization or hardware work performed.
 
 ## Existing material to preserve
 
