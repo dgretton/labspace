@@ -143,7 +143,10 @@ Explicitly identify what can reuse existing records and what needs a new contrac
 The first [record-boundary and selection review](application-records.md) chooses a
 small envelope with typed content/relationships as a working direction. It separates
 candidate publication, configuration selection and actual consumer application.
-A3 remains open for operation-specific compatibility and disclosure requirements.
+The [compatibility/admission review](application-compatibility.md) completes A3's
+initial paper deliverable: operation-specific requirements, permitted result-reader
+context and coherent selections per use. Public schemas, service operations and
+authority mappings remain future work; A6 has not yet challenged these decisions.
 
 ### A4. Design the two spatial workspaces and their truth semantics — design
 
@@ -312,8 +315,11 @@ responsibility decisions; user validation and A6's challenge review remain open.
 The [A2 paper review](application-sharing.md) covers partial sharing, result-only
 readers and scoped departure, including a lost-grant-reply recovery gap. The first
 [A3 record review](application-records.md) covers versioned definitions, relationships
-and scoped selection. Next finish A3's operation-specific compatibility/admission
-table and minimum result-reader context before A4. No application framework selected,
+and scoped selection. The [A3 compatibility review](application-compatibility.md)
+records operation-specific admission and minimum result-reader context. Next A4
+should describe simultaneous geometry G2 preview and answer A1 in Q1 when the
+headset is now in Q2, without silently moving or reinterpreting either view.
+No application framework selected,
 no public schema changed, no new GUI, detector, runtime, synchronization or hardware
 work performed.
 

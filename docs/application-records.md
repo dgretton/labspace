@@ -2,8 +2,9 @@
 
 2026-12-05, checkpoint 107. First A3 decision record following the
 [sharing review](application-sharing.md). This chooses conceptual boundaries, not
-public field names, a schema format, storage engine or implemented service. A3's
-compatibility/admission review remains open before the spatial workspace design.
+public field names, a schema format, storage engine or implemented service. The
+subsequent [operation-specific compatibility review](application-compatibility.md)
+completes A3's initial paper deliverable before the spatial workspace design.
 
 ## Decision: small records with explicit meanings and relationships
 
@@ -78,7 +79,8 @@ The unit of selection should be the smallest coherent set a particular use needs
 not one global current laboratory document and not independently changing pointers
 for mutually dependent settings. For example, geometry and its chosen feature
 correspondence may need selection together. Unrelated resources need not share a
-revision or a writer. The exact selection scopes remain an A3 compatibility question.
+revision or a writer. The [compatibility review](application-compatibility.md)
+specifies these scopes per use without selecting an API encoding.
 
 The intended sequence is:
 
@@ -217,9 +219,9 @@ a working direction; a public schema, mutation API, backend authorization mappin
 indexing and persistence choice are still undecided. No runtime or schema was
 implemented and no old tests or experiments were repeated.
 
-Next complete A3's **compatibility/admission table for concrete operations**: inspect
-a candidate, edit it, select a set, interpret observations and render a result. For
-each, decide what happens with an unknown type, missing/private dependency, reset,
-reseating or withdrawn access, and what minimal context a result-only reader needs.
-That should settle which revisions must be selected together before A4's two-workspace
-design. A6's separate challenge review remains required.
+The [compatibility/admission table](application-compatibility.md) now covers inspect,
+edit, select, interpret and render under unknown types, missing/private dependencies,
+reset, reseating and withdrawn access. It records minimal result-reader context and
+coherent selections per use. These remain proposed application semantics, not an
+implemented API. Next is A4's two-workspace design; A6's separate challenge review
+remains required.
