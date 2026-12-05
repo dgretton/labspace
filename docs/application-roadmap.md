@@ -208,8 +208,11 @@ and trusted-lab deployment limits remain explicit until addressed.
 The first [client/service lifecycle review](application-lifecycle.md) chooses a
 logical service boundary with explicit work ownership and operation-specific recovery.
 It compares client, local-service and separately hosted placements without selecting
-hosting, supervision or a shell. Next specify minimal reconnect/read semantics; A5's
-platform, identity, update and framework decisions remain open.
+hosting, supervision or a shell. The [reconnect/read review](application-reconnect.md)
+adds scoped reads as the baseline, optional change hints, explicit incompleteness and
+separate recovery of old request decisions. It does not implement those capabilities.
+Next establish the platform/role and trust-boundary matrix before comparing shells;
+A5's identity, installation/update and framework decisions remain open.
 
 ### A6. Review integration boundaries and challenge the foundation — design
 
