@@ -140,6 +140,11 @@ content, not authority. Avoid silently choosing physical truth by last-writer-wi
 relationships and a schema evolution story without fixing all future resource types.
 Explicitly identify what can reuse existing records and what needs a new contract.
 
+The first [record-boundary and selection review](application-records.md) chooses a
+small envelope with typed content/relationships as a working direction. It separates
+candidate publication, configuration selection and actual consumer application.
+A3 remains open for operation-specific compatibility and disclosure requirements.
+
 ### A4. Design the two spatial workspaces and their truth semantics — design
 
 The lab view answers “what is where, according to which information, now or at the
@@ -305,11 +310,12 @@ decisions/results, failures or information actually needed from Dana.
 walkthrough](application-journeys.md) covers seven journeys and records working
 responsibility decisions; user validation and A6's challenge review remain open.
 The [A2 paper review](application-sharing.md) covers partial sharing, result-only
-readers and scoped departure, including a lost-grant-reply recovery gap. Next is
-A3's minimal versioned record/selection model for publishing a geometry candidate
-and applying it independently of placement and access. No application framework
-selected, no public schema
-changed, no new GUI, detector, runtime, synchronization or hardware work performed.
+readers and scoped departure, including a lost-grant-reply recovery gap. The first
+[A3 record review](application-records.md) covers versioned definitions, relationships
+and scoped selection. Next finish A3's operation-specific compatibility/admission
+table and minimum result-reader context before A4. No application framework selected,
+no public schema changed, no new GUI, detector, runtime, synchronization or hardware
+work performed.
 
 ## Existing material to preserve
 
