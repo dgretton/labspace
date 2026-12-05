@@ -173,6 +173,12 @@ or a missing relation. Lists and inspectors must make the app usable without 3D.
 simultaneous selections, a reset, a missing relation and a historical answer.
 No mesh engine or calibrated visual accuracy is claimed at this stage.
 
+The [workspace decision record](application-workspaces.md) completes A4's initial
+paper deliverable. Independent pane contexts keep G2 editing, A1/Q1 historical
+inspection and current Q2 placement distinct. It specifies lists/inspectors,
+explicit comparison and configuration selection without rewriting earlier answers.
+User validation and the separate A6 challenge remain open.
+
 ### A5. Choose application, process and platform architecture — design
 
 Evaluate candidate cross-platform shells only after establishing device/API needs,
@@ -316,9 +322,11 @@ The [A2 paper review](application-sharing.md) covers partial sharing, result-onl
 readers and scoped departure, including a lost-grant-reply recovery gap. The first
 [A3 record review](application-records.md) covers versioned definitions, relationships
 and scoped selection. The [A3 compatibility review](application-compatibility.md)
-records operation-specific admission and minimum result-reader context. Next A4
-should describe simultaneous geometry G2 preview and answer A1 in Q1 when the
-headset is now in Q2, without silently moving or reinterpreting either view.
+records operation-specific admission and minimum result-reader context. The
+[A4 workspace review](application-workspaces.md) records independent pane contexts,
+historical/current display and explicit configuration changes. Next, A5 should
+compare client/service roles and lifecycle ownership when panes close with an
+unresolved selection, before evaluating application shells.
 No application framework selected,
 no public schema changed, no new GUI, detector, runtime, synchronization or hardware
 work performed.
