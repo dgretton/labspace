@@ -188,8 +188,8 @@ query path is distinct from current provisional inspection. See the source-backe
 inventory in Nestbox `docs/design/gui-capability-inventory.md` before specifying APIs.
 
 A1's paper walkthrough deliverable is recorded. This is not user validation or the
-A6 challenge review. Next complete A2's action/state/authority table using J3, J5
-and J6; then use those requirements to constrain A3's plural record model. Revisit
+A6 challenge review. The subsequent [A2 action/state/authority review](application-sharing.md)
+uses J3, J5 and J6; its requirements now constrain A3's plural record model. Revisit
 these decisions when a concrete counterexample changes them, not every heartbeat.
 
 The [demo record critique](../demo/lab-transfer/DATA.md) remains relevant evidence

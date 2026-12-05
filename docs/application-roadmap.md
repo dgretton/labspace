@@ -72,7 +72,8 @@ a stream, subscribing, configuring an interpretation, and granting access.
 
 **Exit:** scenario walkthroughs and a responsibility matrix can explain every
 user action without compulsory physical asset ownership or hidden execution.
-This roadmap records the initial charter; the walkthrough review remains open.
+The [paper walkthrough](application-journeys.md) is recorded; user validation and
+the separate A6 challenge review remain open.
 
 ### A2. Design participation, sharing and failure semantics — design
 
@@ -100,6 +101,10 @@ custodian into a successful deletion check mark.
 identity, pending/unknown/failure/completion meanings, and effects on retained data.
 Separate existing support from contract and implementation gaps, including the
 current trusted-lab authentication profile and production identity requirements.
+
+The initial [action/state/authority review](application-sharing.md) is recorded.
+It separates configuration publication from selection and control acknowledgments
+from current state and cleanup. Its listed implementation gaps remain open.
 
 ### A3. Design a plural, versioned resource and geometry model — design
 
@@ -299,8 +304,11 @@ decisions/results, failures or information actually needed from Dana.
 **Current state:** charter and objective sequence recorded. The [A1 paper
 walkthrough](application-journeys.md) covers seven journeys and records working
 responsibility decisions; user validation and A6's challenge review remain open.
-Next is A2's action/state/authority table, starting with partial sharing, result-only
-readers and scoped departure. No application framework selected, no public schema
+The [A2 paper review](application-sharing.md) covers partial sharing, result-only
+readers and scoped departure, including a lost-grant-reply recovery gap. Next is
+A3's minimal versioned record/selection model for publishing a geometry candidate
+and applying it independently of placement and access. No application framework
+selected, no public schema
 changed, no new GUI, detector, runtime, synchronization or hardware work performed.
 
 ## Existing material to preserve
