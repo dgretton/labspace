@@ -205,6 +205,12 @@ a platform/role support matrix, lists unknowns and establishes independently
 replaceable frontend, application service and Nestbox boundaries. Authentication
 and trusted-lab deployment limits remain explicit until addressed.
 
+The first [client/service lifecycle review](application-lifecycle.md) chooses a
+logical service boundary with explicit work ownership and operation-specific recovery.
+It compares client, local-service and separately hosted placements without selecting
+hosting, supervision or a shell. Next specify minimal reconnect/read semantics; A5's
+platform, identity, update and framework decisions remain open.
+
 ### A6. Review integration boundaries and challenge the foundation — design
 
 Map one existing automation-stack handoff without assuming a specific external
@@ -324,9 +330,11 @@ readers and scoped departure, including a lost-grant-reply recovery gap. The fir
 and scoped selection. The [A3 compatibility review](application-compatibility.md)
 records operation-specific admission and minimum result-reader context. The
 [A4 workspace review](application-workspaces.md) records independent pane contexts,
-historical/current display and explicit configuration changes. Next, A5 should
-compare client/service roles and lifecycle ownership when panes close with an
-unresolved selection, before evaluating application shells.
+historical/current display and explicit configuration changes. The first
+[A5 lifecycle review](application-lifecycle.md) separates UI lifetime, authoritative
+decisions and consumer duties. Next define scoped reconnect/read semantics for a
+result reader and selector, including missed updates and expired request history,
+before evaluating application shells. A5 remains open.
 No application framework selected,
 no public schema changed, no new GUI, detector, runtime, synchronization or hardware
 work performed.
