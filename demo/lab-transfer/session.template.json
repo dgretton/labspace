@@ -97,6 +97,13 @@
     "arm_forward_output": "Full T_quest_hand(command), including orientation",
     "grip_offset_in_hand_m": null,
     "grip_offset_attachment_revision": null,
+    "nominal_grip_reference": {
+      "path": "nominal-arm-hand-20261205.json",
+      "frame": "arm_mount_cad",
+      "point_field": "grip_point_arm_mount_cad_m",
+      "status": "CAD candidate; explicitly select the pose frame and attachment before use, do not fill grip_offset_in_hand_m by frame-name assumption",
+      "T_hand_arm_mount_cad": null
+    },
     "grip_prediction": "t(command) + R(command) @ grip_offset_in_hand_m",
     "inverse_task": "Solve three command coordinates to place grip point; check locally on fresh supervised task data"
   },
@@ -104,7 +111,7 @@
     "unresolved_fields": "null means unresolved, never zero or identity",
     "manifest_is_not_motion_authorization": true,
     "source": "Dana December 3 lab/c/d/e notes and chat; new CAD screenshot values are approximate design references",
-    "materials": "MATERIALS.md, nominal-geometry-20261203.json and nominal-solo-rig-20261203.json; separate source frames, seating, joint correspondences and installed grip relations remain unresolved"
+    "materials": "MATERIALS.md, nominal-geometry-20261203.json, nominal-solo-rig-20261203.json and nominal-arm-hand-20261205.json; arm seating confirmed by Dana as relayed in December 5 source, while tracked-joint correspondences, template-to-CAD relations and installed grasp calibration remain unresolved"
   },
   "docks": {
     "nest-dock": {

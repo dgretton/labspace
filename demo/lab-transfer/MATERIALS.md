@@ -1,5 +1,10 @@
 # December 3 material review
 
+**Latest addition (108, December 5):** the supplied arm-hand CAD placement and
+grip point are reviewed [below](#arm-hand-and-grip-reference-108). The source now
+relays Dana's seating confirmation, superseding its earlier clocking warning.
+The nominal grip point is in the arm-mount CAD frame, not a WebXR joint frame.
+
 Checkpoint 094. Independently viewed all twelve photos and the Onshape screenshot,
 read all 20 STL meshes and the 19 STEP files' entity/unit data. Sources are preserved
 under `nestbox-lab/from-windflower-20261203/`; derived inventory and mesh views are
@@ -344,3 +349,70 @@ Thirty-six rejected-pinch diagnostics are not a count of intended attempts. Dana
 soft-lock report motivates 103's UI repair, not a geometric fit or archive relabel.
 The preceding hidden-session attempt is reported context; no archive was supplied
 here to isolate its cause. No hardware or real-data fit was performed for this review.
+
+## Arm-hand and grip reference (108)
+
+New sources are `lab-cad-20261203/arm_hand_geometry_20261205.json` and
+`arm-hand-stick-figure-20261205.png`. The illustration was viewed directly: it
+places five proposed finger chains beside the arm/gripper CAD, with the orange
+ball centre labelled (-1, -30, 0). It illustrates the nominal arrangement; it
+contains no measured WebXR comparison or physical clearance check.
+
+[nominal-arm-hand-20261205.json](nominal-arm-hand-20261205.json) preserves the
+twenty supplied coordinates in metres, source hashes and the existing cad-01–20
+feature identities. Joint names remain proposed correspondences, all unconfirmed.
+The source's rounded mapping from solo CAD hand features is:
+
+```text
+p_arm_mount_cad = R @ p_solo_cad + t
+R = [[-1, 0, 0], [0, -0.30071, -0.95372], [0, -0.95372, 0.30071]]
+t = (-0.158625, 0.123260, -0.061498) m
+```
+
+Applying those supplied numbers to the twenty source coordinates agrees with the
+new point list within 0.000594 mm (maximum Euclidean difference; RMS 0.000435 mm).
+This is a rounding consistency check, not a fit or a physical accuracy estimate.
+The rounded matrix has determinant 1.0000083425 and maximum entry error in
+`RᵀR - I` of 0.0000083425. It is retained as supplied, not silently normalized
+or offered as an exact runtime rotation. This maps the nominal hand features
+between CAD placements; it does not locate the installed solo rig relative to
+the arm, nor supply a relation to the tilted dock/pickup frame.
+
+The claimed four new Onshape readouts and “0.000 mm” fit residual are relayed
+source statements. Those December 5 readouts were not supplied in the inspected
+incoming package, so that residual was not independently verified. The twenty
+new points are transformed design coordinates, not twenty new observations.
+
+The candidate grip point is **(-0.001, -0.030, 0) m in `arm_mount_cad`**. A targeted
+read of the supplied Angled Hand Mount STEP Parts 6 and 7 confirms three radius
+0.010 m spherical surfaces at that centre: Part 6 `#14 → #109 → #164`, and Part 7
+`#93 → #114 → #170` and `#94 → #126 → #194`. Both files declare metres. These are
+CAD entity references, not a solid-model or installed grasp calibration. The JSON
+also says Dana named the gripper centre without a coordinate readout; retain the
+distinction between a nominal sphere/cup centre and the actual task contact point.
+
+The source's `caveat_clocking` now reports **Dana confirmed arm seating and says
+to use the CAD geometry as is**. It explains that the dock-side hands use the older
+pin-slot base, so Part 4's balls do not define their clocking; a future reprint
+would need changed ball positions. This supersedes the earlier top-level README
+warning that a 60-degree discrepancy still awaited confirmation. Keep this as
+relayed setup evidence, not calibrated repeatability, verified joint semantics,
+or permission for motion. No independent 60-degree correction is applied.
+
+For a future pose explicitly estimated in this CAD frame, use
+`p_quest_grip = t_quest_arm_mount_cad + R_quest_arm_mount_cad @ p_arm_mount_cad_grip`.
+If the tracked template uses a different frame H, first establish
+`T_H_arm_mount_cad` and use `T_quest_H @ T_H_arm_mount_cad @ p_arm_mount_cad_grip`.
+The offset is neither a fixed vector in Quest nor automatically relative to the
+WebXR wrist. A directly selected CAD-to-joint correspondence model could estimate
+the CAD-frame pose; an empirical bridge template needs its separately established
+relation. Neither path is implemented or fitted by this review. Shared template,
+joint-semantic and tracking errors remain; low residuals would not calibrate them.
+
+The reference retains unavailable uncertainty, null covariance and no motion
+acceptance. It does not auto-fill the session's unresolved hand-frame grip offset.
+The supplied README relays a priority for a demo sequence by Thursday December 10;
+that is a planning target, not a wearer session, arm lease or visit date. Fresh
+same-reference sentinel observations and reviewed correspondence/configuration
+remain the next data dependency; supervised motion still needs current setup,
+workspace, stop procedure and the concrete first move reviewed with Dana.

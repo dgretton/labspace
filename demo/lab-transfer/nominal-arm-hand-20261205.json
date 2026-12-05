@@ -1,0 +1,334 @@
+{
+  "format": "labspace-nominal-arm-hand-v1",
+  "status": "nominal_design_reference_not_tracking_calibration",
+  "units": "metres; incoming JSON coordinates are millimetres",
+  "uncertainty_status": "unavailable",
+  "covariance": null,
+  "accepted_for_motion": false,
+  "source_package": "nestbox-lab/from-windflower-20261203/lab-cad-20261203",
+  "source": {
+    "path": "arm_hand_geometry_20261205.json",
+    "sha256": "f16da61af510149d1a91ed87d4e71231705496f86d78df961fcf80a5aff7968f"
+  },
+  "solo_point_source": {
+    "path": "hand_points_solo_rig_20261203.json",
+    "sha256": "0e8f0b5b3b2e67ce10a8557a912558c70a40b52036025fb682d919f10cdb641c"
+  },
+  "illustration": {
+    "path": "arm-hand-stick-figure-20261205.png",
+    "sha256": "cedfecbaf2fc69463e2f5301746d468e4fb7b75d545eb656e7cc04f5a89d9b6f"
+  },
+  "frame": {
+    "id": "arm_mount_cad",
+    "description": "Angled Hand Mount CAD assembly axes/origin; this reference expresses points in metres.",
+    "source_declaration": "Angled Hand Mount part studio = Dana's arm-hand assembly frame (mm). Arm (RoArm gripper) end-effector-fixed.",
+    "not_equivalent_to": [
+      "WebXR wrist or grip space",
+      "an empirical template frame",
+      "robot command coordinates",
+      "solo rig bottom",
+      "tilted dock CAD"
+    ]
+  },
+  "reported_solo_hand_mapping": {
+    "equation": "p_arm_mount_cad = R @ p_solo_cad + t",
+    "R_rounded_as_supplied": [
+      [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        -0.30071,
+        -0.95372
+      ],
+      [
+        0.0,
+        -0.95372,
+        0.30071
+      ]
+    ],
+    "t_m": [
+      -0.158625,
+      0.12326000000000001,
+      -0.061498
+    ],
+    "meaning": "Nominal placement of the corresponding hand features in another CAD assembly; not a physical relation between two installed rigs.",
+    "matrix_status": "Rounded source retained without normalization; not an exact orthonormal runtime transform."
+  },
+  "hand_features": [
+    {
+      "id": "cad-01",
+      "proposed_webxr_joint": "thumb-metacarpal",
+      "correspondence_status": "unconfirmed",
+      "point_arm_mount_cad_m": [
+        0.024125,
+        0.109678,
+        -0.038244999999999994
+      ]
+    },
+    {
+      "id": "cad-02",
+      "proposed_webxr_joint": "thumb-phalanx-proximal",
+      "correspondence_status": "unconfirmed",
+      "point_arm_mount_cad_m": [
+        0.039829,
+        0.089959,
+        -0.037271
+      ]
+    },
+    {
+      "id": "cad-03",
+      "proposed_webxr_joint": "thumb-phalanx-distal",
+      "correspondence_status": "unconfirmed",
+      "point_arm_mount_cad_m": [
+        0.051677999999999995,
+        0.07212099999999999,
+        -0.023257999999999997
+      ]
+    },
+    {
+      "id": "cad-04",
+      "proposed_webxr_joint": "thumb-tip",
+      "correspondence_status": "unconfirmed",
+      "point_arm_mount_cad_m": [
+        0.064319,
+        0.05734,
+        -0.014404
+      ]
+    },
+    {
+      "id": "cad-05",
+      "proposed_webxr_joint": "index-finger-phalanx-proximal",
+      "correspondence_status": "unconfirmed",
+      "point_arm_mount_cad_m": [
+        0.014099,
+        0.050622,
+        -0.050033
+      ]
+    },
+    {
+      "id": "cad-06",
+      "proposed_webxr_joint": "index-finger-phalanx-intermediate",
+      "correspondence_status": "unconfirmed",
+      "point_arm_mount_cad_m": [
+        0.017859000000000003,
+        0.019873000000000002,
+        -0.035095
+      ]
+    },
+    {
+      "id": "cad-07",
+      "proposed_webxr_joint": "index-finger-phalanx-distal",
+      "correspondence_status": "unconfirmed",
+      "point_arm_mount_cad_m": [
+        0.019382,
+        0.004979,
+        -0.028301
+      ]
+    },
+    {
+      "id": "cad-08",
+      "proposed_webxr_joint": "index-finger-tip",
+      "correspondence_status": "unconfirmed",
+      "point_arm_mount_cad_m": [
+        0.020026,
+        -0.008461,
+        -0.019870000000000002
+      ]
+    },
+    {
+      "id": "cad-09",
+      "proposed_webxr_joint": "middle-finger-phalanx-proximal",
+      "correspondence_status": "unconfirmed",
+      "point_arm_mount_cad_m": [
+        -0.004934999999999999,
+        0.049766,
+        -0.048714
+      ]
+    },
+    {
+      "id": "cad-10",
+      "proposed_webxr_joint": "middle-finger-phalanx-intermediate",
+      "correspondence_status": "unconfirmed",
+      "point_arm_mount_cad_m": [
+        -0.00611,
+        0.013003,
+        -0.037122999999999996
+      ]
+    },
+    {
+      "id": "cad-11",
+      "proposed_webxr_joint": "middle-finger-phalanx-distal",
+      "correspondence_status": "unconfirmed",
+      "point_arm_mount_cad_m": [
+        -0.006793,
+        -0.003,
+        -0.031028
+      ]
+    },
+    {
+      "id": "cad-12",
+      "proposed_webxr_joint": "middle-finger-tip",
+      "correspondence_status": "unconfirmed",
+      "point_arm_mount_cad_m": [
+        -0.008164999999999999,
+        -0.019889,
+        -0.024655
+      ]
+    },
+    {
+      "id": "cad-13",
+      "proposed_webxr_joint": "ring-finger-phalanx-proximal",
+      "correspondence_status": "unconfirmed",
+      "point_arm_mount_cad_m": [
+        -0.023143,
+        0.056513,
+        -0.04455
+      ]
+    },
+    {
+      "id": "cad-14",
+      "proposed_webxr_joint": "ring-finger-phalanx-intermediate",
+      "correspondence_status": "unconfirmed",
+      "point_arm_mount_cad_m": [
+        -0.029023,
+        0.020878,
+        -0.035412
+      ]
+    },
+    {
+      "id": "cad-15",
+      "proposed_webxr_joint": "ring-finger-phalanx-distal",
+      "correspondence_status": "unconfirmed",
+      "point_arm_mount_cad_m": [
+        -0.031948,
+        0.005545,
+        -0.028480000000000002
+      ]
+    },
+    {
+      "id": "cad-16",
+      "proposed_webxr_joint": "ring-finger-tip",
+      "correspondence_status": "unconfirmed",
+      "point_arm_mount_cad_m": [
+        -0.035296,
+        -0.010464000000000001,
+        -0.022384
+      ]
+    },
+    {
+      "id": "cad-17",
+      "proposed_webxr_joint": "pinky-finger-phalanx-proximal",
+      "correspondence_status": "unconfirmed",
+      "point_arm_mount_cad_m": [
+        -0.040662,
+        0.06425,
+        -0.042796
+      ]
+    },
+    {
+      "id": "cad-18",
+      "proposed_webxr_joint": "pinky-finger-phalanx-intermediate",
+      "correspondence_status": "unconfirmed",
+      "point_arm_mount_cad_m": [
+        -0.048235,
+        0.04163,
+        -0.037759999999999995
+      ]
+    },
+    {
+      "id": "cad-19",
+      "proposed_webxr_joint": "pinky-finger-phalanx-distal",
+      "correspondence_status": "unconfirmed",
+      "point_arm_mount_cad_m": [
+        -0.053001,
+        0.031437,
+        -0.032449
+      ]
+    },
+    {
+      "id": "cad-20",
+      "proposed_webxr_joint": "pinky-finger-tip",
+      "correspondence_status": "unconfirmed",
+      "point_arm_mount_cad_m": [
+        -0.058369,
+        0.017103999999999998,
+        -0.025833
+      ]
+    }
+  ],
+  "grip_point_arm_mount_cad_m": [
+    -0.001,
+    -0.03,
+    0.0
+  ],
+  "grip_point_status": "CAD sphere/cup centre confirmed in supplied STEP; installed grasp point and configuration remain to be checked",
+  "grip_point_source_note": "Centre of the gripper ball/cup (Parts 6/7 sphere r=10, jaw cups Parts 5/9 symmetric about X=-1). Dana also named 'center of the gripper' but no readout arrived; confirm.",
+  "cad_sphere_evidence": [
+    {
+      "source": {
+        "path": "Angled Hand Mount/Angled Hand Mount - Part 6.step",
+        "sha256": "9d2ed6163f391f2b33e20270a3eb6090a8ca5cf1ef933c194dada71d110c5ebb"
+      },
+      "surface_entity": "#14",
+      "placement_entity": "#109",
+      "point_entity": "#164",
+      "radius_m": 0.01,
+      "centre_m": [
+        -0.001,
+        -0.03,
+        0.0
+      ]
+    },
+    {
+      "source": {
+        "path": "Angled Hand Mount/Angled Hand Mount - Part 7.step",
+        "sha256": "698195547e01422dffc84a238a65969b8cc1b0060df71d4c33641db5670173c8"
+      },
+      "surface_entity": "#93",
+      "placement_entity": "#114",
+      "point_entity": "#170",
+      "radius_m": 0.01,
+      "centre_m": [
+        -0.001,
+        -0.03,
+        0.0
+      ]
+    },
+    {
+      "source": {
+        "path": "Angled Hand Mount/Angled Hand Mount - Part 7.step",
+        "sha256": "698195547e01422dffc84a238a65969b8cc1b0060df71d4c33641db5670173c8"
+      },
+      "surface_entity": "#94",
+      "placement_entity": "#126",
+      "point_entity": "#194",
+      "radius_m": 0.01,
+      "centre_m": [
+        -0.001,
+        -0.03,
+        0.0
+      ]
+    }
+  ],
+  "seating_report": {
+    "source_field": "caveat_clocking",
+    "text": "RESOLVED (Dana 2026-12-05): arm seating confirmed. The dock-side hands are printed with the OLDER pin-slot base, so Part 4's balls don't define their clocking; the Part Studio 3 hand placement matches real life. Use the CAD geometry as is. A future reprint would need Part 4's ball positions changed.",
+    "status": "Dana confirmation relayed by supplied JSON; supersedes older README warning, not a calibration"
+  },
+  "readout_validation_report": {
+    "claim": "Angled Hand Mount STEP/STL (Downloads, 2026-12-03) + Dana's 4 Onshape point readouts 2026-12-05 (index tip, pinky proximal, pinky tip, thumb tip; fit residual 0.000 mm)",
+    "status": "Four December 5 Onshape readouts not supplied in inspected incoming package; reported residual not independently verified"
+  },
+  "T_quest_arm_mount_cad": null,
+  "T_template_arm_mount_cad": null,
+  "runtime_use": "Reference only. No automatic loading, template fit, arm map, inverse or motion executor.",
+  "limits": [
+    "CAD joint names remain proposed, not anatomical correspondences.",
+    "Empirical templates require an explicit relation before this grip point can be used.",
+    "No wrist/finger-metacarpal points invented; no calibrated covariance or same-print transfer claimed.",
+    "No transform to the tilted pickup frame or current headset reference is supplied."
+  ]
+}

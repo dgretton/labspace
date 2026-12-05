@@ -11,6 +11,11 @@ controls have fixture checks and await a fresh wearer result. The optional
 placements and exports grouped empirical observations. It has no arm controller,
 joint deck/template solve or accepted sentinel pose.
 
+December 5's supplied note relays Dana's priority for a demo sequence by Thursday
+December 10. The [new arm-hand reference](nominal-arm-hand-20261205.json) supplies
+nominal hand coordinates and a CAD grip point; it is not a tracked template or
+motion acceptance. No session or visit date is implied by that target.
+
 ## First useful result
 
 Use Quest 2 with windflower over USB in one reference session to identify the Vantage nest, the second dock
@@ -121,7 +126,13 @@ p_quest_grip(c) = t(c) + R(c) @ o_hand_grip
 The extended grabber's offset rotates with the hand. Adding a fixed vector in Quest
 coordinates would be wrong as arm orientation changes. The offset must name the
 actual installed hand/gripper attachment; the CAD can propose it, or fresh data
-can fit it. The material review alone has not identified that transform.
+can fit it. The [108 material review](MATERIALS.md#arm-hand-and-grip-reference-108)
+now records the nominal grip point (-0.001, -0.030, 0) m in `arm_mount_cad`, with
+Dana's seating confirmation relayed in the supplied file. Use it directly only
+when the forward pose explicitly describes that frame. An empirical hand-template
+frame H needs an established `T_H_arm_mount_cad` before transforming the grip
+point. Do not substitute the WebXR wrist, solo-rig origin or a fixed Quest offset.
+The CAD proposal does not calibrate the tracked joints or the installed grasp point.
 
 To place the grip point at a target, solve the three command unknowns for
 `p_quest_grip(c) - target = 0` within the observed local task region and declared
@@ -173,7 +184,8 @@ calibration are not made independent by more timestamps.
 - The previous grid and dock-point JSON are available in [data](../data/).
   The CAD, photos, probe-calibration sources and October arm demo have now arrived
   in the local materials package. See [MATERIALS.md](MATERIALS.md) for independent
-  label corrections, units and the unresolved hand-point discrepancy.
+  label corrections, units, the resolved nominal 5 mm update and remaining
+  tracked-joint correspondence questions.
 
 ## Data for this first session
 
