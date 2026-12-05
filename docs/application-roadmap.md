@@ -211,8 +211,11 @@ It compares client, local-service and separately hosted placements without selec
 hosting, supervision or a shell. The [reconnect/read review](application-reconnect.md)
 adds scoped reads as the baseline, optional change hints, explicit incompleteness and
 separate recovery of old request decisions. It does not implement those capabilities.
-Next establish the platform/role and trust-boundary matrix before comparing shells;
-A5's identity, installation/update and framework decisions remain open.
+The [platform/role review](application-platforms.md) allocates client, decision-service,
+worker and headset responsibilities and records trust, provisioning and update gaps.
+Its matrix is not a qualification claim. Next compare browser, packaged-web and native
+presentation alternatives against these requirements using current primary evidence;
+A5's secure identity, installation/update and shell decisions remain open.
 
 ### A6. Review integration boundaries and challenge the foundation — design
 
