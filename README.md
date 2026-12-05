@@ -1,6 +1,13 @@
 # labspace
 Liquid handlers, robot arms and other things integrated into one 3D space using [Nestbox](http://github.com/dgretton/nestbox/).
 
+## Application direction
+
+The [application roadmap](docs/application-roadmap.md) sets out the cross-platform
+Labspace product: lab resources and data sharing, geometry configuration, spatial
+views and lab-specific VR. Its first six objectives are design investigations;
+implementation follows a review of the foundation. Demo work remains the priority.
+
 ## December 2026 basket-transfer demo
 
 Start with the [lab-session plan](demo/lab-transfer/PLAN.md),
