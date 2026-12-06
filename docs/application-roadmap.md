@@ -276,10 +276,17 @@ authority separate from the current worker's node-wide admission and cleanup gat
 It distinguishes the node's own duties from aggregate pending removal elsewhere,
 and retains output-only reading and the lost-withdrawal/intervening-regrant limit.
 Independent rights do not promise concurrent or uninterrupted managed work. This is
-a second paper case, not completion of A6/N5 or user validation. Next specify one
-bounded headless acceptance trace: map description, existing-stream association,
-retained inspection and a scoped sharing/cessation decision to supported capabilities,
-owning-layer gaps or explicit deferrals, including the output-grant control choice.
+a second paper case, not completion of A6/N5 or user validation.
+
+The [first-slice acceptance proposal](application-first-slice.md) chooses local,
+unshared description/association revisions, exact permitted retained inspection and
+removal of one known borrowed offer through its actual authority. Shared configuration
+selection and output-grant editing are explicitly deferred; current offer state is
+not a historical request journal. The trace maps existing capabilities, Labspace
+gaps and exclusions, including partial outcomes and legitimately pending cleanup.
+It is a candidate initial part of A7, not implementation authorization or the complete
+A6/N5 exit. Next bound local content/retention and save/reopen failure semantics,
+including actor changes and unresolved remote decisions.
 
 ### A7. Implement one headless application foundation
 
