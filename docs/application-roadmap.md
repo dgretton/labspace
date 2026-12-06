@@ -218,10 +218,14 @@ Its matrix is not a qualification claim. The
 and Qt Widgets cases for one geometry/list/inspector workspace. It favors browser
 presentation as an evaluation baseline, with specific evidence required to justify
 native integration or another presentation; no framework or prototype is selected.
-Next trace a permitted result read and personal selection through a protected direct
-application endpoint versus a narrow same-origin intermediary, preserving actor,
-consumer and recovery boundaries. A5's secure identity, installation/update and final
-architecture decisions remain open.
+The [protected connection review](application-connections.md) traces a permitted
+result read and personal selection through direct and same-origin routes. It requires
+supported person/reader and delegation bindings and separates request recovery from
+current selection and actual use; adding a relay supplies none of those capabilities.
+Next trace an update/recovery with an unresolved selection request and outstanding
+worker duties, covering compatibility, migration/restore, authority continuity and
+recovery ownership. A5's secure identity, installation/update and final architecture
+decisions remain open.
 
 ### A6. Review integration boundaries and challenge the foundation — design
 
