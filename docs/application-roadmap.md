@@ -285,8 +285,14 @@ selection and output-grant editing are explicitly deferred; current offer state 
 not a historical request journal. The trace maps existing capabilities, Labspace
 gaps and exclusions, including partial outcomes and legitimately pending cleanup.
 It is a candidate initial part of A7, not implementation authorization or the complete
-A6/N5 exit. Next bound local content/retention and save/reopen failure semantics,
-including actor changes and unresolved remote decisions.
+A6/N5 exit. The [local content and intent contract](application-local-state.md)
+now separates exact local revision completion from remote request evidence,
+current observations and duties. It requires permitted metadata retention and a
+completed record of possible dispatch before an explicit submission, with no mutation
+on reopen. Partial saves, actor changes and loss of disallowed metadata preserve
+uncertainty instead of reviving a request. This remains a paper requirement with
+storage and retention-profile support unqualified. Next trace the narrow adapter's
+preflight/reconciliation when retained A1 is readable but F_A inspection is unavailable.
 
 ### A7. Implement one headless application foundation
 
