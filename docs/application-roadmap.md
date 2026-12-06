@@ -271,9 +271,15 @@ It identifies a missing scoped handoff and evidence contract, while command reco
 and physical stop remain with the execution owner. A reference reset affects actual
 dependencies; neither automatic continuation nor universal cancellation follows.
 This is one separate review case, not completion of A6/N5 or an execution adapter.
-Next challenge two independent uses sharing a node when one scope is withdrawn,
-another remains authorized and a holder still owes cleanup. Keep output-only access,
-scope-specific cessation and operation-specific lost-reply limits explicit.
+The [shared-node scope challenge](application-scope-review.md) keeps another use's
+authority separate from the current worker's node-wide admission and cleanup gates.
+It distinguishes the node's own duties from aggregate pending removal elsewhere,
+and retains output-only reading and the lost-withdrawal/intervening-regrant limit.
+Independent rights do not promise concurrent or uninterrupted managed work. This is
+a second paper case, not completion of A6/N5 or user validation. Next specify one
+bounded headless acceptance trace: map description, existing-stream association,
+retained inspection and a scoped sharing/cessation decision to supported capabilities,
+owning-layer gaps or explicit deferrals, including the output-grant control choice.
 
 ### A7. Implement one headless application foundation
 
