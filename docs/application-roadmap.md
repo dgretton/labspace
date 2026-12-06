@@ -235,6 +235,14 @@ It assesses each A5 exit item without converting a requirement into support evid
 A5 remains open for final acceptance: concrete connection/operation and deployment
 choices must be resolved or explicitly deferred against the first implementation
 slice. No framework, identity system, store, installer or prototype is selected.
+The [reduced-scope acceptance assessment](application-reduced-acceptance.md) now
+settles a foreground, headless D1/exact-A1 operating direction through the existing
+reader boundary, with shared decision-service hosting and presentation explicitly
+deferred. D1 and A1 remain independently admitted operations, not an inferred
+association. Actual recipient/delivery policy, bounded content/copy semantics and a
+concrete implementation envelope remain prerequisites; A5 final acceptance stays open.
+Design prerequisites and later runtime proof are separate, and no implementation is
+authorized by this assessment.
 The first separate [A6/N5 handoff challenge](application-handoff-review.md) now tests
 one external execution boundary under a lost reply and reference change. It retains
 integration/guidance and requires dependency-specific invalidation: loss of current
@@ -305,8 +313,11 @@ Neither actual permission nor enforcement is established, so persistent L1/M and
 integrated removal path remain deferred: 121's durable possible-dispatch record cannot
 be replaced with memory-only intent. Independently permitted D1 and bounded transient
 exact-A1 inspection remain a reduced useful scope, not completion of 120 or A7.
-Next assess A5's operation/deployment acceptance boundary for that reduced path,
-without claiming user validation or implementation authorization.
+The [reduced acceptance assessment](application-reduced-acceptance.md) records the
+operation/deployment decisions and their remaining evidence. Next audit the exact
+public receipt/snapshot interpretation bindings for one retained A1 type, separating
+what is returned, what a permitted caller must supply and what remains unsupported.
+No private dependency fetch, new schema or implementation follows from that audit.
 
 ### A7. Implement one headless application foundation
 
