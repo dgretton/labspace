@@ -213,9 +213,15 @@ adds scoped reads as the baseline, optional change hints, explicit incompletenes
 separate recovery of old request decisions. It does not implement those capabilities.
 The [platform/role review](application-platforms.md) allocates client, decision-service,
 worker and headset responsibilities and records trust, provisioning and update gaps.
-Its matrix is not a qualification claim. Next compare browser, packaged-web and native
-presentation alternatives against these requirements using current primary evidence;
-A5's secure identity, installation/update and shell decisions remain open.
+Its matrix is not a qualification claim. The
+[presentation shell comparison](application-shells.md) evaluates browser, Electron
+and Qt Widgets cases for one geometry/list/inspector workspace. It favors browser
+presentation as an evaluation baseline, with specific evidence required to justify
+native integration or another presentation; no framework or prototype is selected.
+Next trace a permitted result read and personal selection through a protected direct
+application endpoint versus a narrow same-origin intermediary, preserving actor,
+consumer and recovery boundaries. A5's secure identity, installation/update and final
+architecture decisions remain open.
 
 ### A6. Review integration boundaries and challenge the foundation — design
 
