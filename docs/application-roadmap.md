@@ -222,10 +222,14 @@ The [protected connection review](application-connections.md) traces a permitted
 result read and personal selection through direct and same-origin routes. It requires
 supported person/reader and delegation bindings and separates request recovery from
 current selection and actual use; adding a relay supplies none of those capabilities.
-Next trace an update/recovery with an unresolved selection request and outstanding
-worker duties, covering compatibility, migration/restore, authority continuity and
-recovery ownership. A5's secure identity, installation/update and final architecture
-decisions remain open.
+The [update and recovery case](application-updates.md) separates view, service and
+worker replacement with an unresolved selection request and outstanding duties.
+It requires operation/storage/duty compatibility and authoritative state continuity;
+a valid old backup cannot restore current grants or erase later decisions/duties.
+Next assemble these reviews into A5's architecture decision record with explicit
+deployment and prototype admission gaps. Secure identity, concrete installation/
+update mechanisms and final architecture review remain open; no runtime or installer
+is selected by the paper case.
 
 ### A6. Review integration boundaries and challenge the foundation — design
 
