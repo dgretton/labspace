@@ -226,10 +226,19 @@ The [update and recovery case](application-updates.md) separates view, service a
 worker replacement with an unresolved selection request and outstanding duties.
 It requires operation/storage/duty compatibility and authoritative state continuity;
 a valid old backup cannot restore current grants or erase later decisions/duties.
-Next assemble these reviews into A5's architecture decision record with explicit
-deployment and prototype admission gaps. Secure identity, concrete installation/
-update mechanisms and final architecture review remain open; no runtime or installer
-is selected by the paper case.
+The initial [architecture decision record](application-architecture.md) consolidates
+the selected logical responsibilities, conditional browser evaluation baseline,
+retained/rejected alternatives and platform evidence. Its deployment-gap matrix
+distinguishes a permitted local sample presentation exercise from connected
+trusted-lab operations, protected deployment and wider platform qualification.
+It assesses each A5 exit item without converting a requirement into support evidence.
+A5 remains open for final acceptance: concrete connection/operation and deployment
+choices must be resolved or explicitly deferred against the first implementation
+slice. No framework, identity system, store, installer or prototype is selected.
+Next begin the separate A6/N5 challenge with one spatial-answer handoff to an existing
+execution owner, preserving intent, transport reply and observed outcome when a
+reply is lost and the reference changes. This consolidation is not that review or
+user validation, and starts no execution, hardware access or implementation.
 
 ### A6. Review integration boundaries and challenge the foundation — design
 
