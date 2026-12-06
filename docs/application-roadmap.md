@@ -314,10 +314,15 @@ integrated removal path remain deferred: 121's durable possible-dispatch record 
 be replaced with memory-only intent. Independently permitted D1 and bounded transient
 exact-A1 inspection remain a reduced useful scope, not completion of 120 or A7.
 The [reduced acceptance assessment](application-reduced-acceptance.md) records the
-operation/deployment decisions and their remaining evidence. Next audit the exact
-public receipt/snapshot interpretation bindings for one retained A1 type, separating
-what is returned, what a permitted caller must supply and what remains unsupported.
-No private dependency fetch, new schema or implementation follows from that audit.
+operation/deployment decisions and their remaining evidence. The
+[public-result context audit](application-result-context.md) maps one static accepted
+survey's receipt, snapshot, time and uncertainty semantics. Exact public identifiers
+support historical numeric inspection; physical resource/reference meaning needs its
+own permitted binding. Model epoch is not a headset reference, and stored staleness
+is not today's state. No private dependency fetch, new schema or implementation follows.
+Next challenge one outstanding reduced read through foreground-use end or an
+actor/recipient change, preserving late-response and actual-copy duties without
+inventing cancellation, erasure or a background owner.
 
 ### A7. Implement one headless application foundation
 
