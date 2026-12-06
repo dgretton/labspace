@@ -235,10 +235,12 @@ It assesses each A5 exit item without converting a requirement into support evid
 A5 remains open for final acceptance: concrete connection/operation and deployment
 choices must be resolved or explicitly deferred against the first implementation
 slice. No framework, identity system, store, installer or prototype is selected.
-Next begin the separate A6/N5 challenge with one spatial-answer handoff to an existing
-execution owner, preserving intent, transport reply and observed outcome when a
-reply is lost and the reference changes. This consolidation is not that review or
-user validation, and starts no execution, hardware access or implementation.
+The first separate [A6/N5 handoff challenge](application-handoff-review.md) now tests
+one external execution boundary under a lost reply and reference change. It retains
+integration/guidance and requires dependency-specific invalidation: loss of current
+headset placement is not proof of physical stop or invalidity in every other frame.
+Neither the consolidation nor that bounded paper case completes user validation or
+authorizes execution, hardware access or implementation.
 
 ### A6. Review integration boundaries and challenge the foundation — design
 
@@ -262,6 +264,16 @@ contract gaps into bounded proposals with observable obligations.
 **Exit:** a reviewed first vertical-slice specification, risk/decision register,
 dependency order and explicit deferred work. This is a design gate, not a demand
 for a new calibration session or approval of routine documentation work.
+
+The [first handoff challenge](application-handoff-review.md) separates context
+delivery, external command admission, transport reply and physical observation.
+It identifies a missing scoped handoff and evidence contract, while command recovery
+and physical stop remain with the execution owner. A reference reset affects actual
+dependencies; neither automatic continuation nor universal cancellation follows.
+This is one separate review case, not completion of A6/N5 or an execution adapter.
+Next challenge two independent uses sharing a node when one scope is withdrawn,
+another remains authorized and a holder still owes cleanup. Keep output-only access,
+scope-specific cessation and operation-specific lost-reply limits explicit.
 
 ### A7. Implement one headless application foundation
 
