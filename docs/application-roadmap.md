@@ -298,8 +298,15 @@ unavailable. Offer removal does not itself revoke the original person's inspecti
 rights, and a node's actual owner relationship can confer offer access despite an
 “output-only” pane label. An offer terms revision does not order mutable state reads.
 Partial outcomes remain useful without replay or a universal status projection.
-Next specify the minimum metadata-use/retention policy, or explicitly defer the
-persistent L1/intent paths; a proposed policy cannot create consent or capability.
+The [metadata policy proposal](application-metadata-policy.md) now requires an explicit
+actor/workspace/purpose allowance, finite retention for L1/M even while an attempt is
+unknown, and supported handling of actual copies through interruption and policy end.
+Neither actual permission nor enforcement is established, so persistent L1/M and the
+integrated removal path remain deferred: 121's durable possible-dispatch record cannot
+be replaced with memory-only intent. Independently permitted D1 and bounded transient
+exact-A1 inspection remain a reduced useful scope, not completion of 120 or A7.
+Next assess A5's operation/deployment acceptance boundary for that reduced path,
+without claiming user validation or implementation authorization.
 
 ### A7. Implement one headless application foundation
 
