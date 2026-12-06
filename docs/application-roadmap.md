@@ -291,8 +291,15 @@ current observations and duties. It requires permitted metadata retention and a
 completed record of possible dispatch before an explicit submission, with no mutation
 on reopen. Partial saves, actor changes and loss of disallowed metadata preserve
 uncertainty instead of reviving a request. This remains a paper requirement with
-storage and retention-profile support unqualified. Next trace the narrow adapter's
-preflight/reconciliation when retained A1 is readable but F_A inspection is unavailable.
+storage and retention-profile support unqualified. The
+[reconciliation trace](application-reconciliation.md) now maps exact public reads,
+actor bindings and failure evidence when A1 is readable but F_A inspection is
+unavailable. Offer removal does not itself revoke the original person's inspection
+rights, and a node's actual owner relationship can confer offer access despite an
+“output-only” pane label. An offer terms revision does not order mutable state reads.
+Partial outcomes remain useful without replay or a universal status projection.
+Next specify the minimum metadata-use/retention policy, or explicitly defer the
+persistent L1/intent paths; a proposed policy cannot create consent or capability.
 
 ### A7. Implement one headless application foundation
 
