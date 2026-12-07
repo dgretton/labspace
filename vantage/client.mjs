@@ -1,0 +1,114 @@
+import {pose,selected} from './shared/point.mjs';
+import {renderer} from './shared/view.mjs';
+import {PanelPinch,INPUT_POLICY,PANEL_POLICY} from './shared/interaction.mjs';
+import {request,ReceiptStream} from './stream.mjs';
+import {overview,wireGeometry,describe,current} from './resource-view.mjs';
+const $=id=>document.getElementById(id),owner=crypto.randomUUID(),reference={id:crypto.randomUUID(),type:'local-floor',generation:0};
+const controls=['view','site','mode','capture','feature','done'],pinch=new PanelPinch();
+let resource,info,stream,xr,ref,draw,active=false,ended=false,starting=false,xrEnded=false,exitPromise,exitFailure=null,startReceipt;
+let mode='hand',siteIndex=0,featureIndex=0,viewId=null,viewCount=0,viewStart=0,captureRequested=false,lastSource=null,lastPositions=null,lastSample=-Infinity;
+let began=0,settled=0,lastFrame=null,aim={control:null,ready:false},aimAt=-Infinity,timer,pollTimer,result=null,rows=[],events=[],stopReason='',notice='Choose site, then New view';
+const sources=new WeakMap();let sourceCount=0;
+function status(s){$('status').textContent=s;}
+function source(s){if(!sources.has(s))sources.set(s,++sourceCount);return {runtime_id:sources.get(s),handedness:s.handedness,profiles:[...s.profiles],target_ray_mode:s.targetRayMode};}
+function flush(){if(rows.length){const b=rows;rows=[];stream.send(b);}}
+function event(type,extra={}){const r={kind:'event',type,monotonic_ms:performance.now(),reference:{...reference},...extra};events.push(r);if(active)stream.send([r]);}
+function clearView(reason){if(viewId)event('view-ended',{view_id:viewId,reason});viewId=null;lastSource=null;lastPositions=null;captureRequested=false;pinch.reset();draw?.clearAim();aim={control:null,ready:false};}
+function action(name){
+ if(!active||performance.now()<settled+3000||xr.visibilityState!=='visible')return;
+ pinch.reset();draw.clearAim();
+ if(name==='done'){stop('Operator Done');return;}
+ if(name==='mode'){clearView('Mode changed');mode=mode==='hand'?'probe':'hand';notice=`Mode: ${mode}`;event('mode-selected',{mode});}
+ if(name==='site'){clearView('Site changed');siteIndex=(siteIndex+1)%Object.keys(resource.sites).length;notice='Seat sentinel; then New view';event('site-selected',{site_id:site()});}
+ if(name==='view'){
+  if(mode!=='hand'){notice='Choose Hand mode first';return;}
+  if(viewCount>=12){notice='12 views recorded; Done and use a fresh run';return;}
+  clearView('Explicit new view');viewId=crypto.randomUUID();viewCount++;viewStart=performance.now();notice='View active; move viewpoint while sentinel stays seated';event('view-begin',{view_id:viewId,site_id:site()});
+ }
+ if(name==='feature'){captureRequested=false;featureIndex=(featureIndex+1)%resource.guide.length;event('feature-selected',{feature:feature()});}
+ if(name==='capture'){
+  if(mode!=='probe'){notice='Choose Probe mode first';return;}
+  captureRequested=true;notice=`Capture requested: ${feature()}`;
+ }
+}
+const site=()=>Object.keys(resource.sites)[siteIndex],feature=()=>resource.guide[featureIndex];
+function raw(frame,t,s,extra){return {format:'labspace-vantage-acquisition-v1',id:crypto.randomUUID(),session:info.session,reference:{...reference},visibility:xr.visibilityState,clocks:{time_origin_ms:performance.timeOrigin,callback_timestamp_ms:t,performance_now_ms:performance.now(),wallclock_ms:Date.now()},source:source(s),viewer:pose(frame.getViewerPose(ref)),...extra};}
+function hand(frame,s){const out=[];for(const [name,space] of s.hand){const p=frame.getJointPose(space,ref),v=pose(p);if(!v||!Number.isFinite(p.radius)||p.radius<=0)return null;out.push({name,...v,radius_m:p.radius});}if(out.length!==25||new Set(out.map(j=>j.name)).size!==25||out.every(j=>j.position_m.every((x,i)=>x===out[0].position_m[i])))return null;return out;}
+async function exitXR(){if(!xr||xrEnded)return;if(exitPromise)return exitPromise;exitPromise=(async()=>{try{await xr.end();xrEnded=true;exitFailure=null;}catch(e){exitFailure=String(e);status(`Exit failed: ${e}. Use Exit XR again.`);}finally{exitPromise=null;$('exit').disabled=xrEnded;}})();return exitPromise;}
+async function stop(reason){
+ if(ended)return;ended=true;active=false;stopReason=reason;result=null;clearTimeout(timer);clearTimeout(pollTimer);for(const c of controls)$(c).disabled=true;
+ const exiting=exitXR();if(stream){flush();await stream.drain();}await exiting;
+ try{await request('/stop',{session:info.session,owner,reason});}catch(e){notice=String(e);}
+ const final={type:'final-state',reason,packets:stream?.packets.length??0,acknowledged:stream?.acknowledged??0,failure:stream?.failure??null,exitFailure,events};
+ try{await request('/events',{session:info.session,owner,seq:0,event:final});}catch(e){notice=`Final delivery failed: ${e}`;}
+ $('alignment').textContent='Session ended; prior estimates are historical in the run archive.';status(`Stopped: ${reason}. Packets ${stream?.acknowledged??0}/${stream?.packets.length??0}. ${notice}`);
+}
+async function poll(){
+ if(ended)return;
+ try{const e=await request('/estimate');if(e.session!==info.session)throw Error('Run replaced');if(e.phase==='closed'){if(active)throw Error('Run closed');$('alignment').textContent='Session closed; estimates are historical in its archive.';return;}
+  if(!ended){result=current(e.result,info.session,reference)?e.result:null;$('alignment').textContent=describe(e.result)+`\n${e.busy?'Solving latest observations…':''} ${e.error??''}`;
+  $('details').textContent=e.result?JSON.stringify({reference:e.result.reference,conditional_covariance:e.result.conditional_covariance,residuals:e.result.residuals,source_groups:e.result.source_groups,route_comparison:e.result.route_comparison,route_estimates:e.result.route_estimates},null,2):e.error??'Waiting for a two-second hand window or three noncollinear probe points';}
+ }catch(e){result=null;if(!ended&&active)stop(String(e));else status(String(e));return;}
+ if(!ended)pollTimer=setTimeout(poll,1000);
+}
+function tick(t,frame){
+ if(ended||frame.session!==xr)return;
+ try{
+  const now=performance.now();if(!active){draw(frame,ref,'Preparing explicit Start…');xr.requestAnimationFrame(tick);return;}
+  if(now-began>=info.duration_s*1000){stop('Capture deadline');return;}
+  if(xr.visibilityState!=='visible'){stop('Headset session not visible');return;}
+  if(lastFrame!==null&&now-lastFrame>250)clearView('Frame gap');lastFrame=now;
+  const head=pose(frame.getViewerPose(ref)),ready=now>=settled+3000;
+  if(!head)clearView('Viewer missing');
+  aim=head&&ready?draw.aim(head,now,controls):{control:null,ready:false};aimAt=now;
+  const right=selected(xr.inputSources,'finger','right'),rj=right&&head&&hand(frame,right),rm=rj&&Object.fromEntries(rj.map(j=>[j.name,j.position_m]));
+  const gate=pinch.update({now,left:rm?{wrist:rm.wrist,thumb:rm['thumb-tip'],index:rm['index-finger-tip']}:null,head,id:right?source(right).runtime_id:null,aim});
+  if(gate.action)action(gate.action);if(ended)return;
+  if(head&&ready&&mode==='hand'&&viewId){
+   const s=selected(xr.inputSources,'finger','left'),js=s&&hand(frame,s);
+   if(!js){clearView('Sentinel missing/ambiguous');notice='View ended; show selected sentinel and start New view';}
+   else{
+    const id=source(s).runtime_id,positions=js.flatMap(j=>j.position_m);
+    if(lastSource!==null&&lastSource!==id){clearView('Source replaced');notice='Select sentinel again with New view';}
+    else{lastSource=id;if(now-viewStart>=1000&&now-lastSample>=100){const repeat=lastPositions&&positions.every((v,i)=>v===lastPositions[i]);lastPositions=positions;
+     if(!repeat){lastSample=now;rows.push(raw(frame,t,s,{kind:'hand',mode:'sentinel',view_id:viewId,site_id:site(),joints:js}));if(rows.length>=5)flush();}
+    }}
+   }
+  }
+  if(head&&ready&&mode==='probe'&&captureRequested){
+   captureRequested=false;const s=selected(xr.inputSources,'stylus','left'),p=s&&pose(frame.getPose(s.gripSpace,ref));
+   if(!p)notice='Left grip unavailable; request capture again';
+   else if(s.handedness!==resource.tip.handedness||JSON.stringify([...s.profiles])!==JSON.stringify(resource.tip.profiles))notice='Controller profiles differ from selected tip';
+   else{rows.push(raw(frame,t,s,{kind:'point',mode:'stylus',feature:feature(),raw:{grip:p},tip_sha256:resource.tip_sha256}));flush();notice=`Saved touch ${feature()}`;featureIndex=(featureIndex+1)%resource.guide.length;}
+  }
+  const message=`${mode.toUpperCase()} · ${mode==='hand'?site():feature()}\n${viewId?'Hand view active':'Hand view stopped · estimate is last observation'} · ${notice}\n${result?`${result.solver_status}: ${(result.rms_m*1000).toFixed(1)} mm residual RMS`:'Waiting for Nestbox estimate'}\n${ready?'Dwell then right pinch / right trigger':'Reference settling · three seconds'}\nPackets ${stream.acknowledged}/${stream.packets.length}\nConditional model · absolute accuracy unavailable`;
+  status(message);draw(frame,ref,message,[],{controls,buttonLabels:['New view','Next site','Mode','Capture','Next point','Done'],control:aim.control,armed:aim.ready,geometry:head&&ready?wireGeometry(resource.wire,result,info.session,reference):[]});xr.requestAnimationFrame(tick);
+ }catch(e){stop(String(e));}
+}
+$('start').onclick=async()=>{
+ if(starting||ended||$('start').disabled)return;starting=true;$('start').disabled=true;
+ try{
+  const sessionMode=$('sessionMode').value;if(!['immersive-ar','immersive-vr'].includes(sessionMode))throw Error('Choose AR or VR');
+  xr=await navigator.xr.requestSession(sessionMode,{requiredFeatures:['local-floor','hand-tracking']});
+  xr.addEventListener('end',()=>{xrEnded=true;stop('XR ended');});xr.addEventListener('visibilitychange',()=>{if(active&&xr.visibilityState!=='visible')stop('Headset session not visible');});
+  ref=await xr.requestReferenceSpace('local-floor');ref.addEventListener('reset',()=>{result=null;clearView('Reference reset');stop('Reference reset; use a fresh run');});
+  xr.addEventListener('inputsourceschange',()=>{clearView('Sources changed');event('sources-changed');});
+  xr.addEventListener('select',e=>{const right=[...xr.inputSources].filter(s=>s.handedness==='right'&&!s.hand);if(active&&xr.visibilityState==='visible'&&performance.now()-aimAt<=250&&right.length===1&&right[0]===e.inputSource&&aim.ready)action(aim.control);});
+  const gl=$('canvas').getContext('webgl',{xrCompatible:true,alpha:true});if(!gl)throw Error('WebGL unavailable');await gl.makeXRCompatible();xr.updateRenderState({baseLayer:new XRWebGLLayer(xr,gl)});draw=renderer(gl);
+  if(ended){await exitXR();return;}xr.requestAnimationFrame(tick);stream=new ReceiptStream(info.session,owner,r=>stop(r));began=performance.now();timer=setTimeout(()=>stop('Capture deadline'),info.duration_s*1000);
+  startReceipt=await request('/start',{session:info.session,owner,configuration:{format:'labspace-vantage-view-v1',reference:{...reference},resource_sha256:resource.config_sha256,axes:'Native WebXR Y-up metres xyzw',input_policy:INPUT_POLICY,panel_policy:PANEL_POLICY,tip_sha256:resource.tip_sha256,tip_needs_review_accepted:resource.tip_accepted}});
+  if(startReceipt.session!==info.session||startReceipt.owner!==owner)throw Error('Start receipt mismatch');
+  if(ended){await request('/stop',{session:info.session,owner,reason:stopReason});await exitXR();return;}
+  active=true;settled=performance.now();for(const c of [...controls,'exit'])$(c).disabled=false;$('sessionMode').disabled=true;
+ }catch(e){stop(String(e));}
+};
+for(const name of controls)$(name).onclick=()=>action(name);
+$('exit').onclick=()=>ended?exitXR():stop('Operator Exit XR');
+$('export').onclick=()=>{const data={format:'labspace-vantage-journal-v1',info,owner,reference,startReceipt,packets:stream?.packets??[],pending:[...(stream?.pending??[]),...rows],acknowledged:stream?.acknowledged??0,failure:stream?.failure??null,stopReason,exitFailure,events,resource_sha256:resource?.config_sha256};const u=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'})),a=document.createElement('a');a.href=u;a.download=`vantage-${info?.session??'unstarted'}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);};
+try{
+ [info,resource]=await Promise.all([request('/session'),request('/resource')]);overview($('overview'),resource.wire);
+ $('provenance').textContent=`Geometry revision SHA256 ${resource.wire_sha256}. Source: ${resource.wire.run}. Configuration ${resource.config_sha256}.`;$('circularity').textContent=resource.circularity;
+ for(const [name,value] of Object.entries(resource.wire.residual_mm)){const tr=document.createElement('tr');for(const s of [name,value.toFixed(1),name==='deck_BR'?'Excluded by supplied authoring decision':'Retained']){const td=document.createElement('td');td.textContent=s;tr.appendChild(td);}$('residuals').appendChild(tr);}
+ poll();if(info.phase!=='preparing')throw Error('Read-only alignment view. Use a fresh server/run for acquisition; no rejoin');
+ if(!navigator.xr){status('2D resource inspection available. WebXR unavailable in this browser.');}else{$('start').disabled=false;status('Ready. Choose AR or VR, then explicit Start.');}
+}catch(e){status(String(e));}

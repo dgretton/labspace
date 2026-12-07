@@ -1,0 +1,420 @@
+"""Local Labspace resource view, exact raw receipts and bounded Nestbox worker."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import importlib.util
+import json
+import threading
+import time
+from collections import deque
+from copy import deepcopy
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+import numpy as np
+from model import (
+    GUIDE,
+    SITES,
+    TRANSFER,
+    comparison,
+    fit,
+    hand_points,
+    probe_rows,
+    solve,
+)
+
+spec = importlib.util.spec_from_file_location("point_server", TRANSFER / "server.py")
+base = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(base)
+WEB = Path(__file__).resolve().parent
+ESTIMATE_LIMIT = 64 * 1024 * 1024
+
+
+class Session(base.Session):
+    def __init__(
+        self,
+        output,
+        duration=300,
+        prepare=600,
+        *,
+        config,
+        clock=time.monotonic,
+        worker=True,
+    ):
+        with Path(config).open("rb") as source:
+            raw_config = source.read(2 * 1024 * 1024 + 1)
+        if len(raw_config) > 2 * 1024 * 1024:
+            raise ValueError("Configuration exceeds 2 MiB")
+        self.config = json.loads(raw_config)
+        self.config_hash = hashlib.sha256(raw_config).hexdigest()
+        if (
+            self.config.get("format") != "labspace-vantage-config-v1"
+            or self.config.get("alignment_model") != "vantage-conditional-v3"
+            or self.config["sites"] != SITES
+        ):
+            raise ValueError("Unsupported Vantage configuration/site meaning")
+        super().__init__(output, duration, prepare, clock)
+        (self.output / "resource-config.json").write_bytes(raw_config)
+        (self.output / "estimates").mkdir()
+        self.groups = {}
+        self.windows = {}
+        self.probes = {}
+        self.reference = None
+        self.revision = 0
+        self.result = None
+        self.solve_error = None
+        self.busy = False
+        self.estimate_bytes = 0
+        self.estimates_exhausted = False
+        self.shutdown = threading.Event()
+        self.changed = threading.Event()
+        self.thread = (
+            threading.Thread(target=self.work, name="vantage-estimator", daemon=False)
+            if worker
+            else None
+        )
+        if self.thread:
+            self.thread.start()
+
+    def start(self, value):
+        c = value.get("configuration") or {}
+        r = c.get("reference")
+        if (
+            c.get("resource_sha256") != self.config_hash
+            or not isinstance(r, dict)
+            or r.get("type") != "local-floor"
+            or not isinstance(r.get("id"), str)
+            or r.get("generation") != 0
+        ):
+            raise ValueError("Start must bind resource and fresh local-floor reference")
+        result = super().start(value)
+        self.reference = deepcopy(result["configuration"]["reference"])
+        return result
+
+    def validate(self, rows):
+        for r in rows:
+            if r.get("kind") == "event":
+                continue
+            if (
+                r.get("session") != self.id
+                or r.get("reference") != self.reference
+                or r.get("visibility") != "visible"
+            ):
+                raise ValueError("Wrong acquisition session/reference/visibility")
+            if r.get("kind") == "hand":
+                if (
+                    r.get("site_id") not in SITES
+                    or not isinstance(r.get("view_id"), str)
+                    or len(r["view_id"]) > 100
+                ):
+                    raise ValueError("Declared sentinel site/view required")
+                if r["source"]["handedness"] != "left":
+                    raise ValueError("Left sentinel required")
+                hand_points(r)
+                if not np.isfinite(list(r["clocks"].values())).all():
+                    raise ValueError("Invalid clocks")
+            elif r.get("kind") == "point":
+                if r.get("tip_sha256") != self.config["tip_sha256"]:
+                    raise ValueError(
+                        "Probe tip binding differs from this configuration"
+                    )
+                if r.get("feature") not in GUIDE:
+                    raise ValueError("Named enclosure point required")
+                # This route uses actual feature names, unlike the historical guide adapter.
+                old = deepcopy(r)
+                i = GUIDE.index(r["feature"])
+                old["feature"] = fit.DIVOTS[i] if i < 4 else f"plane-{i - 3}"
+                probe_rows(
+                    {},
+                    [old],
+                    self.config["tip"],
+                    self.config["wire"],
+                    accept_needs_review_tip=self.config["accept_needs_review_tip"],
+                )
+            else:
+                raise ValueError("Unsupported acquisition kind")
+
+    def ingest(self, raw):
+        value = json.loads(raw)
+        with self.lock:
+            rows = value.get("records")
+            if (
+                not isinstance(rows, list)
+                or len(raw) > base.LIMIT
+                or not all(isinstance(r, dict) for r in rows)
+            ):
+                raise ValueError("Invalid packet")
+            try:
+                self.validate(rows)
+            except (KeyError, TypeError, IndexError) as exc:
+                raise ValueError("Malformed acquisition record") from exc
+            old = value["seq"] < len(self.receipts)
+            receipt = super().ingest(raw)
+            if old:
+                return receipt
+            dirty = False
+            for r in rows:
+                if r["kind"] == "hand":
+                    key = r["view_id"]
+                    if key not in self.windows and len(self.windows) >= 12:
+                        self.solve_error = "12 view budget reached; raw data retained, start a fresh run"
+                        continue
+                    window = self.windows.setdefault(key, deque(maxlen=21))
+                    if window and (
+                        r["site_id"] != window[-1]["site_id"]
+                        or r["source"] != window[-1]["source"]
+                        or r["clocks"]["performance_now_ms"]
+                        - window[-1]["clocks"]["performance_now_ms"]
+                        > 250
+                    ):
+                        window.clear()
+                    if (
+                        window
+                        and r["clocks"]["performance_now_ms"]
+                        <= window[-1]["clocks"]["performance_now_ms"]
+                    ):
+                        self.solve_error = (
+                            "Nonmonotonic view; row retained but not admitted"
+                        )
+                        continue
+                    window.append(deepcopy(r))
+                    while (
+                        window
+                        and r["clocks"]["performance_now_ms"]
+                        - window[0]["clocks"]["performance_now_ms"]
+                        > 2100
+                    ):
+                        window.popleft()
+                    if (
+                        len(window) >= 15
+                        and r["clocks"]["performance_now_ms"]
+                        - window[0]["clocks"]["performance_now_ms"]
+                        >= 1900
+                    ):
+                        points = np.array([hand_points(x) for x in window])
+                        self.groups[key] = {
+                            "id": key,
+                            "site": r["site_id"],
+                            "session": self.id,
+                            "reference": self.reference,
+                            "mean": points.mean(0),
+                            "record_ids": [x["id"] for x in window],
+                            "clocks": [x["clocks"] for x in window],
+                        }
+                        dirty = True
+                elif r["kind"] == "point":
+                    old = deepcopy(r)
+                    i = GUIDE.index(r["feature"])
+                    old["feature"] = fit.DIVOTS[i] if i < 4 else f"plane-{i - 3}"
+                    p = probe_rows(
+                        {},
+                        [old],
+                        self.config["tip"],
+                        self.config["wire"],
+                        accept_needs_review_tip=self.config["accept_needs_review_tip"],
+                    )[0]
+                    # Explicit new touch replaces this active selection; raw old rows remain.
+                    self.probes[p["name"]] = p
+                    dirty = True
+            if dirty:
+                self.revision += 1
+                self.changed.set()
+            return receipt
+
+    def estimate(self):
+        with self.lock:
+            self.expire()
+            return {
+                "session": self.id,
+                "reference": self.reference,
+                "phase": self.info()["phase"],
+                "result": None if self.reason else self.result,
+                "busy": self.busy,
+                "error": self.solve_error,
+                "input_revision": self.revision,
+                "views": len(self.groups),
+                "probes": len(self.probes),
+            }
+
+    def work(self):
+        done = 0
+        while not self.shutdown.is_set():
+            self.changed.wait(0.5)
+            self.changed.clear()
+            with self.lock:
+                self.expire()
+                if self.reason or self.revision == done or self.estimates_exhausted:
+                    continue
+                groups = deepcopy(list(self.groups.values()))
+                probes = deepcopy(
+                    [
+                        p
+                        for n, p in self.probes.items()
+                        if n not in self.config["excluded_probe_features"]
+                    ]
+                )
+                revision = self.revision
+                if not groups and len(probes) < 3:
+                    continue
+                self.busy = True
+            started = time.monotonic()
+            try:
+                result = solve(
+                    self.config["wire"],
+                    self.config["noise"],
+                    groups,
+                    probes,
+                    cancelled=lambda: self.shutdown.is_set() or self.reason is not None,
+                )
+                if groups and len(probes) >= 3:
+                    routes = {
+                        "hand": solve(
+                            self.config["wire"],
+                            self.config["noise"],
+                            groups,
+                            cancelled=lambda: (
+                                self.shutdown.is_set() or self.reason is not None
+                            ),
+                        ),
+                        "probe": solve(
+                            self.config["wire"],
+                            self.config["noise"],
+                            [],
+                            probes,
+                            cancelled=lambda: (
+                                self.shutdown.is_set() or self.reason is not None
+                            ),
+                        ),
+                    }
+                    result["route_comparison"] = comparison(
+                        routes["probe"], routes["hand"], self.config["wire"]
+                    )
+                    result["route_estimates"] = routes
+                result.update(
+                    input_revision=revision,
+                    solve_seconds=time.monotonic() - started,
+                    resource_sha256=self.config_hash,
+                    source_groups=[
+                        {k: g[k] for k in ["id", "site", "record_ids", "clocks"]}
+                        for g in groups
+                    ]
+                    + [
+                        {
+                            "id": p["id"],
+                            "site": "probe",
+                            "record_ids": [p["id"]],
+                            "clocks": [p["clocks"]],
+                        }
+                        for p in probes
+                    ],
+                    probe_record_ids=[p["id"] for p in probes],
+                )
+                with self.lock:
+                    self.expire()
+                    if not self.reason and not self.shutdown.is_set():
+                        raw_result = base.encoded(result)
+                        if self.estimate_bytes + len(raw_result) > ESTIMATE_LIMIT:
+                            self.estimates_exhausted = True
+                            raise ValueError(
+                                "64 MiB estimate archive budget reached; raw observations retained, use a fresh run"
+                            )
+                        (
+                            self.output / "estimates" / f"{revision:06d}.json"
+                        ).write_bytes(raw_result)
+                        self.estimate_bytes += len(raw_result)
+                        self.result = result
+                        self.solve_error = None
+            except Exception as exc:  # noqa: BLE001 - worker boundary records failure and clears delivery
+                with self.lock:
+                    self.solve_error = f"{type(exc).__name__}: {exc}"
+                    self.result = None
+            finally:
+                with self.lock:
+                    self.busy = False
+                done = revision
+            # One active solve, latest bounded state only; no detached queue.
+            self.shutdown.wait(0.5)
+
+    def close(self):
+        self.shutdown.set()
+        self.changed.set()
+        if self.thread:
+            self.thread.join()
+
+
+class Handler(base.Handler):
+    def do_GET(self):
+        if self.path == "/resource":
+            c = self.server.state.config
+            return self.reply(
+                200,
+                base.encoded(
+                    {
+                        "wire": c["wire"],
+                        "sites": SITES,
+                        "guide": GUIDE,
+                        "config_sha256": self.server.state.config_hash,
+                        "wire_sha256": c["wire_sha256"],
+                        "source_runs": c["source_runs"],
+                        "circularity": c["circularity"],
+                        "noise": c["noise"],
+                        "tip": c["tip"],
+                        "tip_sha256": c["tip_sha256"],
+                        "tip_accepted": c["accept_needs_review_tip"],
+                    }
+                ),
+            )
+        if self.path == "/estimate":
+            return self.reply(200, base.encoded(self.server.state.estimate()))
+        name = self.path.removeprefix("/") or "index.html"
+        if name in ["index.html", "client.mjs", "resource-view.mjs"]:
+            return self.reply(
+                200,
+                (WEB / name).read_bytes(),
+                "text/html" if name.endswith("html") else "text/javascript",
+            )
+        if name == "stream.mjs":
+            return self.reply(
+                200,
+                (TRANSFER.parent / "arm-view/stream.mjs").read_bytes(),
+                "text/javascript",
+            )
+        if name.startswith("shared/") and name[7:] in [
+            "point.mjs",
+            "view.mjs",
+            "interaction.mjs",
+        ]:
+            return self.reply(
+                200, (TRANSFER / name[7:]).read_bytes(), "text/javascript"
+            )
+        return super().do_GET()
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--config", type=Path, required=True)
+    p.add_argument("--output", type=Path, required=True)
+    p.add_argument("--seconds", type=int, default=300)
+    p.add_argument("--prepare-seconds", type=int, default=600)
+    p.add_argument("--port", type=int, default=18776)
+    a = p.parse_args()
+    state = Session(a.output, a.seconds, a.prepare_seconds, config=a.config)
+    server = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
+    server.state = state
+    print(
+        json.dumps({"url": f"http://localhost:{server.server_port}", **state.info()}),
+        flush=True,
+    )
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        state.stop("Local server stopped")
+    finally:
+        state.close()
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()

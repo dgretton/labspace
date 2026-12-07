@@ -22,3 +22,10 @@ Vantage nest / second dock / sentinel / RoArm demo. The older scripts and their
 calibration data remain historical references; the new draft does not send commands.
 
 Named divot/plane acquisition: [local Quest capture](demo/lab-transfer/CAPTURE.md).
+
+## Vantage resource and alignment
+
+The [Vantage resource view](vantage/README.md) owns the idealized geometry, deck
+sites, capture and measurement adapters, and 2D/VR presentation. It sends generic
+features and measurements to Nestbox and renders Nestbox's estimate. The basket
+demo consumes these resources; the supplied armloop remains unchanged.
