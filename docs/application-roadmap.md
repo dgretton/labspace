@@ -320,9 +320,15 @@ survey's receipt, snapshot, time and uncertainty semantics. Exact public identif
 support historical numeric inspection; physical resource/reference meaning needs its
 own permitted binding. Model epoch is not a headset reference, and stored staleness
 is not today's state. No private dependency fetch, new schema or implementation follows.
-Next challenge one outstanding reduced read through foreground-use end or an
-actor/recipient change, preserving late-response and actual-copy duties without
-inventing cancellation, erasure or a background owner.
+The [foreground-read lifetime challenge](application-read-lifetime.md) separates
+use end, local waiting, call settlement and content-policy end. The current RPC has
+no per-read cancellation/deadline operation; stopping a wait or closing its connection
+does not complete decoding/copy duties. A later composition needs supported delivery
+ordering and finite invocation handling before admission, without a hidden background
+owner. Next make a bounded A6/N5 disposition for this reduced candidate: established
+decisions, explicit deferrals and missing actual declarations. Consolidation is not
+another independent challenge or permission to implement; only pursue a further paper
+question if a concrete independently answerable one remains.
 
 ### A7. Implement one headless application foundation
 
