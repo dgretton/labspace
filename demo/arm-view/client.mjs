@@ -11,11 +11,32 @@ let role='arm',names=['nest','dock-b'],dockIndex=0,targetIndex=0,docks={},live=n
 let began=0,settled=0,lastSample=-Infinity,lastFrame=null,lastPositions=null,lastSource=null,aim={control:null,ready:false},aimAt=-Infinity;
 let timer,pollTimer,rows=[],notice='Show only the chosen left sentinel',stopReason='',events=[],sources=new WeakMap(),sourceCount=0;
 const targets=['lower','upper','standoff'];
+let interruption=null,interruptionCount=0,lastInterruptionEnd=null;
 function status(s){$('status').textContent=s;}
 function event(type,extra={}){const e={kind:'event',type,monotonic_ms:performance.now(),wallclock_ms:Date.now(),reference:{...reference},...extra};events.push(e);if(active)stream.send([e]);}
 function source(s){if(!sources.has(s))sources.set(s,++sourceCount);return {runtime_id:sources.get(s),handedness:s.handedness,profiles:[...s.profiles],target_ray_mode:s.targetRayMode};}
 function clear(){window.clear();live=null;lastPositions=null;lastSource=null;lastFitAt=-Infinity;pinch.reset();draw?.clearAim();aim={control:null,ready:false};aimAt=-Infinity;}
 function flush(){if(rows.length){const batch=rows;rows=[];stream.send(batch);}}
+function warnings(now){
+  return interruptionCount?[`TRACKING INTERRUPTION x${interruptionCount} (${interruption?'ongoing':`last ${Math.round((now-lastInterruptionEnd)/1000)} s ago`})`,'Done = abort and restart if thorough']:[];
+}
+function visibility(){
+  if(!active||ended)return false;
+  const now=performance.now(),state=xr.visibilityState;
+  if(now-began>=info.duration_s*1000){stop('Capture deadline');return false;}
+  if(state!=='visible'&&!interruption){
+    interruption={index:++interruptionCount,began_ms:now,state};
+    flush();event('tracking-interruption-begin',{...interruption});
+    clear();lastFrame=null;notice='Tracking paused; dock sampling window cleared';
+    if(!ended)status([notice,...warnings(now)].join('\n'));
+  }else if(state==='visible'&&interruption){
+    event('tracking-interruption-end',{index:interruption.index,state,began_ms:interruption.began_ms,duration_ms:now-interruption.began_ms});
+    lastInterruptionEnd=now;interruption=null;clear();lastFrame=null;
+    notice='Tracking resumed; collect a fresh window before Measure';
+    if(!ended)status([notice,...warnings(now)].join('\n'));
+  }
+  return state==='visible'&&!ended;
+}
 function joints(frame,s){
   const result=[];
   for(const [name,space] of s.hand){const p=frame.getJointPose(space,ref),v=pose(p);if(!v||!Number.isFinite(p.radius)||p.radius<=0)return null;result.push({name,...v,radius_m:p.radius});}
@@ -23,9 +44,10 @@ function joints(frame,s){
   return result;
 }
 function action(name){
-  if(!active||performance.now()<settled+3000)return;
-  draw.clearAim();pinch.reset();aim={control:null,ready:false};
+  if(!active)return;
   if(name==='done'){stop('Operator Done');return;}
+  if(!visibility()||performance.now()<settled+3000)return;
+  draw.clearAim();pinch.reset();aim={control:null,ready:false};
   if(name==='mode'){role=role==='arm'?'dock':'arm';clear();notice=`Live fit: ${role}. Show that left sentinel only`;event('role-selected',{role});}
   if(name==='dock'){dockIndex=(dockIndex+1)%names.length;window.clear();notice=`Selected dock ${names[dockIndex]}`;event('dock-selected',{dock:names[dockIndex]});}
   if(name==='target'){targetIndex=(targetIndex+1)%targets.length;event('target-selected',{target:targets[targetIndex]});}
@@ -75,7 +97,12 @@ function tick(t,frame){
     const now=performance.now();
     if(!active){draw(frame,ref,'Preparing explicit Start…');xr.requestAnimationFrame(tick);return;}
     if(now-began>=info.duration_s*1000){stop('Capture deadline');return;}
-    if(xr.visibilityState!=='visible'){stop('Headset session not visible');return;}
+    if(!visibility()){
+      if(ended)return;
+      const message='Tracking paused · sampling and controls suspended',warning=warnings(now);
+      status([message,...warning].join('\n'));draw(frame,ref,message,[],{controls,buttonLabels:['Arm / Dock','Measure','Next dock','Target','Done'],warnings:warning});
+      xr.requestAnimationFrame(tick);return;
+    }
     if(lastFrame!==null&&now-lastFrame>250)clear();lastFrame=now;
     const head=pose(frame.getViewerPose(ref));
     if(!head)clear();
@@ -92,7 +119,7 @@ function tick(t,frame){
       const repeat=lastPositions&&positions.every((v,i)=>v===lastPositions[i]);lastPositions=positions;lastSource=meta.runtime_id;
       if(!repeat){
         lastSample=now;
-        const row={format:'labspace-arm-joints-v1',kind:'hand',id:crypto.randomUUID(),session:info.session,reference:{...reference},role,
+        const row={format:'labspace-arm-joints-v1',kind:'hand',id:crypto.randomUUID(),session:info.session,reference:{...reference},role,visibility:xr.visibilityState,tracking_interruption_count:interruptionCount,
           monotonic_ms:now,t_ms:performance.timeOrigin+t,clocks:{time_origin_ms:performance.timeOrigin,callback_timestamp_ms:t,performance_now_ms:now,wallclock_ms:Date.now()},source:meta,viewer:head,joints:js};
         const tracked=Object.fromEntries(js.map(j=>[j.name,j.position_m]));
         try{const fit=fitHand(model[role],tracked);row.fit={...fit,uncertainty:'unavailable',accepted_for_motion:false,model_sha256:role==='arm'?modelInfo.arm_sha256:modelInfo.solo_sha256};live={role,fit,grip:role==='arm'?apply(fit,model.grip):null};lastFitAt=now;}catch(e){live=null;row.fit_error=String(e);}
@@ -104,7 +131,7 @@ function tick(t,frame){
     const stale=Object.values(docks).filter(d=>!currentDock(d,info.session,reference)).map(d=>d.dock);
     const staleText=stale.length?`STALE: ${stale.join(', ')} — measure again`:'';$('stale').textContent=staleText;
     const message=`LIVE: ${role.toUpperCase()} · ${live?`${(live.fit.rms_m*1000).toFixed(1)} mm fit RMS`:'left sentinel unavailable'}\n${names[dockIndex]} / ${target}: ${view.error_mm===null?'no current error':`${view.error_mm.toFixed(1)} mm error`}\n${ready?notice:'Reference settling · three seconds'}\nRight hand open in front; dwell then pinch / right trigger\nSaved packets ${stream.acknowledged}/${stream.packets.length} · ${moves.length} observed moves\nNominal CAD fit · uncertainty unavailable`;
-    status(message);draw(frame,ref,message,[],{control:aim.control,armed:aim.ready,controls,buttonLabels:['Arm / Dock','Measure','Next dock','Target','Done'],geometry:view.geometry,markers:view.markers,staleText});xr.requestAnimationFrame(tick);
+    const warning=warnings(now);status([message,...warning].join('\n'));draw(frame,ref,message,[],{warnings:warning,control:aim.control,armed:aim.ready,controls,buttonLabels:['Arm / Dock','Measure','Next dock','Target','Done'],geometry:view.geometry,markers:view.markers,staleText});xr.requestAnimationFrame(tick);
   }catch(e){stop(String(e));}
 }
 $('start').onclick=async()=>{
@@ -115,18 +142,18 @@ $('start').onclick=async()=>{
     movesBound=$('bindMoves').checked;
     xr=await navigator.xr.requestSession(mode,{requiredFeatures:['local-floor','hand-tracking']});
     xr.addEventListener('end',()=>{xrEnded=true;$('exit').disabled=true;stop('XR ended');});
-    xr.addEventListener('visibilitychange',()=>{if(active&&xr.visibilityState!=='visible')stop('Headset session not visible');});
+    xr.addEventListener('visibilitychange',()=>visibility());
     ref=await xr.requestReferenceSpace('local-floor');
     ref.addEventListener('reset',()=>{reference.generation++;settled=performance.now();clear();movesBound=false;moves=[];draw?.reset();notice='Reference reset: all old dock targets are stale';event('reference-reset');});
     xr.addEventListener('inputsourceschange',()=>{clear();event('sources-changed');});
-    xr.addEventListener('select',e=>{const right=[...xr.inputSources].filter(s=>s.handedness==='right'&&!s.hand);if(active&&performance.now()>=settled+3000&&xr.visibilityState==='visible'&&performance.now()-aimAt<=250&&right.length===1&&right[0]===e.inputSource&&aim.ready)action(aim.control);});
+    xr.addEventListener('select',e=>{const right=[...xr.inputSources].filter(s=>s.handedness==='right'&&!s.hand);if(active&&visibility()&&performance.now()>=settled+3000&&performance.now()-aimAt<=250&&right.length===1&&right[0]===e.inputSource&&aim.ready)action(aim.control);});
     const gl=$('canvas').getContext('webgl',{xrCompatible:true,alpha:true});if(!gl)throw Error('WebGL unavailable');await gl.makeXRCompatible();xr.updateRenderState({baseLayer:new XRWebGLLayer(xr,gl)});draw=renderer(gl);
     if(ended){await exitXR();return;}xr.requestAnimationFrame(tick);
     stream=new ReceiptStream(info.session,owner,reason=>stop(reason));began=performance.now();timer=setTimeout(()=>stop('Capture deadline'),info.duration_s*1000);
-    startReceipt=await request('/start',{session:info.session,owner,configuration:{format:'labspace-arm-view-v1',reference:{...reference},names,axes:'Native WebXR right-handed Y-up, metres, xyzw',model_hashes:[modelInfo.arm_sha256,modelInfo.solo_sha256],mapping:'Supplied proposed CAD joint names, fixed scale; no outlier dropping',input_policy:INPUT_POLICY,panel_policy:PANEL_POLICY,control_hand:'right',moves_same_reference_asserted:movesBound}});
+    startReceipt=await request('/start',{session:info.session,owner,configuration:{format:'labspace-arm-view-v1',reference:{...reference},names,axes:'Native WebXR right-handed Y-up, metres, xyzw',model_hashes:[modelInfo.arm_sha256,modelInfo.solo_sha256],mapping:'Supplied proposed CAD joint names, fixed scale; no outlier dropping',input_policy:INPUT_POLICY,panel_policy:PANEL_POLICY,tracking_interruption_policy:'warn-and-continue-v1',control_hand:'right',moves_same_reference_asserted:movesBound}});
     if(startReceipt.session!==info.session||startReceipt.owner!==owner)throw Error('Start receipt mismatch');
     if(ended){await request('/stop',{session:info.session,owner,reason:stopReason});await exitXR();return;}
-    active=true;settled=performance.now();for(const id of ['mode','measure','dock','target','stop','exit'])$(id).disabled=false;for(const id of ['names','sessionMode','bindMoves'])$(id).disabled=true;poll();
+    active=true;settled=performance.now();visibility();if(ended)return;for(const id of ['mode','measure','dock','target','stop','exit'])$(id).disabled=false;for(const id of ['names','sessionMode','bindMoves'])$(id).disabled=true;poll();
   }catch(e){stop(String(e));}
 };
 for(const name of ['mode','measure','dock','target'])$(name).onclick=()=>action(name);

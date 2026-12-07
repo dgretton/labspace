@@ -48,10 +48,19 @@ pinch or trigger. Matching desktop buttons work too.
 
 The turquoise wireframe is transformed only by Nestbox's returned estimate for
 this session/reference. It remains a last-observation static estimate between
-views, not evidence of continuing physical validity. Hidden/blurred visibility,
-reference reset, deadline or transport failure ends this viewer run and removes
-its world placement. This differs from the lab-transfer collector's 129 visibility
-pause policy and arm-view's reset continuation. It does not modify either collector.
+views, not evidence of continuing physical validity. Hidden/blurred visibility
+**pauses sampling and controls without ending the run**. The partial hand view is
+preserved and ends interrupted; when visible again, press **New view** to collect
+a fresh window. Pending probe capture and armed pinch/gaze actions clear: request
+the next touch explicitly. The panel and page keep `TRACKING INTERRUPTION xN`
+with elapsed time and `Done = abort and restart if thorough`. World geometry is
+withheld while paused; afterward the last-observation estimate remains labelled
+as such. Visibility returning does not prove physical frame continuity; inspect
+the interruption boundaries afterward or abort and start fresh for a thorough check.
+The original deadline runs throughout, including stalled XR callbacks. Desktop
+Done/Exit can end a paused run. A real reference reset, deadline or transport
+failure still ends this viewer and removes its world placement. Arm-view's
+separate reset-continuation behavior is unchanged.
 
 When hand and at least three non-collinear probe correspondences exist, each saved
 revision includes combined, hand-only and probe-only solves plus their disagreement.
@@ -64,7 +73,11 @@ Opening a second page can inspect an active run but cannot acquire/rejoin it.
 `resource-config.json` preserves exact configuration bytes. `packets/` contains
 exact UTF-8 JSON and SHA256 receipts binding session, owner, sequence and record
 count. Original positions, xyzw orientations, radii, viewer/source metadata and XR
-clocks are retained. `estimates/` stores immutable revisions with the full
+clocks are retained. Start records `warn-and-continue-v1`; raw rows carry
+`tracking_interruption_count`. Indexed `tracking-interruption-begin` / `-end`
+events retain visibility state, wallclock, monotonic start/end times and duration.
+These are diagnostics, not placeholder measurements or a physical-cause diagnosis.
+`estimates/` stores immutable revisions with the full
 `T_quest_vantage`, conditional 6×6 covariance, per-site/joint residual vectors,
 original source IDs, input revision and model/configuration identities. Source
 clocks remain native WebXR clocks. Solver time slot 0 is explicitly an algebraic

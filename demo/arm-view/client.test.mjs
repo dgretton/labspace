@@ -8,11 +8,11 @@ const pause=()=>new Promise(r=>setTimeout(r,5));
 const names=['wrist',...['metacarpal','phalanx-proximal','phalanx-distal','tip'].map(n=>`thumb-${n}`),...['index','middle','ring','pinky'].flatMap(n=>['metacarpal','phalanx-proximal','phalanx-intermediate','phalanx-distal','tip'].map(j=>`${n}-finger-${j}`))];
 async function fixture({uploadFailure=false,lateStart=false,phase='preparing',oldDocks=[],movesText='',badReceipt=false}={}){
  const nodes=Object.fromEntries(['names','sessionMode','bindMoves','start','mode','measure','dock','target','stop','exit','export','status','stale','canvas'].map(k=>[k,{disabled:false,value:'',checked:false,textContent:''}]));Object.assign(nodes.names,{value:'nest,dock-b'});nodes.sessionMode.value='immersive-vr';nodes.start.disabled=true;
- const events={},resets={},uploads=[],downloads=[],timers=[],painted=[],stops=[];let callback,now=0,ended=0,finishStart;
+ const events={},resets={},uploads=[],downloads=[],timers=[],painted=[],stops=[],worldDraws=[];let callback,now=0,ended=0,finishStart;
  const identity=Array.from({length:16},(_,i)=>+(i%5===0));
  const pose=(p=[0,1.6,0])=>({transform:{position:{x:p[0],y:p[1],z:p[2]},orientation:{x:0,y:0,z:0,w:1},matrix:identity,inverse:{matrix:identity}},emulatedPosition:false});
  const xr={inputSources:[],visibilityState:'visible',renderState:{baseLayer:{framebuffer:{},getViewport:()=>({x:0,y:0,width:100,height:100})}},addEventListener:(k,f)=>events[k]=f,requestReferenceSpace:async()=>({addEventListener:(k,f)=>resets[k]=f}),requestAnimationFrame:f=>callback=f,updateRenderState(){},end:async()=>{ended++;events.end?.();}};
- const gl=new Proxy({getShaderParameter:()=>true,getProgramParameter:()=>true,makeXRCompatible:async()=>{},getAttribLocation:()=>0},{get:(o,k)=>o[k]??(()=>({}))});nodes.canvas.getContext=()=>gl;
+ const gl=new Proxy({LINES:1,TRIANGLES:4,TRIANGLE_STRIP:5,drawArrays:(mode,start,count)=>{if(count>0&&(mode===1||mode===4))worldDraws.push({mode,count});},getShaderParameter:()=>true,getProgramParameter:()=>true,makeXRCompatible:async()=>{},getAttribLocation:()=>0},{get:(o,k)=>o[k]??(()=>({}))});nodes.canvas.getContext=()=>gl;
  const env=vm.createContext({console,crypto:webcrypto,TextEncoder,Float32Array,AbortSignal,Date,Blob,JSON,Error,performance:{now:()=>now,timeOrigin:1000000},setTimeout:(f,ms)=>{timers.push({f,ms});return timers.length;},clearTimeout(){},XRWebGLLayer:class{},URL:{createObjectURL:b=>{downloads.push(b);return 'blob:fixture';},revokeObjectURL(){}},document:{getElementById:k=>nodes[k],createElement:tag=>tag==='canvas'?{getContext:()=>({fillRect(){},fillText(text){painted.push(text);}})}:{click(){}}},navigator:{xr:{requestSession:async(mode,options)=>{assert.equal(mode,'immersive-vr');assert.deepEqual(Array.from(options.requiredFeatures),['local-floor','hand-tracking']);return xr;}}},fetch:async(path,opt)=>{
   let out;if(path==='/session')out={session:'s',phase,duration_s:300};
   else if(path==='/models')out={arm,solo,arm_sha256:'arm-hash',solo_sha256:'solo-hash'};
@@ -29,7 +29,7 @@ async function fixture({uploadFailure=false,lateStart=false,phase='preparing',ol
  const hand=(side='left')=>({handedness:side,profiles:['hand'],targetRayMode:'tracked-pointer',hand:new Map(names.map((name,i)=>[name,{name,i,side}]))});
  function frame(t,{role='arm',invalid=false,emulated=false,repeat=false,headQ=null}={}){now=t;const viewer=pose();if(headQ)viewer.transform.orientation={x:headQ[0],y:headQ[1],z:headQ[2],w:headQ[3]};viewer.views=[{projectionMatrix:identity,transform:{inverse:{matrix:identity}}}];callback(t,{session:xr,getViewerPose:()=>viewer,getJointPose:space=>{const p=model[role][space.name]??[space.i*.002,0,0];return {...pose(p.map((v,k)=>v+[.3,1,-.7][k]+(repeat?0:.0001*Math.sin(t)))),radius:invalid?0:.01,emulatedPosition:emulated};}});}
  async function journal(){for(let i=0;i<16;i++)await pause();nodes.export.onclick();return JSON.parse(await downloads.at(-1).text());}
- return {nodes,xr,events,resets,uploads,painted,timers,frame,hand,journal,finishStart:()=>finishStart?.(),stops,get ended(){return ended;}};
+ return {nodes,xr,events,resets,uploads,worldDraws,painted,timers,frame,hand,journal,setNow:t=>now=t,finishStart:()=>finishStart?.(),stops,get ended(){return ended;}};
 }
 const f=await fixture();assert.equal(f.nodes.start.disabled,false);await f.nodes.start.onclick();const hand=f.hand();f.xr.inputSources=[hand];f.frame(2900);assert.equal(f.uploads.length,0);
 for(let t=3000;t<=3500;t+=100)f.frame(t);let j=await f.journal();assert.equal(j.packets.length,1);const rows=JSON.parse(j.packets[0].raw).records;assert.equal(rows[0].joints.length,25);assert.equal(rows[0].role,'arm');assert.equal(rows[0].fit.used.length,20);assert.ok(rows[0].fit.rms_m<1e-9);assert.ok(f.painted.some(t=>String(t).startsWith('LIVE: ARM')));
@@ -49,3 +49,34 @@ const control=await fixture();await control.nodes.start.onclick();const rc={hand
 control.frame(3100);const v=[-.44,-.35,-1.25],len=Math.hypot(...v),d=v.map(x=>x/len),scale=Math.sqrt(2*(1-d[2])),q=[d[1]/scale,-d[0]/scale,0,scale/2];
 for(let t=3200;t<=4100;t+=100)control.frame(t,{headQ:q});control.events.select({inputSource:rc});control.frame(4200);assert.match(control.nodes.status.textContent,/LIVE: DOCK/);await control.nodes.stop.onclick();
 console.log('Move-log binding, truncated tail, reset invalidation and gaze/controller action pass');
+
+// Hidden/blurred pauses must preserve the run, but never a dock window or armed UI.
+const interrupted=await fixture();await interrupted.nodes.start.onclick();interrupted.xr.inputSources=[interrupted.hand()];interrupted.frame(3000);interrupted.nodes.mode.onclick();
+for(let t=3100;t<=5200;t+=100)interrupted.frame(t,{role:'dock'});
+interrupted.setNow(5210);interrupted.xr.visibilityState='visible-blurred';interrupted.events.visibilitychange();interrupted.events.visibilitychange();
+assert.equal(interrupted.ended,0);assert.match(interrupted.nodes.status.textContent,/TRACKING INTERRUPTION x1/);
+interrupted.nodes.mode.onclick();interrupted.nodes.measure.onclick();interrupted.xr.visibilityState='hidden';interrupted.events.visibilitychange();interrupted.frame(5230,{role:'dock'});
+let ij=await interrupted.journal();const handCount=()=>[...ij.packets.flatMap(p=>JSON.parse(p.raw).records),...ij.pending].filter(r=>r.kind==='hand').length;
+const before=handCount(),drawsBefore=interrupted.worldDraws.length;interrupted.frame(5240,{role:'dock'});assert.equal(interrupted.worldDraws.length,drawsBefore);assert.deepEqual(ij.docks,{});assert.equal(ij.events.filter(e=>e.type==='tracking-interruption-begin').length,1);
+interrupted.setNow(5290);interrupted.xr.visibilityState='visible';interrupted.events.visibilitychange();interrupted.nodes.measure.onclick();assert.deepEqual((await interrupted.journal()).docks,{});
+interrupted.frame(5300,{role:'dock'});assert.match(interrupted.nodes.status.textContent,/LIVE: DOCK/);assert.ok(interrupted.painted.some(t=>String(t).includes('TRACKING INTERRUPTION x1')));
+assert.ok(interrupted.painted.includes('Done = abort and restart if thorough'));
+for(let t=5400;t<=7400;t+=100)interrupted.frame(t,{role:'dock'});interrupted.nodes.measure.onclick();ij=await interrupted.journal();
+assert.ok(handCount()>before);assert.ok(Object.keys(ij.docks).length===1);
+const ie=ij.events.find(e=>e.type==='tracking-interruption-end');assert.equal(ie.duration_ms,80);assert.equal(ie.state,'visible');assert.ok(Number.isFinite(ie.wallclock_ms));
+const resumed=[...ij.packets.flatMap(p=>JSON.parse(p.raw).records),...ij.pending].filter(r=>r.kind==='hand'&&r.monotonic_ms>=5300);
+assert.ok(resumed.length>=15);assert.ok(resumed.every(r=>r.tracking_interruption_count===1&&r.visibility==='visible'));assert.ok(ij.packets.every(p=>p.ack));
+// Frame path detects a missed event. A short interruption also clears fresh gaze.
+interrupted.xr.visibilityState='hidden';interrupted.frame(7410);interrupted.xr.visibilityState='visible';interrupted.frame(7490,{role:'dock'});ij=await interrupted.journal();assert.equal(ij.events.filter(e=>e.type==='tracking-interruption-begin').length,2);
+interrupted.xr.visibilityState='hidden';interrupted.events.visibilitychange();await interrupted.nodes.stop.onclick();assert.equal((await interrupted.journal()).stopReason,'Operator Done');
+const pausedControl=await fixture();await pausedControl.nodes.start.onclick();pausedControl.xr.inputSources=[rc];pausedControl.frame(3100);for(let t=3200;t<=4100;t+=100)pausedControl.frame(t,{headQ:q});
+pausedControl.setNow(4110);pausedControl.xr.visibilityState='hidden';pausedControl.events.visibilitychange();pausedControl.setNow(4120);pausedControl.xr.visibilityState='visible';pausedControl.events.visibilitychange();pausedControl.events.select({inputSource:rc});pausedControl.frame(4130,{headQ:q});assert.match(pausedControl.nodes.status.textContent,/LIVE: ARM/);await pausedControl.nodes.stop.onclick();
+const hiddenDeadline=await fixture();await hiddenDeadline.nodes.start.onclick();hiddenDeadline.xr.visibilityState='hidden';hiddenDeadline.events.visibilitychange();hiddenDeadline.timers.find(t=>t.ms===300000).f();assert.equal((await hiddenDeadline.journal()).stopReason,'Capture deadline');hiddenDeadline.xr.visibilityState='visible';hiddenDeadline.events.visibilitychange();hiddenDeadline.frame(300100);assert.equal(hiddenDeadline.ended,1);
+console.log('Arm interruption regression: continuation, indexed events, warning paint, fresh dock window, receipts, cleared gaze, hidden Done and original deadline pass');
+
+// Visibility may already be hidden when Start settles; recovery cannot renew its deadline.
+const startsHidden=await fixture({lateStart:true});const hiddenStart=startsHidden.nodes.start.onclick();await pause();startsHidden.xr.visibilityState='hidden';startsHidden.finishStart();await hiddenStart;
+assert.equal(startsHidden.ended,0);assert.equal((await startsHidden.journal()).events.filter(e=>e.type==='tracking-interruption-begin').length,1);
+startsHidden.setNow(300001);startsHidden.xr.visibilityState='visible';startsHidden.events.visibilitychange();assert.equal((await startsHidden.journal()).stopReason,'Capture deadline');
+const resetPaused=await fixture();await resetPaused.nodes.start.onclick();resetPaused.xr.visibilityState='hidden';resetPaused.events.visibilitychange();resetPaused.resets.reset();assert.equal(resetPaused.ended,0);assert.equal((await resetPaused.journal()).reference.generation,1);await resetPaused.nodes.stop.onclick();
+console.log('Initial hidden Start, resumed-expired deadline and real reset while paused pass');

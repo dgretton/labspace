@@ -52,9 +52,21 @@ waits three seconds before new measurements. Old dock names are grey and labelle
 A new server/session also makes prior targets stale. To inspect their names, use
 `--docks-from /path/to/OLD-RUN`; their original context is retained. This view's
 reset continuation is specific to the new joint stream; the lab-transfer point
-collector's terminal-reset rule is unchanged. Visibility loss, deadline, server
-replacement or failed upload ends this capture. Done ends sampling and XR, drains
+collector's terminal-reset rule is unchanged. Deadline, server replacement or
+failed upload ends this capture. Done ends sampling and XR, drains
 already queued data within the original server deadline, and saves final status.
+
+Hidden/blurred visibility **pauses sampling and controls without ending the run**.
+Live fits, the dock sampling window and armed pinch/gaze actions clear; partial raw
+rows are preserved. Sampling resumes when visible, and Measure requires a fresh
+two-second window. The original deadline keeps running, including when XR callbacks
+stop. Done/Exit remains available from the desktop page during a pause.
+The panel and page keep `TRACKING INTERRUPTION xN` with elapsed time and
+`Done = abort and restart if thorough`. World overlays are withheld while paused.
+Saved targets and trails retain their original reference; visibility returning
+does not prove physical frame continuity. Inspect interruption boundaries afterward,
+or abort and start a fresh run for a thorough check. Actual reset handling above
+is unchanged.
 
 ## Records and handoff to armloop
 
@@ -77,6 +89,7 @@ iterate these files in sequence, select `kind == "hand"`, and read:
 format: "labspace-arm-joints-v1"
 id, session, reference: {id, type: "local-floor", generation}
 role: "arm" | "dock"                 // explicit operator association
+visibility, tracking_interruption_count
 monotonic_ms, t_ms                    // t_ms = time_origin + XR callback timestamp
 clocks: {time_origin_ms, callback_timestamp_ms, performance_now_ms, wallclock_ms}
 source: {runtime_id, handedness, profiles, target_ray_mode}
@@ -100,7 +113,11 @@ also materialized as `dock-<name>.json` with armloop's fields `dock`, `t_end_ms`
 Additional fields retain its `id`, session/reference, source record IDs, model hash,
 stillness, full fit and packet receipt. Explicit remeasurement replaces this handy
 file; earlier exact dock records remain in packets. An old replay cannot replace a
-newer saved measurement. `kind == "event"` records UI/source/reference changes.
+newer saved measurement. `kind == "event"` records UI/source/reference changes and
+indexed `tracking-interruption-begin` / `tracking-interruption-end` events with
+visibility state, wallclock, monotonic start/end times and duration. Start records
+the `warn-and-continue-v1` policy. Raw rows carry the interruption count; no missing
+measurement or tracking-failure cause is invented.
 `events/000000.json` records final delivery/stop status using the existing event
 receipt route. Raw hand packets are also the server-side per-joint residual log.
 

@@ -9,15 +9,37 @@ let resource,info,stream,xr,ref,draw,active=false,ended=false,starting=false,xrE
 let mode='hand',siteIndex=0,featureIndex=0,viewId=null,viewCount=0,viewStart=0,captureRequested=false,lastSource=null,lastPositions=null,lastSample=-Infinity;
 let began=0,settled=0,lastFrame=null,aim={control:null,ready:false},aimAt=-Infinity,timer,pollTimer,result=null,rows=[],events=[],stopReason='',notice='Choose site, then New view';
 const sources=new WeakMap();let sourceCount=0;
+let interruption=null,interruptionCount=0,lastInterruptionEnd=null;
 function status(s){$('status').textContent=s;}
 function source(s){if(!sources.has(s))sources.set(s,++sourceCount);return {runtime_id:sources.get(s),handedness:s.handedness,profiles:[...s.profiles],target_ray_mode:s.targetRayMode};}
 function flush(){if(rows.length){const b=rows;rows=[];stream.send(b);}}
-function event(type,extra={}){const r={kind:'event',type,monotonic_ms:performance.now(),reference:{...reference},...extra};events.push(r);if(active)stream.send([r]);}
-function clearView(reason){if(viewId)event('view-ended',{view_id:viewId,reason});viewId=null;lastSource=null;lastPositions=null;captureRequested=false;pinch.reset();draw?.clearAim();aim={control:null,ready:false};}
+function event(type,extra={}){const r={kind:'event',type,monotonic_ms:performance.now(),wallclock_ms:Date.now(),reference:{...reference},...extra};events.push(r);if(active)stream.send([r]);}
+function clearView(reason){if(viewId)event('view-ended',{view_id:viewId,reason});viewId=null;lastSource=null;lastPositions=null;captureRequested=false;pinch.reset();draw?.clearAim();aim={control:null,ready:false};aimAt=-Infinity;}
+function warnings(now){
+ return interruptionCount?[`TRACKING INTERRUPTION x${interruptionCount} (${interruption?'ongoing':`last ${Math.round((now-lastInterruptionEnd)/1000)} s ago`})`,'Done = abort and restart if thorough']:[];
+}
+function visibility(){
+ if(!active||ended)return false;
+ const now=performance.now(),state=xr.visibilityState;
+ if(now-began>=info.duration_s*1000){stop('Capture deadline');return false;}
+ if(state!=='visible'&&!interruption){
+  interruption={index:++interruptionCount,began_ms:now,state};
+  flush();event('tracking-interruption-begin',{...interruption});
+  clearView('Tracking interruption');lastFrame=null;notice='Tracking paused; partial view preserved';
+  if(!ended)status([notice,...warnings(now)].join('\n'));
+ }else if(state==='visible'&&interruption){
+  event('tracking-interruption-end',{index:interruption.index,state,began_ms:interruption.began_ms,duration_ms:now-interruption.began_ms});
+  lastInterruptionEnd=now;interruption=null;clearView('Tracking resumed');lastFrame=null;
+  notice=mode==='hand'?'Tracking resumed; start New view':'Tracking resumed; request the next touch';
+  if(!ended)status([notice,...warnings(now)].join('\n'));
+ }
+ return state==='visible'&&!ended;
+}
 function action(name){
- if(!active||performance.now()<settled+3000||xr.visibilityState!=='visible')return;
- pinch.reset();draw.clearAim();
+ if(!active)return;
  if(name==='done'){stop('Operator Done');return;}
+ if(!visibility()||performance.now()<settled+3000)return;
+ pinch.reset();draw.clearAim();
  if(name==='mode'){clearView('Mode changed');mode=mode==='hand'?'probe':'hand';notice=`Mode: ${mode}`;event('mode-selected',{mode});}
  if(name==='site'){clearView('Site changed');siteIndex=(siteIndex+1)%Object.keys(resource.sites).length;notice='Seat sentinel; then New view';event('site-selected',{site_id:site()});}
  if(name==='view'){
@@ -32,7 +54,7 @@ function action(name){
  }
 }
 const site=()=>Object.keys(resource.sites)[siteIndex],feature=()=>resource.guide[featureIndex];
-function raw(frame,t,s,extra){return {format:'labspace-vantage-acquisition-v1',id:crypto.randomUUID(),session:info.session,reference:{...reference},visibility:xr.visibilityState,clocks:{time_origin_ms:performance.timeOrigin,callback_timestamp_ms:t,performance_now_ms:performance.now(),wallclock_ms:Date.now()},source:source(s),viewer:pose(frame.getViewerPose(ref)),...extra};}
+function raw(frame,t,s,extra){return {format:'labspace-vantage-acquisition-v1',id:crypto.randomUUID(),session:info.session,reference:{...reference},visibility:xr.visibilityState,tracking_interruption_count:interruptionCount,clocks:{time_origin_ms:performance.timeOrigin,callback_timestamp_ms:t,performance_now_ms:performance.now(),wallclock_ms:Date.now()},source:source(s),viewer:pose(frame.getViewerPose(ref)),...extra};}
 function hand(frame,s){const out=[];for(const [name,space] of s.hand){const p=frame.getJointPose(space,ref),v=pose(p);if(!v||!Number.isFinite(p.radius)||p.radius<=0)return null;out.push({name,...v,radius_m:p.radius});}if(out.length!==25||new Set(out.map(j=>j.name)).size!==25||out.every(j=>j.position_m.every((x,i)=>x===out[0].position_m[i])))return null;return out;}
 async function exitXR(){if(!xr||xrEnded)return;if(exitPromise)return exitPromise;exitPromise=(async()=>{try{await xr.end();xrEnded=true;exitFailure=null;}catch(e){exitFailure=String(e);status(`Exit failed: ${e}. Use Exit XR again.`);}finally{exitPromise=null;$('exit').disabled=xrEnded;}})();return exitPromise;}
 async function stop(reason){
@@ -56,7 +78,12 @@ function tick(t,frame){
  try{
   const now=performance.now();if(!active){draw(frame,ref,'Preparing explicit Start…');xr.requestAnimationFrame(tick);return;}
   if(now-began>=info.duration_s*1000){stop('Capture deadline');return;}
-  if(xr.visibilityState!=='visible'){stop('Headset session not visible');return;}
+  if(!visibility()){
+   if(ended)return;
+   const message='Tracking paused · sampling and controls suspended',warning=warnings(now);
+   status([message,...warning].join('\n'));draw(frame,ref,message,[],{controls,buttonLabels:['New view','Next site','Mode','Capture','Next point','Done'],warnings:warning});
+   xr.requestAnimationFrame(tick);return;
+  }
   if(lastFrame!==null&&now-lastFrame>250)clearView('Frame gap');lastFrame=now;
   const head=pose(frame.getViewerPose(ref)),ready=now>=settled+3000;
   if(!head)clearView('Viewer missing');
@@ -82,7 +109,7 @@ function tick(t,frame){
    else{rows.push(raw(frame,t,s,{kind:'point',mode:'stylus',feature:feature(),raw:{grip:p},tip_sha256:resource.tip_sha256}));flush();notice=`Saved touch ${feature()}`;featureIndex=(featureIndex+1)%resource.guide.length;}
   }
   const message=`${mode.toUpperCase()} · ${mode==='hand'?site():feature()}\n${viewId?'Hand view active':'Hand view stopped · estimate is last observation'} · ${notice}\n${result?`${result.solver_status}: ${(result.rms_m*1000).toFixed(1)} mm residual RMS`:'Waiting for Nestbox estimate'}\n${ready?'Dwell then right pinch / right trigger':'Reference settling · three seconds'}\nPackets ${stream.acknowledged}/${stream.packets.length}\nConditional model · absolute accuracy unavailable`;
-  status(message);draw(frame,ref,message,[],{controls,buttonLabels:['New view','Next site','Mode','Capture','Next point','Done'],control:aim.control,armed:aim.ready,geometry:head&&ready?wireGeometry(resource.wire,result,info.session,reference):[]});xr.requestAnimationFrame(tick);
+  const warning=warnings(now);status([message,...warning].join('\n'));draw(frame,ref,message,[],{warnings:warning,controls,buttonLabels:['New view','Next site','Mode','Capture','Next point','Done'],control:aim.control,armed:aim.ready,geometry:head&&ready?wireGeometry(resource.wire,result,info.session,reference):[]});xr.requestAnimationFrame(tick);
  }catch(e){stop(String(e));}
 }
 $('start').onclick=async()=>{
@@ -90,16 +117,16 @@ $('start').onclick=async()=>{
  try{
   const sessionMode=$('sessionMode').value;if(!['immersive-ar','immersive-vr'].includes(sessionMode))throw Error('Choose AR or VR');
   xr=await navigator.xr.requestSession(sessionMode,{requiredFeatures:['local-floor','hand-tracking']});
-  xr.addEventListener('end',()=>{xrEnded=true;stop('XR ended');});xr.addEventListener('visibilitychange',()=>{if(active&&xr.visibilityState!=='visible')stop('Headset session not visible');});
+  xr.addEventListener('end',()=>{xrEnded=true;stop('XR ended');});xr.addEventListener('visibilitychange',()=>visibility());
   ref=await xr.requestReferenceSpace('local-floor');ref.addEventListener('reset',()=>{result=null;clearView('Reference reset');stop('Reference reset; use a fresh run');});
   xr.addEventListener('inputsourceschange',()=>{clearView('Sources changed');event('sources-changed');});
-  xr.addEventListener('select',e=>{const right=[...xr.inputSources].filter(s=>s.handedness==='right'&&!s.hand);if(active&&xr.visibilityState==='visible'&&performance.now()-aimAt<=250&&right.length===1&&right[0]===e.inputSource&&aim.ready)action(aim.control);});
+  xr.addEventListener('select',e=>{const right=[...xr.inputSources].filter(s=>s.handedness==='right'&&!s.hand);if(active&&visibility()&&performance.now()-aimAt<=250&&right.length===1&&right[0]===e.inputSource&&aim.ready)action(aim.control);});
   const gl=$('canvas').getContext('webgl',{xrCompatible:true,alpha:true});if(!gl)throw Error('WebGL unavailable');await gl.makeXRCompatible();xr.updateRenderState({baseLayer:new XRWebGLLayer(xr,gl)});draw=renderer(gl);
   if(ended){await exitXR();return;}xr.requestAnimationFrame(tick);stream=new ReceiptStream(info.session,owner,r=>stop(r));began=performance.now();timer=setTimeout(()=>stop('Capture deadline'),info.duration_s*1000);
-  startReceipt=await request('/start',{session:info.session,owner,configuration:{format:'labspace-vantage-view-v1',reference:{...reference},resource_sha256:resource.config_sha256,axes:'Native WebXR Y-up metres xyzw',input_policy:INPUT_POLICY,panel_policy:PANEL_POLICY,tip_sha256:resource.tip_sha256,tip_needs_review_accepted:resource.tip_accepted}});
+  startReceipt=await request('/start',{session:info.session,owner,configuration:{format:'labspace-vantage-view-v1',reference:{...reference},resource_sha256:resource.config_sha256,axes:'Native WebXR Y-up metres xyzw',input_policy:INPUT_POLICY,panel_policy:PANEL_POLICY,tracking_interruption_policy:'warn-and-continue-v1',tip_sha256:resource.tip_sha256,tip_needs_review_accepted:resource.tip_accepted}});
   if(startReceipt.session!==info.session||startReceipt.owner!==owner)throw Error('Start receipt mismatch');
   if(ended){await request('/stop',{session:info.session,owner,reason:stopReason});await exitXR();return;}
-  active=true;settled=performance.now();for(const c of [...controls,'exit'])$(c).disabled=false;$('sessionMode').disabled=true;
+  active=true;settled=performance.now();visibility();if(ended)return;for(const c of [...controls,'exit'])$(c).disabled=false;$('sessionMode').disabled=true;
  }catch(e){stop(String(e));}
 };
 for(const name of controls)$(name).onclick=()=>action(name);
