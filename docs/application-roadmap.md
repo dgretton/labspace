@@ -325,10 +325,14 @@ use end, local waiting, call settlement and content-policy end. The current RPC 
 no per-read cancellation/deadline operation; stopping a wait or closing its connection
 does not complete decoding/copy duties. A later composition needs supported delivery
 ordering and finite invocation handling before admission, without a hidden background
-owner. Next make a bounded A6/N5 disposition for this reduced candidate: established
-decisions, explicit deferrals and missing actual declarations. Consolidation is not
-another independent challenge or permission to implement; only pursue a further paper
-question if a concrete independently answerable one remains.
+owner. The [reduced-candidate disposition](application-review-disposition.md) now
+separates established paper decisions, explicit deferrals and missing actual use,
+content/policy/recipient and deployment declarations. No further independently
+answerable paper question is identified for this candidate under the current scope
+and evidence. Resume on new relevant declarations, a concrete proposal or an explicit
+bounded question; fresh demo input remains first. This consolidation is not another
+independent challenge, full A5/A6/N5 acceptance, user validation or implementation
+authorization. The larger A7 association/sharing/cessation exit remains open.
 
 ### A7. Implement one headless application foundation
 
