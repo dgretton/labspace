@@ -1,0 +1,8 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Arm loop view</title>
+<style>body{font:18px system-ui;background:#101b28;color:#edf5ff;max-width:850px;margin:3rem auto;padding:1rem}button,input,select{font:inherit;margin:.4rem;padding:.6rem}button{background:#214b66;color:white;border:1px solid #6090ad;border-radius:6px}button:disabled{opacity:.45}pre{white-space:pre-wrap}.stale{color:#999}canvas{display:none}label{display:block}</style>
+<h1>Arm loop view</h1><p>Show one left sentinel at a time. Select Arm or Dock explicitly. Use your right hand or right controller for the panel.</p>
+<label>Dock names <input id="names" value="nest,dock-b" maxlength="160"></label>
+<label>Session <select id="sessionMode"><option value="immersive-vr">VR</option><option value="immersive-ar">Passthrough AR (if supported)</option></select></label>
+<label><input type="checkbox" id="bindMoves"> I confirm the selected moves log is measured in this new headset reference.</label>
+<button id="start" disabled>Enter headset and start</button><button id="mode" disabled>Arm / Dock</button><button id="measure" disabled>Measure dock</button><button id="dock" disabled>Next dock</button><button id="target" disabled>Next target</button><button id="stop" disabled>Done</button><button id="exit" disabled>Exit VR</button><button id="export">Export fallback journal</button>
+<pre id="status">Loading…</pre><pre class="stale" id="stale"></pre><canvas id="canvas"></canvas><script type="module" src="./client.mjs"></script></html>

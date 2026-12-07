@@ -10,6 +10,10 @@ implementation follows a review of the foundation. Demo work remains the priorit
 
 ## December 2026 basket-transfer demo
 
+The [arm loop view](demo/arm-view/README.md) streams left-hand joints, fits the
+nominal arm/dock CAD in the headset, and shows grip-to-target error and observed
+move trails. Start here for the December 10 viewing demo.
+
 Start with the [lab-session plan](demo/lab-transfer/PLAN.md),
 [data model critique and record convention](demo/lab-transfer/DATA.md), and
 [draft session manifest](demo/lab-transfer/session.template.json). These prepare the
