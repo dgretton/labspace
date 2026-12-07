@@ -305,6 +305,9 @@ def active_points(records):
     return active
 
 
+ACCEPT_NEEDS_REVIEW_TIP = False  # operator override (Dana 2026-12-07); recorded in output
+
+
 def point_observations(journal, records, tip_path=None, use_plane=False):
     records = active_points(records)
     selected = [
@@ -369,7 +372,7 @@ def point_observations(journal, records, tip_path=None, use_plane=False):
             if (
                 not tip
                 or tip.get("format") != "labspace-webxr-tip-v1"
-                or tip.get("status") != "repeatability_checked"
+                or tip.get("status") not in (("repeatability_checked", "needs_review") if ACCEPT_NEEDS_REVIEW_TIP else ("repeatability_checked",))
                 or tip.get("pose_source") != "webxr-grip"
                 or tip.get("handedness") != row["source"]["handedness"]
                 or tip.get("profiles") != row["source"]["profiles"]
@@ -599,6 +602,7 @@ def main():
         help="Optional known-coordinate geometry; omit to use measured centroid/axes",
     )
     q.add_argument("--tip")
+    q.add_argument("--accept-needs-review-tip", action="store_true", help="Operator accepts a tip that failed the repeatability screen; recorded in the output")
     q.add_argument(
         "--plane",
         action="store_true",
@@ -608,6 +612,8 @@ def main():
     q.add_argument("--nest-offset-m", type=float, nargs=3, default=None)
     q.add_argument("--output", required=True)
     args = p.parse_args()
+    global ACCEPT_NEEDS_REVIEW_TIP
+    ACCEPT_NEEDS_REVIEW_TIP = getattr(args, "accept_needs_review_tip", False)
     if args.action == "pivot":
         if not np.isfinite(args.max_rms_mm) or args.max_rms_mm <= 0:
             raise ValueError("Positive screening threshold required")
@@ -628,6 +634,8 @@ def main():
             args.seating_height_m if args.seating_height_m is not None else 0.0,
             args.nest_offset_m if args.nest_offset_m is not None else (0.0, 0.0, 0.0),
         )
+    if getattr(args, "accept_needs_review_tip", False):
+        value["tip_override"] = {"accepted_needs_review_tip": args.tip, "by": "operator (Dana, 2026-12-07)", "note": "Tip failed the 2 mm repeatability screen (fit 3.3 mm RMS, sweeps 4.05 mm apart); used by explicit decision."}
     with open(args.output, "x") as f:
         json.dump(value, f, indent=2, allow_nan=False)
         f.write("\n")

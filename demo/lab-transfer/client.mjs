@@ -2,6 +2,7 @@ import {FEATURES,pose,transformPoint,calibration,selected,ReferenceGuard} from '
 import {renderer,pointFeedback} from './view.mjs';
 import {PinchIntent,INPUT_POLICY,PanelPinch,PANEL_POLICY} from './interaction.mjs';
 import {BridgeCapture,BRIDGE_POLICY} from './bridge.mjs';
+import {controllerGeometry,trackingWarning} from './controllers.mjs';
 const $=id=>document.getElementById(id);
 const owner=crypto.randomUUID(),referenceId=crypto.randomUUID();
 let info,xr,ref,draw,guard,mode,tip=null,tipHash=null,active=false,ended=false,starting=false,stopReason='',failure=null;
@@ -9,6 +10,11 @@ let timer,pollTimer,began=0,pivotAt=null,lastPivot=-Infinity,featureIndex=0,plan
 let pending=[],packets=[],acknowledged=0,upload=null,journalBytes=0,events=[],lastStatus='',lastFinger=null;
 let captureNotice='No points captured yet';
 let feedbackUntil=0,xrEnded=false,exitPromise=null;
+// Tracking interruptions (Dana 2026-12-07): a hidden/blurred session (e.g. headset jostled, proximity sensor) no
+// longer ends the run. Each one is logged as an event with times and shown on the panel, so the wearer can choose
+// to abort/restart and analysis can check whether the frame changed across it. Not nestbox's bump detection.
+let interruptions=[],hiddenSince=null,guide=[];
+const interruptionWarning=()=>interruptions.length||hiddenSince!==null?`\n!! TRACKING INTERRUPTION x${interruptions.length+(hiddenSince!==null?1:0)} (last ${Math.round((performance.now()-(hiddenSince??interruptions.at(-1).end))/1000)} s ago)\n!! Check views; Done = abort and restart if thorough`:'';
 let sourceIds=new WeakMap(),nextSourceId=0,pivotSource=null,exitFailure=null,startReceipt=null;
 const intent=new PinchIntent(),panelPinch=new PanelPinch();let captured=[],aim={control:null,ready:false},aimAt=-Infinity,planeConfirmUntil=0;
 function clearPanel(){panelPinch.reset();draw?.clearAim();aim={control:null,ready:false};aimAt=-Infinity;}
@@ -155,14 +161,14 @@ function sentinelTick(t,frame,now,head){
   clipEnded(result.end);if(ended)return;
   const clip=bridge.clip,placement=bridge.placement;
   const message=`SENTINEL: ${placement.label}\n${clip?`View ${clip.view_index}: ${clip.count} rows · ${Math.ceil((10000-now+clip.began_ms)/1000)} s`:'Seat sentinel; own left hand out of view'}\n${captureNotice}\nLook at a button; right pinch or right trigger\nRows are operator-associated, not identity proof\nPackets ${acknowledged}/${packets.length}`;
-  status(message);draw(frame,ref,message,joints?joints.map(j=>j.position_m):[],{control:aim.control,armed:aim.ready,buttonLabels:['10 s view','Next site','Done / Stop']});xr.requestAnimationFrame(tick);
+  const shown=message+trackingWarning(frame)+interruptionWarning();status(shown);draw(frame,ref,shown,joints?joints.map(j=>j.position_m):[],{control:aim.control,armed:aim.ready,buttonLabels:['10 s view','Next site','Done / Stop']});xr.requestAnimationFrame(tick);
 }
 function tick(t,frame) {
   if(ended||frame.session!==xr)return;
   try{
     if(!active){draw(frame,ref,'Preparing explicit Start…');xr.requestAnimationFrame(tick);return;}
     const now=performance.now();if(now-began>=info.duration_s*1000){stop('Capture deadline');return;}
-    if(xr.visibilityState!=='visible'){stop('Headset session not visible');return;}
+    if(xr.visibilityState!=='visible'){xr.requestAnimationFrame(tick);return;}
     if(!guard.ready(now)){draw(frame,ref,'Reference settling\nThree seconds without a reset');xr.requestAnimationFrame(tick);return;}
     const head=pose(frame.getViewerPose(ref));aim=head?draw.aim(head,now,buttons().controls):{control:null,ready:false};aimAt=now;if(!head)clearPanel();
     if(bridgeActive){sentinelTick(t,frame,now,head);return;}
@@ -207,14 +213,16 @@ function tick(t,frame) {
     const planeRows=captured.filter(r=>r.feature.startsWith('plane-')),planePoints=planeRows.filter(r=>r.point_m).map(r=>r.point_m);
     const extent=planePoints.length?[0,1,2].map(k=>Math.round(1000*(Math.max(...planePoints.map(p=>p[k]))-Math.min(...planePoints.map(p=>p[k]))))).join(' × '):'0 × 0 × 0';
     if(ended)return;
-    const next=featureIndex<4?`NEXT: ${target()}`:`PLANE: ${planeRows.length}/12${planeRows.length>=12?' · Done or continue':''}`;
+    const gk=featureIndex<4?featureIndex:4+planeRows.length;
+    const next=guide.length?(gk<guide.length?`NEXT ${gk+1}/${guide.length}: ${guide[gk]}`:`GUIDE COMPLETE (${guide.length}) · Bridge or Done`):featureIndex<4?`NEXT: ${target()}`:`PLANE: ${planeRows.length}/12${planeRows.length>=12?' · Done or continue':''}`;
     const feedback=pointFeedback(captured,target(),captureNotice,now<feedbackUntil);
     feedback.title=next;feedback.instruction=mode==='finger'?gesture.reason:tip?'Left stylus · right trigger captures':'Raw grip only · no tip marker';
     feedback.detail=featureIndex<4?'Coarse / provisional points · uncertainty unavailable':`XYZ spread ${extent} mm · count is not accuracy`;
     feedback.controls=`Look at button; ${mode==='finger'?'left pinch or right trigger':'right trigger'}`;
     const message=mode==='pivot'?`Left controller pivot\n${pivotAt===null?'Seat tip; right trigger starts 45 s':`${Math.ceil((45000-now+pivotAt)/1000)} seconds; keep tip seated`}\nLook at Done, wait, right trigger to stop`:`${next}\n${mode==='finger'?gesture.reason:tip?'Left stylus; right trigger captures':'Raw grip only; tip calibration missing'}\n${featureIndex<4?captureNotice:`${planePoints.length?`XYZ spread ${extent} mm`:'No point extent yet'} · count is not accuracy`}\nLook at a button; dwell then ${mode==='finger'?'left pinch or right trigger':'right trigger'}\nPackets ${acknowledged}/${packets.length} · events ${eventAck}/${eventPackets.length}\nUncertainty unavailable · no arm control`;
     $('plane').textContent=performance.now()<planeConfirmUntil?'Confirm switch to plane':'Switch to plane samples';
-    status(message);draw(frame,ref,message,mode==='pivot'?[]:feedback.markers.map(m=>m.point_m),{feedback:mode==='pivot'?null:feedback,control:aim.control,armed:aim.ready,tip:mode==='finger'?rightPosition:null,progress:gesture?.progress??0,...buttons()});xr.requestAnimationFrame(tick);
+    const shown=message+trackingWarning(frame)+interruptionWarning();
+    status(shown);draw(frame,ref,shown,mode==='pivot'?[]:feedback.markers.map(m=>m.point_m),{feedback:mode==='pivot'?null:feedback,control:aim.control,armed:aim.ready,tip:mode==='finger'?rightPosition:null,progress:gesture?.progress??0,...buttons(),geometry:controllerGeometry(frame,ref,tip?.tip_in_grip_m)});xr.requestAnimationFrame(tick);
 
   }catch(e){stop(String(e));}
 }
@@ -225,8 +233,8 @@ $('start').onclick=async()=>{
  for(const id of ['mode','cal','planeFirst'])$(id).disabled=true;
  try{
   if(bridge&&mode==='pivot')throw Error('Bridge plan requires finger or stylus datum mode');
-  xr=await navigator.xr.requestSession('immersive-vr',{requiredFeatures:['local-floor','hand-tracking']});
-  xr.addEventListener('end',()=>{xrEnded=true;$('exit').disabled=true;stop('XR ended');});xr.addEventListener('visibilitychange',()=>{intent.reset(performance.now(),'Visibility changed');clearPanel();event('visibilitychange',{state:xr.visibilityState});if(active&&xr.visibilityState!=='visible')stop('Headset session not visible');});
+  xr=await navigator.xr.isSessionSupported('immersive-ar').then(ok=>ok?navigator.xr.requestSession('immersive-ar',{requiredFeatures:['local-floor','hand-tracking']}):Promise.reject()).catch(()=>navigator.xr.requestSession('immersive-vr',{requiredFeatures:['local-floor','hand-tracking']}));
+  xr.addEventListener('end',()=>{xrEnded=true;$('exit').disabled=true;stop('XR ended');});xr.addEventListener('visibilitychange',()=>{intent.reset(performance.now(),'Visibility changed');clearPanel();event('visibilitychange',{state:xr.visibilityState});if(active&&!ended){const now=performance.now();if(xr.visibilityState!=='visible'&&hiddenSince===null){hiddenSince=now;event('tracking-interruption-begin',{index:interruptions.length+1,state:xr.visibilityState,wallclock_ms:Date.now()});}else if(xr.visibilityState==='visible'&&hiddenSince!==null){interruptions.push({start:hiddenSince,end:now});event('tracking-interruption-end',{index:interruptions.length,duration_ms:now-hiddenSince,wallclock_ms:Date.now()});hiddenSince=null;}}});
   xr.addEventListener('select',e=>{
     if(!active||ended||!guard.ready(performance.now())||xr.visibilityState!=='visible'||performance.now()-aimAt>INPUT_POLICY.max_frame_gap_ms)return;
     const right=[...xr.inputSources].filter(s=>s.handedness==='right'&&(bridgeActive||!s.hand));
@@ -248,4 +256,4 @@ $('start').onclick=async()=>{
 $('capture').onclick=capture;$('plane').onclick=planeMode;$('redo').onclick=undoLast;$('stop').onclick=()=>stop();$('exit').onclick=()=>ended?exitXR():stop('Operator Exit VR');
 $('sentinel').onclick=enterBridge;$('divots').onclick=divotMode;
 $('export').onclick=()=>{const blob=new Blob([JSON.stringify({format:'labspace-browser-journal-v1',session:info,owner,reference_id:referenceId,mode,tip,tipHash,startReceipt,events,eventPackets,eventAck,eventFailure,eventBytes,diagnosticsSuppressed,packets,pending,acknowledged,stopReason,failure,exitFailure,journalBytes},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`lab-points-${info?.session??'unstarted'}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
-try{info=await request('/session');if(info.phase!=='preparing')throw Error('Use a fresh server/run; no rejoin');if(info.bridge_plan)bridge=new BridgeCapture(info.bridge_plan);if(info.tip_calibration){tip=info.tip_calibration;tipHash=info.tip_sha256;if(tip.pose_source!=='webxr-grip'||tip.status!=='repeatability_checked')throw Error('Incompatible server tip calibration');}if(!navigator.xr||!await navigator.xr.isSessionSupported('immersive-vr'))throw Error('Open localhost in the Quest browser');$('start').disabled=false;status(`Ready ${info.session}. Choose mode/calibration, then Enter VR.${bridge?' Bridge plan loaded.':''}`);}catch(e){status(String(e));}
+try{info=await request('/session');try{guide=await (await fetch('/guide.json')).json();}catch{guide=[];}if(guide.length&&$('mode'))$('mode').value='stylus';if(info.phase!=='preparing')throw Error('Use a fresh server/run; no rejoin');if(info.bridge_plan)bridge=new BridgeCapture(info.bridge_plan);if(info.tip_calibration){tip=info.tip_calibration;tipHash=info.tip_sha256;if(tip.pose_source!=='webxr-grip'||tip.status!=='repeatability_checked')throw Error('Incompatible server tip calibration');}if(!navigator.xr||!await navigator.xr.isSessionSupported('immersive-vr'))throw Error('Open localhost in the Quest browser');$('start').disabled=false;status(`Ready ${info.session}. Choose mode/calibration, then Enter VR.${bridge?' Bridge plan loaded.':''}`);}catch(e){status(String(e));}

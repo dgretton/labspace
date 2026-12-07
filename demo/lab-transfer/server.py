@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import hashlib
 import json
 import threading
@@ -27,8 +28,8 @@ def encoded(value):
 
 class Session:
     def __init__(self, output, duration=180, prepare=600, clock=time.monotonic):
-        if not 10 <= duration <= 300 or not 10 <= prepare <= 900:
-            raise ValueError("duration 10–300; preparation 10–900 seconds")
+        if not 10 <= duration <= 900 or not 10 <= prepare <= 900:
+            raise ValueError("duration 10–900; preparation 10–900 seconds")
         self.output = Path(output)
         self.output.mkdir(parents=True, exist_ok=False)
         self.id = str(uuid.uuid4())
@@ -242,6 +243,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/session":
             return self.reply(200, encoded(self.server.state.info()))
+        if self.path == "/guide.json":  # optional ordered display names (Claude 2026-12-07); display only
+            g = os.environ.get("LAB_GUIDE")
+            return self.reply(200, Path(g).read_bytes() if g else b"[]", "application/json")
         files = {
             "/": ("index.html", "text/html"),
             "/client.mjs": ("client.mjs", "text/javascript"),
@@ -249,6 +253,7 @@ class Handler(BaseHTTPRequestHandler):
             "/view.mjs": ("view.mjs", "text/javascript"),
             "/interaction.mjs": ("interaction.mjs", "text/javascript"),
             "/bridge.mjs": ("bridge.mjs", "text/javascript"),
+            "/controllers.mjs": ("controllers.mjs", "text/javascript"),
         }
         if self.path not in files:
             return self.reply(404, b"{}")
