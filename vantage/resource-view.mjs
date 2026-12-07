@@ -19,3 +19,7 @@ export function describe(result){
  const comparison=result.route_comparison;
  return `${comparison?.available?`Probe / hand: ${comparison.angle_deg.toFixed(2)}° · ${comparison.translation_mm.toFixed(1)} mm at Vantage origin (shared errors unqualified)\n`:''}${result.solver_status} · revision ${result.input_revision??result.revision} · ${result.iterations} iterations\nResidual RMS ${(result.rms_m*1000).toFixed(1)} mm · ${result.nullity} unconstrained directions\n${sigma?`Conditional 1σ rotation (deg): ${sigma.slice(0,3).map(v=>(v*180/Math.PI).toFixed(2)).join(', ')}\nConditional 1σ translation at Quest origin (mm): ${sigma.slice(3).map(v=>(v*1000).toFixed(1)).join(', ')}`:'Conditional covariance unavailable'}\nAbsolute accuracy unavailable · no motion approval`;
 }
+export function describeAssignment(a){
+ if(!a)return 'Sites: operator declared';
+ return `Sites: ${a.status.toUpperCase()}${a.relative_margin===null||a.relative_margin===undefined?'':` · heuristic margin ${(a.relative_margin*100).toFixed(1)}%`}\n${a.reason??''}${a.selected?`\n${Object.entries(a.selected).map(([id,site])=>`${id}: ${site}`).join('\n')}`:''}`;
+}

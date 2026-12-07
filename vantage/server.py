@@ -14,9 +14,10 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import numpy as np
+from assignment import POLICY, check_sites, score_assignments
 from model import (
     GUIDE,
-    SITES,
+    JOINTS,
     TRANSFER,
     comparison,
     fit,
@@ -52,16 +53,19 @@ class Session(base.Session):
         if (
             self.config.get("format") != "labspace-vantage-config-v1"
             or self.config.get("alignment_model") != "vantage-conditional-v3"
-            or self.config["sites"] != SITES
         ):
             raise ValueError("Unsupported Vantage configuration/site meaning")
+        self.site_warnings = check_sites(self.config["sites"])
         super().__init__(output, duration, prepare, clock)
         (self.output / "resource-config.json").write_bytes(raw_config)
         (self.output / "estimates").mkdir()
+        (self.output / "assignments").mkdir()
         self.groups = {}
         self.windows = {}
         self.probes = {}
         self.reference = None
+        self.assignment_mode = "declared"
+        self.assignment = None
         self.revision = 0
         self.result = None
         self.solve_error = None
@@ -87,10 +91,12 @@ class Session(base.Session):
             or r.get("type") != "local-floor"
             or not isinstance(r.get("id"), str)
             or r.get("generation") != 0
+            or c.get("site_mode", "declared") not in ("declared", "infer")
         ):
             raise ValueError("Start must bind resource and fresh local-floor reference")
         result = super().start(value)
         self.reference = deepcopy(result["configuration"]["reference"])
+        self.assignment_mode = result["configuration"].get("site_mode", "declared")
         return result
 
     def validate(self, rows):
@@ -105,11 +111,15 @@ class Session(base.Session):
                 raise ValueError("Wrong acquisition session/reference/visibility")
             if r.get("kind") == "hand":
                 if (
-                    r.get("site_id") not in SITES
+                    r.get("site_id") not in self.config["sites"]
                     or not isinstance(r.get("view_id"), str)
                     or len(r["view_id"]) > 100
                 ):
                     raise ValueError("Declared sentinel site/view required")
+                if self.assignment_mode == "infer" and r.get("placement_id") not in [
+                    f"placement-{i + 1}" for i in range(len(self.config["sites"]))
+                ]:
+                    raise ValueError("Explicit bounded placement required")
                 if r["source"]["handedness"] != "left":
                     raise ValueError("Left sentinel required")
                 hand_points(r)
@@ -164,6 +174,9 @@ class Session(base.Session):
                     window = self.windows.setdefault(key, deque(maxlen=21))
                     if window and (
                         r["site_id"] != window[-1]["site_id"]
+                        or r.get("placement_id") != window[-1].get("placement_id")
+                        or r.get("tracking_interruption_count")
+                        != window[-1].get("tracking_interruption_count")
                         or r["source"] != window[-1]["source"]
                         or r["clocks"]["performance_now_ms"]
                         - window[-1]["clocks"]["performance_now_ms"]
@@ -202,6 +215,7 @@ class Session(base.Session):
                             "mean": points.mean(0),
                             "record_ids": [x["id"] for x in window],
                             "clocks": [x["clocks"] for x in window],
+                            "placement_id": r.get("placement_id"),
                         }
                         dirty = True
                 elif r["kind"] == "point":
@@ -230,7 +244,25 @@ class Session(base.Session):
                 "session": self.id,
                 "reference": self.reference,
                 "phase": self.info()["phase"],
-                "result": None if self.reason else self.result,
+                "result": None
+                if self.reason
+                or (
+                    self.assignment_mode == "infer"
+                    and self.result
+                    and self.result["input_revision"] != self.revision
+                )
+                else self.result,
+                "assignment": self.assignment
+                if self.assignment
+                and self.assignment["input_revision"] == self.revision
+                else (
+                    {
+                        "status": "pending",
+                        "reason": "Waiting for current placement scoring",
+                    }
+                    if self.assignment_mode == "infer"
+                    else None
+                ),
                 "busy": self.busy,
                 "error": self.solve_error,
                 "input_revision": self.revision,
@@ -261,12 +293,61 @@ class Session(base.Session):
                 self.busy = True
             started = time.monotonic()
             try:
-                result = solve(
-                    self.config["wire"],
-                    self.config["noise"],
-                    groups,
-                    probes,
-                    cancelled=lambda: self.shutdown.is_set() or self.reason is not None,
+                assignment = None
+                if self.assignment_mode == "infer" and groups:
+                    # Multiple explicit views of a placement replace its current
+                    # scoring window; all earlier rows/claims remain in the archive.
+                    latest = {}
+                    for g in groups:
+                        p = g["placement_id"]
+                        if (
+                            p not in latest
+                            or g["clocks"][-1]["performance_now_ms"]
+                            > latest[p]["clocks"][-1]["performance_now_ms"]
+                        ):
+                            latest[p] = g
+                    selected = list(latest.values())
+                    assignment = score_assignments(
+                        self.config["wire"],
+                        self.config["noise"],
+                        selected,
+                        self.config["sites"],
+                        JOINTS,
+                        cancelled=lambda: (
+                            self.shutdown.is_set() or self.reason is not None
+                        ),
+                    )
+                    assignment.update(
+                        input_revision=revision,
+                        session=self.id,
+                        requested_by=self.owner,
+                        reference=self.reference,
+                        resource_sha256=self.config_hash,
+                        supersedes=self.assignment["input_revision"]
+                        if self.assignment
+                        else None,
+                    )
+                    groups = (
+                        [
+                            {**g, "site": assignment["selected"][g["id"]]}
+                            for g in selected
+                        ]
+                        if assignment["status"] == "assigned"
+                        else []
+                    )
+                result = (
+                    solve(
+                        self.config["wire"],
+                        self.config["noise"],
+                        groups,
+                        probes,
+                        cancelled=lambda: (
+                            self.shutdown.is_set() or self.reason is not None
+                        ),
+                        sites=self.config["sites"],
+                    )
+                    if groups or len(probes) >= 3
+                    else None
                 )
                 if groups and len(probes) >= 3:
                     routes = {
@@ -277,6 +358,7 @@ class Session(base.Session):
                             cancelled=lambda: (
                                 self.shutdown.is_set() or self.reason is not None
                             ),
+                            sites=self.config["sites"],
                         ),
                         "probe": solve(
                             self.config["wire"],
@@ -286,46 +368,60 @@ class Session(base.Session):
                             cancelled=lambda: (
                                 self.shutdown.is_set() or self.reason is not None
                             ),
+                            sites=self.config["sites"],
                         ),
                     }
                     result["route_comparison"] = comparison(
                         routes["probe"], routes["hand"], self.config["wire"]
                     )
                     result["route_estimates"] = routes
-                result.update(
-                    input_revision=revision,
-                    solve_seconds=time.monotonic() - started,
-                    resource_sha256=self.config_hash,
-                    source_groups=[
-                        {k: g[k] for k in ["id", "site", "record_ids", "clocks"]}
-                        for g in groups
-                    ]
-                    + [
-                        {
-                            "id": p["id"],
-                            "site": "probe",
-                            "record_ids": [p["id"]],
-                            "clocks": [p["clocks"]],
-                        }
-                        for p in probes
-                    ],
-                    probe_record_ids=[p["id"] for p in probes],
-                )
+                if result is not None:
+                    result.update(
+                        input_revision=revision,
+                        assignment_revision=revision if assignment else None,
+                        solve_seconds=time.monotonic() - started,
+                        resource_sha256=self.config_hash,
+                        source_groups=[
+                            {k: g[k] for k in ["id", "site", "record_ids", "clocks"]}
+                            for g in groups
+                        ]
+                        + [
+                            {
+                                "id": p["id"],
+                                "site": "probe",
+                                "record_ids": [p["id"]],
+                                "clocks": [p["clocks"]],
+                            }
+                            for p in probes
+                        ],
+                        probe_record_ids=[p["id"] for p in probes],
+                    )
                 with self.lock:
                     self.expire()
                     if not self.reason and not self.shutdown.is_set():
-                        raw_result = base.encoded(result)
-                        if self.estimate_bytes + len(raw_result) > ESTIMATE_LIMIT:
+                        raw_result = base.encoded(result) if result is not None else b""
+                        raw_assignment = base.encoded(assignment) if assignment else b""
+                        if (
+                            self.estimate_bytes + len(raw_result) + len(raw_assignment)
+                            > ESTIMATE_LIMIT
+                        ):
                             self.estimates_exhausted = True
                             raise ValueError(
                                 "64 MiB estimate archive budget reached; raw observations retained, use a fresh run"
                             )
-                        (
-                            self.output / "estimates" / f"{revision:06d}.json"
-                        ).write_bytes(raw_result)
-                        self.estimate_bytes += len(raw_result)
-                        self.result = result
-                        self.solve_error = None
+                        if assignment:
+                            (
+                                self.output / "assignments" / f"{revision:06d}.json"
+                            ).write_bytes(raw_assignment)
+                        if result is not None:
+                            (
+                                self.output / "estimates" / f"{revision:06d}.json"
+                            ).write_bytes(raw_result)
+                        self.estimate_bytes += len(raw_result) + len(raw_assignment)
+                        if revision == self.revision:
+                            self.assignment = assignment
+                            self.result = result
+                            self.solve_error = None
             except Exception as exc:  # noqa: BLE001 - worker boundary records failure and clears delivery
                 with self.lock:
                     self.solve_error = f"{type(exc).__name__}: {exc}"
@@ -353,7 +449,9 @@ class Handler(base.Handler):
                 base.encoded(
                     {
                         "wire": c["wire"],
-                        "sites": SITES,
+                        "sites": c["sites"],
+                        "site_warnings": self.server.state.site_warnings,
+                        "assignment_policy": POLICY,
                         "guide": GUIDE,
                         "config_sha256": self.server.state.config_hash,
                         "wire_sha256": c["wire_sha256"],
@@ -385,6 +483,7 @@ class Handler(base.Handler):
             "point.mjs",
             "view.mjs",
             "interaction.mjs",
+            "controllers.mjs",
         ]:
             return self.reply(
                 200, (TRANSFER / name[7:]).read_bytes(), "text/javascript"

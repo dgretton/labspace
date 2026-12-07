@@ -4,8 +4,11 @@
 <canvas id="overview" width="1050" height="330" aria-label="Front, top and side wireframe projections"></canvas>
 <p id="provenance"></p><p id="circularity" class="warn"></p>
 <h2>Alignment from Nestbox</h2><pre id="alignment">No observation in this session.</pre><pre id="status">Loading resource…</pre>
+<pre id="assignment" class="warn">Sites: operator declared</pre>
 <p>Show one printed LEFT sentinel at the declared site. Keep your own left hand out of view. Right hand or controller operates the world panel. Probe mode uses the selected left controller and the supplied tip. The tip remains needs_review with Dana’s recorded acceptance.</p>
 <label>XR <select id="sessionMode"><option value="immersive-ar">Passthrough AR</option><option value="immersive-vr">VR</option></select></label>
+<label>Sites <select id="siteMode"><option value="declared">Operator declared</option><option value="infer">Infer from distinct placements</option></select></label>
+<p><small>Infer: New view samples the current placement. Placement advances to the next distinct site; use each slot for one physical placement. One placement stays ambiguous. No automatic movement segmentation.</small></p>
 <button id="start" disabled>Enter and Start</button><button id="view" disabled>New hand view</button><button id="site" disabled>Next site</button><button id="mode" disabled>Hand / Probe</button><button id="capture" disabled>Capture point</button><button id="feature" disabled>Next point</button><button id="done" disabled>Done</button><button id="exit" disabled>Exit XR</button><button id="export">Export fallback journal</button>
 <p><small>Explicit Start · finite run · no automatic retry or rejoin · reference reset ends this run. No robot or instrument control.</small></p>
 <details><summary>Geometry authoring residuals</summary><table><thead><tr><th>Feature</th><th>Residual (mm)</th><th>Selection</th></tr></thead><tbody id="residuals"></tbody></table></details>

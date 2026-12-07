@@ -284,7 +284,8 @@ def frame(name):
     )
 
 
-def solve(wire, noise, groups, probes=(), *, cancelled=None):
+def solve(wire, noise, groups, probes=(), *, cancelled=None, sites=None):
+    sites = SITES if sites is None else sites
     contexts = {
         (g["session"], json.dumps(g["reference"], sort_keys=True))
         for g in [*groups, *probes]
@@ -298,7 +299,7 @@ def solve(wire, noise, groups, probes=(), *, cancelled=None):
     template = np.array([wire["sentinel"]["joints_local_m"][n] for n in JOINTS])
     local, observed = [], []
     for g in groups:
-        local.extend(template + SITES[g["site"]])
+        local.extend(template + sites[g["site"]])
         observed.extend(g["mean"])
     for p in probes:
         local.append(p["local"])
@@ -328,7 +329,7 @@ def solve(wire, noise, groups, probes=(), *, cancelled=None):
     block_count = 25 * max(1, len(groups))
     for g in groups:
         for j, name in enumerate(JOINTS):
-            p = template[j] + SITES[g["site"]]
+            p = template[j] + sites[g["site"]]
             d = p - center
             x, y, z = d
             skew_d = np.array([[0, -z, y], [z, 0, -x], [-y, x, 0]])

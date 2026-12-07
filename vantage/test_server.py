@@ -186,6 +186,7 @@ def test_http_resource_modules_and_raw_packet_routes(tmp_path):
             "/shared/point.mjs",
             "/shared/view.mjs",
             "/shared/interaction.mjs",
+            "/shared/controllers.mjs",
         ]:
             conn = http.client.HTTPConnection("127.0.0.1", httpd.server_port, timeout=3)
             conn.request("GET", route)
@@ -261,4 +262,122 @@ def test_live_separate_routes_and_archive_budget_keep_raw_receipts(
         assert state.ingest(raw2) == ack2 and state.ingest(packet(state, rows)) == ack
         assert list((state.output / "estimates").glob("*.json")) == saved
     finally:
+        state.close()
+
+
+def test_inferred_claim_history_and_no_ambiguous_hand_solve(tmp_path):
+    config, g, truth = configuration(tmp_path)
+    state = server.Session(tmp_path / "infer", 30, 10, config=config)
+    try:
+        state.start(
+            {
+                "session": state.id,
+                "owner": "o",
+                "configuration": {
+                    "reference": {"id": "r", "generation": 0, "type": "local-floor"},
+                    "resource_sha256": state.config_hash,
+                    "site_mode": "infer",
+                },
+            }
+        )
+        site_names = list(SITES)
+
+        def submit(placement, actual_site, sequence):
+            shifted = {
+                **g,
+                "mean": g["mean"] + np.asarray(SITES[actual_site]) @ truth[:3, :3].T,
+            }
+            rows = [
+                hand(state, shifted, t + sequence * 3000) for t in range(0, 2001, 100)
+            ]
+            for row in rows:
+                row.update(
+                    view_id=f"view-{placement}", placement_id=f"placement-{placement}"
+                )
+            raw = packet(state, rows, sequence)
+            ack = state.ingest(raw)
+            assert ack["sha256"] == hashlib.sha256(raw).hexdigest()
+            end = time.monotonic() + 10
+            while time.monotonic() < end:
+                e = state.estimate()
+                if (
+                    e["assignment"]
+                    and e["assignment"].get("input_revision") == state.revision
+                ):
+                    return e, raw
+                time.sleep(0.02)
+            pytest.fail(str(state.solve_error))
+
+        first, raw1 = submit(1, site_names[2], 0)
+        assert first["assignment"]["status"] == "ambiguous" and first["result"] is None
+        claim1 = (state.output / "assignments/000001.json").read_bytes()
+        second, raw2 = submit(2, site_names[0], 1)
+        assert second["assignment"]["selected"] == {
+            "view-1": site_names[2],
+            "view-2": site_names[0],
+        }
+        assert second["assignment"]["supersedes"] == 1
+        assert second["result"]["assignment_revision"] == 2
+        np.testing.assert_allclose(
+            second["result"]["T_quest_vantage"], truth, atol=1e-6
+        )
+        assert (state.output / "assignments/000001.json").read_bytes() == claim1
+        assert (state.output / "packets/000000.json").read_bytes() == raw1
+        assert (state.output / "packets/000001.json").read_bytes() == raw2
+        # The wrong raw hint is preserved; only the separate correspondence changes.
+        assert json.loads(raw1)["records"][0]["site_id"] == site_names[0]
+        assert second["result"]["source_groups"][0]["site"] == site_names[2]
+    finally:
+        state.close()
+
+
+def test_custom_declared_grid_is_checked_before_start(tmp_path):
+    config, _, _ = configuration(tmp_path)
+    data = json.loads(config.read_text())
+    data["sites"] = {"a": [0, 0, 0], "b": [1, 0, 0], "c": [2, 0, 0]}
+    config.write_text(json.dumps(data))
+    state = server.Session(tmp_path / "custom", 30, 10, config=config, worker=False)
+    assert any("Repeated displacement" in w for w in state.site_warnings)
+    state.close()
+
+
+def test_stale_worker_result_is_archived_without_current_delivery(
+    tmp_path, monkeypatch
+):
+    import threading
+
+    config, g, _ = configuration(tmp_path)
+    entered = [threading.Event(), threading.Event()]
+    release = [threading.Event(), threading.Event()]
+    original = server.solve
+    calls = []
+
+    def blocked(*args, **kwargs):
+        result = original(*args, **kwargs)
+        i = len(calls)
+        calls.append(i)
+        if i < 2:
+            entered[i].set()
+            assert release[i].wait(5)
+        return result
+
+    monkeypatch.setattr(server, "solve", blocked)
+    state = server.Session(tmp_path / "stale", 30, 10, config=config)
+    try:
+        start(state)
+        state.ingest(packet(state, [hand(state, g, t) for t in range(0, 2001, 100)]))
+        assert entered[0].wait(5)
+        state.ingest(packet(state, [hand(state, g, 2100)], 1))
+        release[0].set()
+        assert entered[1].wait(5)
+        assert (state.output / "estimates/000001.json").exists()
+        assert state.estimate()["result"] is None
+        release[1].set()
+        end = time.monotonic() + 5
+        while state.result is None and time.monotonic() < end:
+            time.sleep(0.02)
+        assert state.result["input_revision"] == 2
+    finally:
+        for event in release:
+            event.set()
         state.close()

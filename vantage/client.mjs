@@ -2,7 +2,9 @@ import {pose,selected} from './shared/point.mjs';
 import {renderer} from './shared/view.mjs';
 import {PanelPinch,INPUT_POLICY,PANEL_POLICY} from './shared/interaction.mjs';
 import {request,ReceiptStream} from './stream.mjs';
-import {overview,wireGeometry,describe,current} from './resource-view.mjs';
+import {ControllerView} from './shared/controllers.mjs';
+import {overview,wireGeometry,describe,current,describeAssignment} from './resource-view.mjs';
+const controllers=new ControllerView();
 const $=id=>document.getElementById(id),owner=crypto.randomUUID(),reference={id:crypto.randomUUID(),type:'local-floor',generation:0};
 const controls=['view','site','mode','capture','feature','done'],pinch=new PanelPinch();
 let resource,info,stream,xr,ref,draw,active=false,ended=false,starting=false,xrEnded=false,exitPromise,exitFailure=null,startReceipt;
@@ -10,11 +12,12 @@ let mode='hand',siteIndex=0,featureIndex=0,viewId=null,viewCount=0,viewStart=0,c
 let began=0,settled=0,lastFrame=null,aim={control:null,ready:false},aimAt=-Infinity,timer,pollTimer,result=null,rows=[],events=[],stopReason='',notice='Choose site, then New view';
 const sources=new WeakMap();let sourceCount=0;
 let interruption=null,interruptionCount=0,lastInterruptionEnd=null;
+let siteMode='declared',assignment=null,missingSince=null,viewRows=0;
 function status(s){$('status').textContent=s;}
 function source(s){if(!sources.has(s))sources.set(s,++sourceCount);return {runtime_id:sources.get(s),handedness:s.handedness,profiles:[...s.profiles],target_ray_mode:s.targetRayMode};}
 function flush(){if(rows.length){const b=rows;rows=[];stream.send(b);}}
 function event(type,extra={}){const r={kind:'event',type,monotonic_ms:performance.now(),wallclock_ms:Date.now(),reference:{...reference},...extra};events.push(r);if(active)stream.send([r]);}
-function clearView(reason){if(viewId)event('view-ended',{view_id:viewId,reason});viewId=null;lastSource=null;lastPositions=null;captureRequested=false;pinch.reset();draw?.clearAim();aim={control:null,ready:false};aimAt=-Infinity;}
+function clearView(reason){if(viewId)event('view-ended',{view_id:viewId,reason});viewId=null;lastSource=null;lastPositions=null;captureRequested=false;missingSince=null;viewRows=0;pinch.reset();draw?.clearAim();aim={control:null,ready:false};aimAt=-Infinity;}
 function warnings(now){
  return interruptionCount?[`TRACKING INTERRUPTION x${interruptionCount} (${interruption?'ongoing':`last ${Math.round((now-lastInterruptionEnd)/1000)} s ago`})`,'Done = abort and restart if thorough']:[];
 }
@@ -25,7 +28,7 @@ function visibility(){
  if(state!=='visible'&&!interruption){
   interruption={index:++interruptionCount,began_ms:now,state};
   flush();event('tracking-interruption-begin',{...interruption});
-  clearView('Tracking interruption');lastFrame=null;notice='Tracking paused; partial view preserved';
+  clearView('Tracking interruption');controllers.reset();lastFrame=null;notice='Tracking paused; partial view preserved';
   if(!ended)status([notice,...warnings(now)].join('\n'));
  }else if(state==='visible'&&interruption){
   event('tracking-interruption-end',{index:interruption.index,state,began_ms:interruption.began_ms,duration_ms:now-interruption.began_ms});
@@ -41,11 +44,11 @@ function action(name){
  if(!visibility()||performance.now()<settled+3000)return;
  pinch.reset();draw.clearAim();
  if(name==='mode'){clearView('Mode changed');mode=mode==='hand'?'probe':'hand';notice=`Mode: ${mode}`;event('mode-selected',{mode});}
- if(name==='site'){clearView('Site changed');siteIndex=(siteIndex+1)%Object.keys(resource.sites).length;notice='Seat sentinel; then New view';event('site-selected',{site_id:site()});}
+ if(name==='site'){clearView('Site/placement changed');siteIndex=(siteIndex+1)%Object.keys(resource.sites).length;notice='Seat sentinel; then New view';event('site-selected',{site_id:site(),placement_id:placement(),site_mode:siteMode});}
  if(name==='view'){
   if(mode!=='hand'){notice='Choose Hand mode first';return;}
   if(viewCount>=12){notice='12 views recorded; Done and use a fresh run';return;}
-  clearView('Explicit new view');viewId=crypto.randomUUID();viewCount++;viewStart=performance.now();notice='View active; move viewpoint while sentinel stays seated';event('view-begin',{view_id:viewId,site_id:site()});
+  clearView('Explicit new view');viewId=crypto.randomUUID();viewCount++;viewStart=performance.now();notice='View active; move viewpoint while sentinel stays seated';event('view-begin',{view_id:viewId,site_id:site(),placement_id:placement(),site_mode:siteMode});
  }
  if(name==='feature'){captureRequested=false;featureIndex=(featureIndex+1)%resource.guide.length;event('feature-selected',{feature:feature()});}
  if(name==='capture'){
@@ -54,6 +57,7 @@ function action(name){
  }
 }
 const site=()=>Object.keys(resource.sites)[siteIndex],feature=()=>resource.guide[featureIndex];
+const placement=()=>`placement-${siteIndex+1}`,siteLabel=()=>siteMode==='infer'?`Placement ${siteIndex+1}/${Object.keys(resource.sites).length} (infer site)`:site();
 function raw(frame,t,s,extra){return {format:'labspace-vantage-acquisition-v1',id:crypto.randomUUID(),session:info.session,reference:{...reference},visibility:xr.visibilityState,tracking_interruption_count:interruptionCount,clocks:{time_origin_ms:performance.timeOrigin,callback_timestamp_ms:t,performance_now_ms:performance.now(),wallclock_ms:Date.now()},source:source(s),viewer:pose(frame.getViewerPose(ref)),...extra};}
 function hand(frame,s){const out=[];for(const [name,space] of s.hand){const p=frame.getJointPose(space,ref),v=pose(p);if(!v||!Number.isFinite(p.radius)||p.radius<=0)return null;out.push({name,...v,radius_m:p.radius});}if(out.length!==25||new Set(out.map(j=>j.name)).size!==25||out.every(j=>j.position_m.every((x,i)=>x===out[0].position_m[i])))return null;return out;}
 async function exitXR(){if(!xr||xrEnded)return;if(exitPromise)return exitPromise;exitPromise=(async()=>{try{await xr.end();xrEnded=true;exitFailure=null;}catch(e){exitFailure=String(e);status(`Exit failed: ${e}. Use Exit XR again.`);}finally{exitPromise=null;$('exit').disabled=xrEnded;}})();return exitPromise;}
@@ -68,8 +72,8 @@ async function stop(reason){
 async function poll(){
  if(ended)return;
  try{const e=await request('/estimate');if(e.session!==info.session)throw Error('Run replaced');if(e.phase==='closed'){if(active)throw Error('Run closed');$('alignment').textContent='Session closed; estimates are historical in its archive.';return;}
-  if(!ended){result=current(e.result,info.session,reference)?e.result:null;$('alignment').textContent=describe(e.result)+`\n${e.busy?'Solving latest observations…':''} ${e.error??''}`;
-  $('details').textContent=e.result?JSON.stringify({reference:e.result.reference,conditional_covariance:e.result.conditional_covariance,residuals:e.result.residuals,source_groups:e.result.source_groups,route_comparison:e.result.route_comparison,route_estimates:e.result.route_estimates},null,2):e.error??'Waiting for a two-second hand window or three noncollinear probe points';}
+  if(!ended){assignment=e.assignment??null;$('assignment').textContent=[...(resource?.site_warnings??[]),describeAssignment(assignment)].join('\n');result=current(e.result,info.session,reference)?e.result:null;$('alignment').textContent=describe(e.result)+`\n${e.busy?'Solving latest observations…':''} ${e.error??''}`;
+  $('details').textContent=JSON.stringify({assignment,...(e.result?{reference:e.result.reference,conditional_covariance:e.result.conditional_covariance,residuals:e.result.residuals,source_groups:e.result.source_groups,route_comparison:e.result.route_comparison,route_estimates:e.result.route_estimates}:{status:e.error??'Waiting for a two-second hand window or three noncollinear probe points'})},null,2);}
  }catch(e){result=null;if(!ended&&active)stop(String(e));else status(String(e));return;}
  if(!ended)pollTimer=setTimeout(poll,1000);
 }
@@ -87,18 +91,23 @@ function tick(t,frame){
   if(lastFrame!==null&&now-lastFrame>250)clearView('Frame gap');lastFrame=now;
   const head=pose(frame.getViewerPose(ref)),ready=now>=settled+3000;
   if(!head)clearView('Viewer missing');
+  const leftSource=selected(xr.inputSources,'finger','left'),leftJoints=head&&leftSource&&hand(frame,leftSource);
   aim=head&&ready?draw.aim(head,now,controls):{control:null,ready:false};aimAt=now;
   const right=selected(xr.inputSources,'finger','right'),rj=right&&head&&hand(frame,right),rm=rj&&Object.fromEntries(rj.map(j=>[j.name,j.position_m]));
   const gate=pinch.update({now,left:rm?{wrist:rm.wrist,thumb:rm['thumb-tip'],index:rm['index-finger-tip']}:null,head,id:right?source(right).runtime_id:null,aim});
   if(gate.action)action(gate.action);if(ended)return;
   if(head&&ready&&mode==='hand'&&viewId){
-   const s=selected(xr.inputSources,'finger','left'),js=s&&hand(frame,s);
-   if(!js){clearView('Sentinel missing/ambiguous');notice='View ended; show selected sentinel and start New view';}
+   const s=leftSource,js=leftJoints;
+   if(!js){
+    if(missingSince===null)missingSince=now;
+    if(now-missingSince>=1000){clearView('Sentinel unavailable for 1 s');notice='View ended; show selected sentinel and start New view';}
+   }
    else{
+    missingSince=null;
     const id=source(s).runtime_id,positions=js.flatMap(j=>j.position_m);
     if(lastSource!==null&&lastSource!==id){clearView('Source replaced');notice='Select sentinel again with New view';}
     else{lastSource=id;if(now-viewStart>=1000&&now-lastSample>=100){const repeat=lastPositions&&positions.every((v,i)=>v===lastPositions[i]);lastPositions=positions;
-     if(!repeat){lastSample=now;rows.push(raw(frame,t,s,{kind:'hand',mode:'sentinel',view_id:viewId,site_id:site(),joints:js}));if(rows.length>=5)flush();}
+     if(!repeat){lastSample=now;viewRows++;rows.push(raw(frame,t,s,{kind:'hand',mode:'sentinel',view_id:viewId,site_id:site(),placement_id:placement(),site_mode:siteMode,joints:js}));if(rows.length>=5)flush();}
     }}
    }
   }
@@ -108,8 +117,11 @@ function tick(t,frame){
    else if(s.handedness!==resource.tip.handedness||JSON.stringify([...s.profiles])!==JSON.stringify(resource.tip.profiles))notice='Controller profiles differ from selected tip';
    else{rows.push(raw(frame,t,s,{kind:'point',mode:'stylus',feature:feature(),raw:{grip:p},tip_sha256:resource.tip_sha256}));flush();notice=`Saved touch ${feature()}`;featureIndex=(featureIndex+1)%resource.guide.length;}
   }
-  const message=`${mode.toUpperCase()} · ${mode==='hand'?site():feature()}\n${viewId?'Hand view active':'Hand view stopped · estimate is last observation'} · ${notice}\n${result?`${result.solver_status}: ${(result.rms_m*1000).toFixed(1)} mm residual RMS`:'Waiting for Nestbox estimate'}\n${ready?'Dwell then right pinch / right trigger':'Reference settling · three seconds'}\nPackets ${stream.acknowledged}/${stream.packets.length}\nConditional model · absolute accuracy unavailable`;
-  const warning=warnings(now);status([message,...warning].join('\n'));draw(frame,ref,message,[],{warnings:warning,controls,buttonLabels:['New view','Next site','Mode','Capture','Next point','Done'],control:aim.control,armed:aim.ready,geometry:head&&ready?wireGeometry(resource.wire,result,info.session,reference):[]});xr.requestAnimationFrame(tick);
+  const description=side=>{const a=[...xr.inputSources].filter(s=>s.handedness===side);return !a.length?'none':a.length>1?`${a.length} sources (ambiguous)`:a[0].hand?(side==='left'?leftJoints:rj)?'hand 25/25 usable joints':'hand unavailable':'controller';};
+  const tracking=`Left: ${description('left')} · Right: ${description('right')}${missingSince!==null?' · SENTINEL DROPOUT':''}`;
+  const message=`${tracking}\n${mode.toUpperCase()} · ${mode==='hand'?siteLabel():feature()}\n${viewId?`Hand view active · ${viewRows} rows`:'Hand view stopped · estimate is last observation'} · ${notice}\n${siteMode==='infer'?describeAssignment(assignment).split('\n')[0]:result?`${result.solver_status}: ${(result.rms_m*1000).toFixed(1)} mm residual RMS`:'Waiting for Nestbox estimate'}\n${ready?'Dwell then right pinch / right trigger':'Reference settling · three seconds'}\nPackets ${stream.acknowledged}/${stream.packets.length} · conditional model`;
+  const visual=head?controllers.update(frame,ref,resource.tip?.tip_in_grip_m):{geometry:[],warnings:[]},warning=[...warnings(now),...visual.warnings];
+  status([message,...warning].join('\n'));draw(frame,ref,message,leftJoints&&ready?leftJoints.map(j=>j.position_m):[],{warnings:warning,controls,buttonLabels:['New view',siteMode==='infer'?'Placement':'Next site','Mode','Capture','Next point','Done'],control:aim.control,armed:aim.ready,geometry:[...(head&&ready?wireGeometry(resource.wire,result,info.session,reference):[]),...visual.geometry]});xr.requestAnimationFrame(tick);
  }catch(e){stop(String(e));}
 }
 $('start').onclick=async()=>{
@@ -118,15 +130,16 @@ $('start').onclick=async()=>{
   const sessionMode=$('sessionMode').value;if(!['immersive-ar','immersive-vr'].includes(sessionMode))throw Error('Choose AR or VR');
   xr=await navigator.xr.requestSession(sessionMode,{requiredFeatures:['local-floor','hand-tracking']});
   xr.addEventListener('end',()=>{xrEnded=true;stop('XR ended');});xr.addEventListener('visibilitychange',()=>visibility());
-  ref=await xr.requestReferenceSpace('local-floor');ref.addEventListener('reset',()=>{result=null;clearView('Reference reset');stop('Reference reset; use a fresh run');});
-  xr.addEventListener('inputsourceschange',()=>{clearView('Sources changed');event('sources-changed');});
+  ref=await xr.requestReferenceSpace('local-floor');ref.addEventListener('reset',()=>{result=null;controllers.reset();clearView('Reference reset');stop('Reference reset; use a fresh run');});
+  xr.addEventListener('inputsourceschange',()=>{controllers.reset();clearView('Sources changed');event('sources-changed');});
   xr.addEventListener('select',e=>{const right=[...xr.inputSources].filter(s=>s.handedness==='right'&&!s.hand);if(active&&visibility()&&performance.now()-aimAt<=250&&right.length===1&&right[0]===e.inputSource&&aim.ready)action(aim.control);});
   const gl=$('canvas').getContext('webgl',{xrCompatible:true,alpha:true});if(!gl)throw Error('WebGL unavailable');await gl.makeXRCompatible();xr.updateRenderState({baseLayer:new XRWebGLLayer(xr,gl)});draw=renderer(gl);
   if(ended){await exitXR();return;}xr.requestAnimationFrame(tick);stream=new ReceiptStream(info.session,owner,r=>stop(r));began=performance.now();timer=setTimeout(()=>stop('Capture deadline'),info.duration_s*1000);
-  startReceipt=await request('/start',{session:info.session,owner,configuration:{format:'labspace-vantage-view-v1',reference:{...reference},resource_sha256:resource.config_sha256,axes:'Native WebXR Y-up metres xyzw',input_policy:INPUT_POLICY,panel_policy:PANEL_POLICY,tracking_interruption_policy:'warn-and-continue-v1',tip_sha256:resource.tip_sha256,tip_needs_review_accepted:resource.tip_accepted}});
+  siteMode=$('siteMode').value;if(!['declared','infer'].includes(siteMode))throw Error('Choose declared or inferred sites');$('site').textContent=siteMode==='infer'?'Next placement':'Next site';
+  startReceipt=await request('/start',{session:info.session,owner,configuration:{format:'labspace-vantage-view-v1',reference:{...reference},resource_sha256:resource.config_sha256,axes:'Native WebXR Y-up metres xyzw',input_policy:INPUT_POLICY,panel_policy:PANEL_POLICY,tracking_interruption_policy:'warn-and-continue-v1',sentinel_dropout_ms:1000,site_mode:siteMode,tip_sha256:resource.tip_sha256,tip_needs_review_accepted:resource.tip_accepted}});
   if(startReceipt.session!==info.session||startReceipt.owner!==owner)throw Error('Start receipt mismatch');
   if(ended){await request('/stop',{session:info.session,owner,reason:stopReason});await exitXR();return;}
-  active=true;settled=performance.now();visibility();if(ended)return;for(const c of [...controls,'exit'])$(c).disabled=false;$('sessionMode').disabled=true;
+  active=true;settled=performance.now();visibility();if(ended)return;for(const c of [...controls,'exit'])$(c).disabled=false;$('sessionMode').disabled=true;$('siteMode').disabled=true;
  }catch(e){stop(String(e));}
 };
 for(const name of controls)$(name).onclick=()=>action(name);

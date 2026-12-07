@@ -35,8 +35,10 @@ pinch or trigger. Matching desktop buttons work too.
    sentinel seated while varying viewpoint. An active view supplies a rolling
    two-second window; a new explicit view preserves the previous window separately.
 3. To move sites, select the new site, seat the sentinel, then start **New view**.
-   At most 12 views are admitted. Missing/ambiguous tracking, source replacement or
-   a frame gap over 250 ms ends that view; start another explicitly.
+   At most 12 views are admitted. Missing/unusable sentinel poses are omitted;
+   a dropout lasting one second ends that view. A shorter dropout can recover
+   within the same view and source. Source replacement, a missing viewer or a
+   frame gap over 250 ms still ends the view; start another explicitly.
 4. **Hand / Probe** switches to the selected left controller stylus. **Capture**
    records one original grip pose for the displayed enclosure feature and advances
    the guide. **Next point** skips/cycles labels; a new touch replaces that label's
@@ -61,6 +63,66 @@ The original deadline runs throughout, including stalled XR callbacks. Desktop
 Done/Exit can end a paused run. A real reference reset, deadline or transport
 failure still ends this viewer and removes its world placement. Arm-view's
 separate reset-continuation behavior is unchanged.
+
+The panel shows left/right source availability, usable hand joints and the actual
+row count in the current view. Admitted live left joints are drawn as crosses.
+Controller axes and the selected stylus guide appear green while tracked and red
+at the last pose when unavailable. Those display guides never become measurements;
+source changes, interruption and reset clear their cached poses.
+
+## Infer sites from distinct placements (132)
+
+Before Start, optionally choose **Infer from distinct placements**. The default
+**Operator declared** path remains available. New view samples the current placement
+slot; **Placement** advances to the next slot. Seat the sentinel at a different
+declared site for each slot. The slots carry no site identity. A new view in a used
+slot replaces that slot's current scoring window, preserving all original rows and
+earlier decisions. Placement segmentation is explicit; moving the hand alone does
+not create a new slot. Keep it seated throughout each view.
+
+Labspace enumerates every injective assignment of the populated slots to the
+configured sites: at most six candidates for this one-to-three-site implementation.
+Each candidate fits the matched joint template and site offsets to the observed
+joint means. It uses the existing anisotropic within-joint scatter, full shared
+view-pose covariance and across-placement shape loading in a common hand-centre
+chart; count inflation avoids independent-repeat precision. Covariance is common
+to candidates, so a distant label cannot win merely by receiving a larger variance.
+The bounded local SciPy fit never reads Nestbox's estimate and never supplies the
+rendered transform. Only the selected correspondences go to Nestbox's normal solve.
+
+The page and VR panel show **pending**, **ambiguous**, **assigned**, **unmatched** or
+**unavailable**. One placement with multiple possible sites stays ambiguous under
+free translation. Ambiguous/unmatched hand groups are withheld from alignment;
+independently sufficient probe data may still produce an estimate. All candidates,
+scores and per-placement residuals are in the details panel. A poor full assignment
+flags the set; it does not blame or silently delete one placement.
+
+`declared-sites-v1` uses explicit **heuristic** gates: weighted residual RMS ≤3 and
+relative best/runner-up score margin ≥0.2. These are provisional interaction choices,
+not calibrated confidence, likelihood ratios or physical-accuracy bounds. Every
+candidate must converge locally within 80 Levenberg–Marquardt evaluations from a
+rigid SVD seed (plus numerical Jacobian calls); otherwise classification is
+unavailable. Local convergence is not proof of a global optimum. Numerical work remains
+cooperatively bounded, not a hard real-time promise. No outlier joints are dropped.
+The fixed template, common seating orientation and declared site set are assumptions;
+an unseated or off-grid hand can still resemble a supported assignment.
+
+Configuration accepts one to three named finite metre offsets in `sites` and warns
+about repeated directed pairwise displacements (comparison tolerance 1e-9 m) and
+coincident sites. The warning is shown before Start. Displacement uniqueness alone
+is not a universal identification guarantee under an unknown rotation; the scorer
+also uses the named joint-template orientation and keeps small-margin cases ambiguous.
+Changing the declared set requires a new configuration/run, never silent live edits.
+
+`assignments/REVISION.json` is an immutable interpretation record: input revision,
+source IDs, session/reference/configuration, algorithm author, reason, policy,
+candidates, selected sites and predecessor decision. Raw `site_id` hints remain
+untouched; `site_mode: infer` marks their uncommitted meaning. Estimate source groups
+name the selected sites and `assignment_revision`; a newer raw selection suppresses
+the old inferred placement until current scoring finishes. Stale worker results are
+archived but cannot replace newer delivery. Assignment and estimate bytes share the
+64 MiB derived archive limit. This is local research history, not a new managed
+grant, generic factor-revision service or physical-identity system.
 
 When hand and at least three non-collinear probe correspondences exist, each saved
 revision includes combined, hand-only and probe-only solves plus their disagreement.
@@ -181,10 +243,11 @@ variable bindings**. Reassigning a point to another landmark is not automaticall
 supported as that same interpretation. It is a working set, not a durable
 actor/reason/group-history API. Labspace must preserve correspondence claims and
 active manifests separately; generic changes need an actual supported representation.
-The present viewer uses **explicit site/view selection** and retains its source
-manifest per estimate. Automatic placement segmentation/categorization, revisable
-placement claims, group retraction/history and a generic Nestbox inspector are
-not implemented by this first Vantage view. No counterfactual service was built.
+The present viewer supports explicit declared sites and the bounded placement
+assignment above, retaining raw observations and separate assignment revisions.
+Automatic movement segmentation, arbitrary group retraction/editing and a generic
+Nestbox history/inspector API remain unimplemented. Addendum 3 makes a generic
+counterfactual service unnecessary for this use case; none was built.
 
 ## Verification
 
