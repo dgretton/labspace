@@ -25,6 +25,8 @@ def vector(p):
 
 
 class Session(base.Session):
+    MAX_DURATION = 300  # Collector extension does not change this viewer budget.
+
     def __init__(self, *args, moves=None, docks_from=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.moves = Path(moves).resolve() if moves else None

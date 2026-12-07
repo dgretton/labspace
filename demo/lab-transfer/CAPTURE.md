@@ -38,6 +38,57 @@ arming from measuring-tip capture, adds bounded gaze grace, confirmed early Plan
 selection and Back to divots. New fixtures pass; hardware usability of these fixes
 is still pending. The failed archive is preserved without relabelling or fitting.
 
+## December 7 collector update (129)
+
+The supplied three-site run has 88 matching packet receipts and 40 matching event
+receipts: four stylus divots, twelve plane samples and 708 sentinel rows in eight
+completed clips (three front, three rear, two track 4). Its final state reports
+88/88 acknowledged, zero pending and no transport/exit failure; it stopped on
+`visible-blurred` after the clips. The archive contains raw grip points without a
+loaded tip. The reported pooled tip, fitted datum and site comparisons were not
+supplied as files and were not recomputed here. They remain reported results,
+not independent accuracy or proof of physical identity. Original files are preserved.
+
+The collector now prefers passthrough (`immersive-ar`) with a VR fallback. Start
+records the selected `xr_mode` and any fallback reason; both require local-floor
+and hand tracking. Controller grip axes and the stylus guide are green for a usable
+pose, red at that source's last usable pose when its current pose is unavailable
+or emulated. The panel says **TRACKING LOST**; this is an API observation, not a
+physical-cause diagnosis. Reset/source replacement/ambiguity clears that display
+cache. Without a loaded calibration, the rounded guide supplied in the local patch
+is labelled **Reported tip guide only; capture calibration missing**. It never
+creates a measured point. A compatible loaded calibration supplies the guide instead.
+
+Hidden or blurred visibility pauses measurements and clears armed captures and
+panel actions, while keeping the original run deadline. Begin/end events retain
+index, state, wallclock and monotonic times, duration and reference; each subsequent
+raw row carries the interruption count. The persistent world-panel warning reads
+**TRACKING INTERRUPTION xN** and **Done = abort and restart if thorough**. No absent
+measurement is fabricated. An active sentinel clip ends as interrupted, preserving
+its partial rows; another clip requires an explicit action. An interrupted pivot
+cannot later pass as complete: retain it and use a fresh run for a complete sweep.
+A reference reset after acquisition still ends the collector. Visibility return is
+not evidence that physical alignment stayed unchanged; inspect views and interruption
+events in post-analysis. The interpreters retain these events in their output.
+This behavior is separate from Nestbox's bump detection and from arm-view's current
+visibility-stop/reset-continuation policy.
+
+`--seconds 900` is now supported for datum plus multiple sites; the default remains
+180 seconds. Byte budgets, explicit Start, no rejoin/retry and the independent
+deadline timer remain. The arm viewer keeps its own 300-second maximum.
+
+For an explicitly accepted `needs_review` WebXR tip, offline interpretation accepts:
+
+```sh
+python3 fit.py nest RUN --tip SELECTED-TIP.json --accept-needs-review-tip --output NEW-CENTRE.json
+```
+
+The same flag is available to `bridge.py` for its datum interpretation. It records
+the actual selected tip's hash/revision/status and explicit override; it does not
+rewrite the tip or claim a repeatability pass. Type, handedness/profile, finite
+geometry and reference checks remain. This is an offline override only: page-loaded
+calibrations still require `repeatability_checked`; raw grip capture remains available.
+
 ## Start on windflower locally
 
 Use the existing labspace checkout and Python environment. Preserve its uncommitted
@@ -53,7 +104,7 @@ Output must name a new directory. The server binds loopback. The example explici
 default remains 18773 for compatibility; inspect local use and select a free port
 explicitly, without stopping an unrelated process. The optional camera demo uses 18772. It waits up to 600 seconds for explicit Start;
 only successful XR/reference/WebGL setup followed by Start begins the 180 seconds.
-The limits can be configured within 10–900 preparation and 10–300 capture seconds.
+The limits can be configured within 10–900 preparation and 10–900 capture seconds.
 Inspect the current USB transport/serial/model and reverse mappings locally first:
 
 ```sh
@@ -207,7 +258,7 @@ receipts, errors and raw poses. A failed connection cannot stream data it never
 received. Event failure ends acquisition; there is no automatic retry or rejoin.
 Startup failure before Start can also require the fallback export.
 
-Measurement deadlines remain unchanged. Only diagnostics have a ten-second closing
+The selected measurement deadline never renews, including during a tracking interruption. Only diagnostics have a ten-second closing
 grace; it cannot renew capture or admit late measurements. Packet JSON is capped at
 2 MiB, browser retained packet JSON at 32 MiB and server received JSON at 64 MiB.
 Events have a 256 KiB body / 2 MiB stream budget. These are serialized-byte limits,

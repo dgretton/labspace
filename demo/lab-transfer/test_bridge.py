@@ -9,10 +9,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import numpy as np
-
 import bridge
 import fit
+import numpy as np
 from bridge_plan import validate_plan
 from server import Session, encoded
 
@@ -157,6 +156,38 @@ class BridgeTests(unittest.TestCase):
                     },
                 }
             )
+
+    def test_explicit_stylus_override_reaches_datum_without_changing_tip(self):
+        tip = {
+            "format": "labspace-webxr-tip-v1",
+            "pose_source": "webxr-grip",
+            "handedness": "left",
+            "profiles": ["fixture"],
+            "status": "needs_review",
+            "revision": "synthetic",
+            "tip_in_grip_m": [0, 0, 0],
+        }
+        tip_path = self.path.parent / "tip.json"
+        tip_path.write_text(json.dumps(tip))
+        for row in self.rows:
+            if row["kind"] == "point":
+                point = row["raw"]["joints"][0]["position_m"]
+                row.update(
+                    mode="stylus",
+                    raw={
+                        "grip": {"position_m": point, "quaternion_xyzw": [0, 0, 0, 1]}
+                    },
+                )
+                row["source"]["handedness"] = "left"
+        self.save()
+        with self.assertRaises(ValueError):
+            bridge.bridge(self.path, ["c0", "c1"], tip_path)
+        result = bridge.bridge(
+            self.path, ["c0", "c1"], tip_path, accept_needs_review_tip=True
+        )
+        self.assertTrue(result["datum"]["tip_override"]["accepted_needs_review_tip"])
+        self.assertEqual(json.loads(tip_path.read_text()), tip)
+        self.assertFalse(result["accepted_for_motion"])
 
     def save(self):
         event_packets = [

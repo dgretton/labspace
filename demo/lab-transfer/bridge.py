@@ -12,7 +12,6 @@ from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
-
 from bridge_plan import validate_plan
 from fit import active_points, digest, measured_center, read_journal, rotation, xyz
 
@@ -66,7 +65,7 @@ def clip_list(path):
     return [e["clip"] for e in events_for(journal) if e["type"] == "sentinel-clip-end"]
 
 
-def bridge(path, selected_clips, tip=None):
+def bridge(path, selected_clips, tip=None, *, accept_needs_review_tip=False):
     if len(selected_clips) < 2 or len(set(selected_clips)) != len(selected_clips):
         raise ValueError("Select at least two distinct complete viewpoint clips")
     journal, records = read_journal(path)
@@ -90,7 +89,12 @@ def bridge(path, selected_clips, tip=None):
     active_ids = [r["id"] for r in active_points(records)]
     if begin["datum_point_ids"] != active_ids:
         raise ValueError("Datum selection changed across bridge")
-    datum = measured_center(path, tip_path=tip, use_plane=True)
+    datum = measured_center(
+        path,
+        tip_path=tip,
+        use_plane=True,
+        accept_needs_review_tip=accept_needs_review_tip,
+    )
     reference = datum["target"]
     if (
         begin["reference"] != reference
@@ -265,6 +269,7 @@ def main():
     parser.add_argument("journal", type=Path)
     parser.add_argument("--clip", action="append", default=[])
     parser.add_argument("--tip", type=Path)
+    parser.add_argument("--accept-needs-review-tip", action="store_true")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     if not args.clip:
@@ -272,7 +277,12 @@ def main():
         return
     if not args.output:
         parser.error("--output NEW.json required for selected clips")
-    result = bridge(args.journal, args.clip, args.tip)
+    result = bridge(
+        args.journal,
+        args.clip,
+        args.tip,
+        accept_needs_review_tip=args.accept_needs_review_tip,
+    )
     with args.output.open("x") as f:
         json.dump(result, f, indent=2, allow_nan=False)
         f.write("\n")

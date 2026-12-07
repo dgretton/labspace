@@ -24,6 +24,7 @@ export function paintPanel(ctx,message,ui={}){
   }else{
     ctx.fillStyle='#f2f7ff';ctx.font='31px sans-serif';message.split('\n').slice(0,6).forEach((s,i)=>ctx.fillText(s,24,40+i*43,974));
   }
+  if(ui.warnings?.length){ctx.fillStyle='#541c20';ctx.fillRect(0,211,1024,88);ctx.fillStyle='#fff0c8';ctx.font='23px sans-serif';ui.warnings.slice(0,3).forEach((s,i)=>ctx.fillText(s,24,235+i*27,974));}
   if(ui.staleText){ctx.fillStyle='#999';ctx.font='24px sans-serif';ctx.fillText(ui.staleText,24,280,974);}
   ctx.font='31px sans-serif';
   const controls=ui.controls??['redo','plane','done'],width=1024/controls.length;
@@ -49,7 +50,7 @@ export function renderer(gl) {
     const layer=frame.session.renderState.baseLayer;gl.bindFramebuffer(gl.FRAMEBUFFER,layer.framebuffer);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     const viewer=frame.getViewerPose(ref);if(!viewer)return;
     const head=pose(viewer);if(!head)return;const model=anchor.update(head,performance.now());if(!model)return;
-    const key=JSON.stringify([message,ui.control,ui.armed,ui.feedback,ui.buttonLabels,ui.controls,ui.staleText]);
+    const key=JSON.stringify([message,ui.control,ui.armed,ui.feedback,ui.buttonLabels,ui.controls,ui.staleText,ui.warnings]);
     if(key!==previous) {paintPanel(ctx,message,ui);
       gl.bindTexture(gl.TEXTURE_2D,tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,panel);previous=key;}
     const labelled=(ui.markers??ui.feedback?.markers??[]).filter(m=>m.label).map((m,i)=>({...m,tex:labelTexture(m.label,i)}));

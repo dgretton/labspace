@@ -1,12 +1,13 @@
 <!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lab points</title><style>body{font:18px system-ui;max-width:800px;margin:2em auto;padding:1em;background:#11202c;color:#eef6fc}button,select,input{font:inherit;padding:.6em;margin:.3em}button{cursor:pointer}pre{white-space:pre-wrap}canvas{display:none}a{color:#9bddff}</style>
 <h1>Nest and plane points</h1>
+<p>Passthrough is preferred when available, with a visible VR fallback recorded at Start. Hidden or blurred sessions pause measurements and keep the original deadline; a persistent interruption warning remains after return. A reference reset still ends a run after acquisition. Done aborts the run when you choose to restart.</p>
 <p>Quest 2 · windflower USB · one fresh reference. Four divots are ordered as seen facing the Vantage: front-left, front-right, back-right, back-left. “Front” is toward its door. Raw poses are always retained.</p>
 <label>Mode <select id="mode"><option value="stylus">Left controller stylus</option><option value="finger" selected>Right index, coarse visual</option><option value="pivot">Left controller pivot sweep (45 seconds)</option></select></label>
 <p><label>Optional matching WebXR tip calibration <input type="file" id="cal" accept=".json"></label></p>
 <p>Without a matching calibration, stylus captures retain raw grip poses only. Old OVR/Unity probe offsets cannot be used directly. In pivot mode keep the tip seated, then press the right controller trigger to begin the sweep.</p>
-<button id="start" disabled>Enter VR and start</button><button id="capture" disabled>Capture next point</button><button id="redo" disabled>Redo last point</button><button id="plane" disabled>Switch to plane samples</button><button id="stop" disabled>Stop</button>
-<button id="exit" disabled>Exit VR</button><button id="export">Save browser journal</button>
+<button id="start" disabled>Enter XR and start</button><button id="capture" disabled>Capture next point</button><button id="redo" disabled>Redo last point</button><button id="plane" disabled>Switch to plane samples</button><button id="stop" disabled>Stop</button>
+<button id="exit" disabled>Exit XR</button><button id="export">Save browser journal</button>
 <button id="sentinel" disabled>Begin sentinel bridge</button>
 <button id="divots" disabled>Back to unfinished divots</button>
 <p>With a locally supplied bridge plan: capture all four divots and at least three plane points, then choose Bridge. Seat the printed sentinel at the named site and keep your own left hand out of view. In this phase, look at 10 s view, Next site or Done, dwell, then pinch your right hand or press the right controller trigger. Each view is bounded; nothing starts automatically after a move. Raw joints and viewer poses are retained. No physical identity recognition, calibrated template or arm control is claimed.</p>

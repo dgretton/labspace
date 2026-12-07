@@ -150,6 +150,8 @@ def pivot_samples(journal, rows):
         e["type"] == "pivot-complete" for e in journal["events"]
     ):
         raise ValueError("Pivot sweep must complete without interruption")
+    if any(e["type"] == "pivot-interrupted" for e in journal["events"]):
+        raise ValueError("Pivot sweep was interrupted; use a fresh complete sweep")
     rows = [r for r in rows if r["kind"] == "pivot"]
     if len(rows) < 100:
         raise ValueError("Insufficient pivot samples")
@@ -305,7 +307,9 @@ def active_points(records):
     return active
 
 
-def point_observations(journal, records, tip_path=None, use_plane=False):
+def point_observations(
+    journal, records, tip_path=None, use_plane=False, *, accept_needs_review_tip=False
+):
     records = active_points(records)
     selected = [
         [r for r in records if r.get("kind") == "point" and r.get("feature") == n]
@@ -369,7 +373,12 @@ def point_observations(journal, records, tip_path=None, use_plane=False):
             if (
                 not tip
                 or tip.get("format") != "labspace-webxr-tip-v1"
-                or tip.get("status") != "repeatability_checked"
+                or tip.get("status")
+                not in (
+                    ("repeatability_checked", "needs_review")
+                    if accept_needs_review_tip
+                    else ("repeatability_checked",)
+                )
                 or tip.get("pose_source") != "webxr-grip"
                 or tip.get("handedness") != row["source"]["handedness"]
                 or tip.get("profiles") != row["source"]["profiles"]
@@ -389,14 +398,34 @@ def point_observations(journal, records, tip_path=None, use_plane=False):
     return rows, np.array(observed)
 
 
-def nest(journal_path, geometry_path, tip_path=None):
+def tip_decision(journal, rows, tip_path, accepted):
+    if not accepted:
+        return None
+    tip = json.loads(Path(tip_path).read_text()) if tip_path else journal.get("tip")
+    if rows[0]["mode"] != "stylus" or not tip:
+        raise ValueError("Tip override requires a selected stylus calibration")
+    return {
+        "requested": True,
+        "accepted_needs_review_tip": tip["status"] == "needs_review",
+        "original_status": tip["status"],
+        "calibration_revision": tip.get("revision"),
+        "calibration_sha256": digest(tip_path) if tip_path else journal.get("tipHash"),
+        "source": str(tip_path) if tip_path else "journal Start calibration",
+        "by": "explicit operator/caller override",
+        "note": "Status and source remain unchanged; this is not a repeatability pass or motion acceptance.",
+    }
+
+
+def nest(journal_path, geometry_path, tip_path=None, *, accept_needs_review_tip=False):
     journal, records = read_journal(journal_path)
     g = json.loads(Path(geometry_path).read_text())
     if g.get("units") != "m" or not g.get("frame") or not g.get("revision"):
         raise ValueError("Declare geometry frame, revision and metre units")
     names = DIVOTS
     local = np.array([xyz(g["points"][n]) for n in names])
-    rows, observed = point_observations(journal, records, tip_path)
+    rows, observed = point_observations(
+        journal, records, tip_path, accept_needs_review_tip=accept_needs_review_tip
+    )
     # Three declared points define the provisional pose; fourth is not used to fit it.
     transform = rigid(local[:3], observed[:3])
     predicted = local @ transform[:3, :3].T + transform[:3, 3]
@@ -418,6 +447,13 @@ def nest(journal_path, geometry_path, tip_path=None):
         "input_source": "server-protocol-manifest; received records only"
         if Path(journal_path).is_dir()
         else "browser-journal-bytes",
+        "tracking_interruptions": [
+            e
+            for e in journal.get("events", [])
+            if e.get("type")
+            in ("tracking-interruption-begin", "tracking-interruption-end")
+        ],
+        "tip_override": tip_decision(journal, rows, tip_path, accept_needs_review_tip),
         "tip_calibration_sha256": digest(tip_path)
         if tip_path
         else journal.get("tipHash"),
@@ -454,9 +490,17 @@ def measured_center(
     use_plane=False,
     seating_height_m=0.0,
     nest_offset_m=(0.0, 0.0, 0.0),
+    *,
+    accept_needs_review_tip=False,
 ):
     journal, records = read_journal(journal_path)
-    rows, observed = point_observations(journal, records, tip_path, use_plane)
+    rows, observed = point_observations(
+        journal,
+        records,
+        tip_path,
+        use_plane,
+        accept_needs_review_tip=accept_needs_review_tip,
+    )
     points = observed[:4]
     centre = points.mean(axis=0)
     right = ((points[1] - points[0]) + (points[2] - points[3])) / 2
@@ -569,6 +613,13 @@ def measured_center(
         "input_source": "server-protocol-manifest; received records only"
         if Path(journal_path).is_dir()
         else "browser-journal-bytes",
+        "tracking_interruptions": [
+            e
+            for e in journal.get("events", [])
+            if e.get("type")
+            in ("tracking-interruption-begin", "tracking-interruption-end")
+        ],
+        "tip_override": tip_decision(journal, rows, tip_path, accept_needs_review_tip),
         "tip_calibration_sha256": digest(tip_path)
         if tip_path
         else journal.get("tipHash"),
@@ -600,6 +651,11 @@ def main():
     )
     q.add_argument("--tip")
     q.add_argument(
+        "--accept-needs-review-tip",
+        action="store_true",
+        help="Explicitly accept the selected needs_review WebXR tip; record the decision without changing its status",
+    )
+    q.add_argument(
         "--plane",
         action="store_true",
         help="Use same-journal plane samples for the normal (measured-centre mode only)",
@@ -619,7 +675,12 @@ def main():
             or args.nest_offset_m is not None
         ):
             p.error("Plane/offset options apply only when geometry is omitted")
-        value = nest(args.journal, args.geometry, args.tip)
+        value = nest(
+            args.journal,
+            args.geometry,
+            args.tip,
+            accept_needs_review_tip=args.accept_needs_review_tip,
+        )
     else:
         value = measured_center(
             args.journal,
@@ -627,6 +688,7 @@ def main():
             args.plane,
             args.seating_height_m if args.seating_height_m is not None else 0.0,
             args.nest_offset_m if args.nest_offset_m is not None else (0.0, 0.0, 0.0),
+            accept_needs_review_tip=args.accept_needs_review_tip,
         )
     with open(args.output, "x") as f:
         json.dump(value, f, indent=2, allow_nan=False)

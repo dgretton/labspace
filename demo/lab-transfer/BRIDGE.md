@@ -12,8 +12,10 @@ retaining plane samples. Bridge is a separate button once all four divots exist,
 and still requires at least three plane samples. Panel selection uses a bounded
 gaze latch independent of the measuring fingertip; a right controller can operate
 panel UI in finger mode without substituting its grip as a measurement. See
-[CAPTURE.md](CAPTURE.md) for the controls and their saved policy. These fixes have
-fixture evidence only; no successful physical bridge clip is established yet.
+[CAPTURE.md](CAPTURE.md) for the controls and their saved policy. The December 7 supplied archive now contains eight completed clips at three sites;
+its source/receipt accounting and the new interruption behavior are in
+[CAPTURE.md](CAPTURE.md#december-7-collector-update-129). This does not verify
+every control or establish physical accuracy.
 
 ## Prepare locally on windflower
 
@@ -29,12 +31,12 @@ Use the existing environment and selected Quest 2/windflower USB route from
 
 ```sh
 cd /path/to/labspace/demo/lab-transfer
-python3 server.py --output /path/to/new-run --port 18774 --seconds 300 \
+python3 server.py --output /path/to/new-run --port 18774 --seconds 900 \
   --bridge-plan /path/to/declared-placements.json
 ```
 
 The exact plan bytes/hash are retained in the server directory and the parsed
-declaration is saved at Start. The 300-second example is the existing maximum
+declaration is saved at Start. The 900-second example is the maximum
 session budget, not a renewable timer. Preparation and explicit Start are unchanged.
 Use finger or compatible WebXR stylus datum mode; pivot mode is a separate run.
 Neither an old measured pose nor the synthetic leveled pose is loaded as this
@@ -71,7 +73,11 @@ session's datum. No physical capture starts until the wearer explicitly starts.
    entry for a reseating at the same site. At the last site, Next site only reports
    that the plan is complete; extra views remain possible. **Done** ends the session.
 
-A reference reset after any datum acquisition ends the entire session. No datum
+Hidden/blurred visibility now interrupts only the current clip and pauses acquisition;
+the run and original deadline remain. After return, start a new view explicitly.
+The warning and timed interruption events remain for post-analysis; visibility
+return does not prove reference continuity. A reference reset after any datum
+acquisition ends the entire session. No datum
 or sentinel observations are joined across it. Session deadlines, exact-byte
 receipts, byte budgets and fallback export remain as in CAPTURE.md. A clip timer
 cannot extend capture. A dead XR callback is still bounded by the independent
@@ -101,7 +107,9 @@ python3 bridge.py /path/to/completed-run --clip FIRST-ID --clip SECOND-ID \
 A preserved browser journal is also accepted, including locally retained records;
 that does not assert hub delivery. Add `--tip NEW-TIP.json` for compatible raw-grip
 datum interpretation only if the physical controller/attachment stayed unchanged.
-Output is create-only. The interpreter checks explicit bridge/clip declarations,
+An explicitly accepted `needs_review` tip additionally requires
+`--accept-needs-review-tip`; its original status and the actual override are recorded
+in the nested datum result. Output is create-only. The interpreter checks explicit bridge/clip declarations,
 source/reference/time boundaries, counts, raw event consistency and available
 receipts. Incomplete/corrupt server directories and selected interrupted clips are
 refused. It derives the datum from **this journal's** four divots and plane samples,

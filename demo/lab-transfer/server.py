@@ -26,9 +26,13 @@ def encoded(value):
 
 
 class Session:
+    MAX_DURATION = 900
+
     def __init__(self, output, duration=180, prepare=600, clock=time.monotonic):
-        if not 10 <= duration <= 300 or not 10 <= prepare <= 900:
-            raise ValueError("duration 10–300; preparation 10–900 seconds")
+        if not 10 <= duration <= self.MAX_DURATION or not 10 <= prepare <= 900:
+            raise ValueError(
+                f"duration 10–{self.MAX_DURATION}; preparation 10–900 seconds"
+            )
         self.output = Path(output)
         self.output.mkdir(parents=True, exist_ok=False)
         self.id = str(uuid.uuid4())
@@ -249,6 +253,7 @@ class Handler(BaseHTTPRequestHandler):
             "/view.mjs": ("view.mjs", "text/javascript"),
             "/interaction.mjs": ("interaction.mjs", "text/javascript"),
             "/bridge.mjs": ("bridge.mjs", "text/javascript"),
+            "/controllers.mjs": ("controllers.mjs", "text/javascript"),
         }
         if self.path not in files:
             return self.reply(404, b"{}")
