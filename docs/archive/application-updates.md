@@ -1,8 +1,10 @@
+Non-binding exploration, archived 2026-12-07; not a gate or contract.
+
 # Application update and recovery boundaries
 
 2026-12-06, checkpoint 116. A5 paper case following the
-[connection review](application-connections.md), [platform roles](application-platforms.md)
-and [lifecycle ownership](application-lifecycle.md). These are admission requirements
+[connection review](../application-connections.md), [platform roles](../application-platforms.md)
+and [lifecycle ownership](../application-lifecycle.md). These are admission requirements
 for a future deployment, not an installer, migration procedure, backup command or
 permission to replace a running service. A5 remains open.
 
@@ -47,7 +49,7 @@ automatically replace S, and neither role may bypass the other's public boundary
 These roles describe responsibility, not a new administrative inventory exposed to
 P. Migration/recovery evidence must be available to the appropriately authorized
 operator without disclosing private inputs, hidden identities or counts to a
-result-only reader. The [existing control evidence](../../nestbox-ng/docs/design/gui-control-evidence.md)
+result-only reader. The [existing control evidence](../../../nestbox-ng/docs/design/gui-control-evidence.md)
 still limits what current status, cleanup and recovery calls can establish.
 
 ## Evidence required before admitting a replacement
@@ -78,13 +80,13 @@ stopping new work can leave durable duties pending for supported recovery.
 | W crashed before draining or cannot be accounted for | Leave duties pending. Use the profile's explicit recovery only with its required stopped/private-cache evidence and authority. If those prerequisites cannot be established, refuse to claim recovery. | OS-lock release proves no completion of durable duties. A new runtime directory or another device cannot stand in for the old holder. The operator must not fabricate a work-stopped assertion. |
 | Read after the changes | P performs supported scoped reads and operation-specific recovery. W's actual-use evidence, when permitted, comes from the consumer boundary. | A later R/C2 success is historical and cannot replace C3. A new client or service cannot declare W current or cleaned up, reopen acquisition or repeat a physical command. |
 
-The [current reference service](../../nestbox-ng/docs/design/reference-service.md)
+The [current reference service](../../../nestbox-ng/docs/design/reference-service.md)
 already requires one service to open its configured local database, forbids competing
 writable authorities and preserves durable state across supported restart. The
 managed caller must drain local calls before releasing its process guard; death
 releases the OS lock, not duties. These are existing profile limits, not an online
 upgrade protocol.
-The [installation documentation](../../nestbox-ng/docs/design/reference-installation.md)
+The [installation documentation](../../../nestbox-ng/docs/design/reference-installation.md)
 names its schema-4 change as a distinct deployment operation. It does not offer
 arbitrary backward migration or hot replacement. No existing installation, database
 or runtime was opened or modified in this review.
@@ -97,7 +99,7 @@ This case defines neither an automatic failover path nor a new worker migration 
 ## Migration, backup and restore are separate claims
 
 A representation migration identifies its source and mapping as required by the
-[record review](application-records.md). It may create a new representation where
+[record review](../application-records.md). It may create a new representation where
 policy allows; it cannot rewrite raw observations or an issued answer, silently
 select the migrated candidate, or invent physical evidence. Preserving an original
 is also subject to its content policy, not an unconditional retention instruction.

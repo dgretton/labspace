@@ -1,3 +1,5 @@
+> December 7 direction supersedes the paper review sequence: implementation is authorized. Any A5/A6/N5 gates, user-validation-before-build requirements, separate implementation authorization or missing-declaration tables here are historical exploration, not prerequisites to building. Use the journeys and working code; actual service contracts retain their scope.
+
 # Platform roles and trust boundaries
 
 2026-12-05, checkpoint 113. A5 paper review following

@@ -1,3 +1,5 @@
+Non-binding exploration, archived 2026-12-07; not a gate or contract.
+
 # Metadata retention for the first research slice
 
 2026-12-06, checkpoint 123. Paper policy requirement for the
@@ -187,12 +189,12 @@ distinct, and no output-grant editing or selection recovery is introduced.
 
 ## Evidence and next decision
 
-This proposal reuses the [record](application-records.md),
-[sharing](application-sharing.md), [update/restore](application-updates.md) and
-[connection](application-connections.md) boundaries, with the
-[RC](../../nestbox-ng/docs/design/reference-contributions.md),
-[RI](../../nestbox-ng/docs/design/reference-input-custody.md) and
-[RP](../../nestbox-ng/docs/design/reference-publications.md) contracts and 122's
+This proposal reuses the [record](../application-records.md),
+[sharing](../application-sharing.md), [update/restore](application-updates.md) and
+[connection](../application-connections.md) boundaries, with the
+[RC](../../../nestbox-ng/docs/design/reference-contributions.md),
+[RI](../../../nestbox-ng/docs/design/reference-input-custody.md) and
+[RP](../../../nestbox-ng/docs/design/reference-publications.md) contracts and 122's
 focused source findings. No new implementation source, primary web source or platform
 mechanism was investigated. No service call, database operation or runtime test ran.
 Generic contracts, provider mappings and demo implementation are unchanged.

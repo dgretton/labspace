@@ -1,3 +1,5 @@
+Non-binding exploration, archived 2026-12-07; not a gate or contract.
+
 # Spatial-answer handoff: lost reply and reference change
 
 2026-12-06, checkpoint 118. First **separate A6/N5 challenge pass**, following the
@@ -41,7 +43,7 @@ and application selection. They are paper correlation labels, not existing wire
 fields, idempotency keys or evidence that this stack has durable command recovery.
 No actual action authorization, target coordinates, endpoint or stop procedure is
 supplied here. The real demo remains short of motion admission under its existing
-[plan](../demo/lab-transfer/PLAN.md).
+[plan](../../demo/lab-transfer/PLAN.md).
 
 ## What can cross the handoff
 
@@ -138,18 +140,18 @@ retention or cleanup proof from UI disappearance is introduced.
 
 ## Existing evidence and the smallest missing contract
 
-The [journey's J7](application-journeys.md#j7-work-alongside-an-existing-method-controller)
+The [journey's J7](../application-journeys.md#j7-work-alongside-an-existing-method-controller)
 already keeps execution with the existing automation stack. The
-[snapshot contract](../../nestbox-ng/docs/design/estimate-snapshot-wire.md) preserves
+[snapshot contract](../../../nestbox-ng/docs/design/estimate-snapshot-wire.md) preserves
 query/answer/quality context without private solve support, and limits remote freshness
-claims. The [N5 review scope](../../nestbox-ng/docs/design/gui-roadmap.md#n5-review-the-design-before-implementation)
+claims. The [N5 review scope](../../../nestbox-ng/docs/archive/gui-roadmap-before-20261207.md#n5-review-the-design-before-implementation)
 requires a separate challenge of output-only reading, reset and failure behavior;
 this case covers only a portion of it.
 
 Bounded static evidence was checked at Labspace
-`0f8baf430f1e3d70a3751cf10cdd5498a448dc70`: [bridge.py](../roarm/bridge.py)'s `open()`
+`0f8baf430f1e3d70a3751cf10cdd5498a448dc70`: [bridge.py](../../roarm/bridge.py)'s `open()`
 can start a remote server before opening a tunnel; `close()` tears down that tunnel.
-The inspected [server](../roarm/roarm_server.py)'s `process_command()` dispatches two
+The inspected [server](../../roarm/roarm_server.py)'s `process_command()` dispatches two
 move forms. Its move methods send serial text, read text and wait an estimated time
 before returning success. This wrapper supplies no durable command decision lookup
 or explicit stop command, and that success path does not independently observe target
@@ -163,7 +165,7 @@ is supported, missing or unknown, who may inspect it and what survives interrupt
 It cannot promise durable command lookup or stopping when the execution owner lacks
 those capabilities. The enforcement of execution admission, command recovery and
 physical stop belongs to E's boundary; protected delivery and personal-result binding
-retain the [connection review's](application-connections.md) separate gaps.
+retain the [connection review's](../application-connections.md) separate gaps.
 
 | Challenge finding | Owning boundary and first-slice consequence |
 |---|---|

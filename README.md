@@ -5,8 +5,9 @@ Liquid handlers, robot arms and other things integrated into one 3D space using 
 
 The [application roadmap](docs/application-roadmap.md) sets out the cross-platform
 Labspace product: lab resources and data sharing, geometry configuration, spatial
-views and lab-specific VR. Its first six objectives are design investigations;
-implementation follows a review of the foundation. Demo work remains the priority.
+views and lab-specific VR. Implementation is authorized and starts with the working
+demo below. The journeys guide the product; prior paper gates are superseded and
+retained as exploration.
 
 ## December 2026 basket-transfer demo
 

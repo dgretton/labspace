@@ -1,8 +1,10 @@
+Non-binding exploration, archived 2026-12-07; not a gate or contract.
+
 # Reduced D1/A1 candidate: review disposition
 
 2026-12-06 local time, checkpoint 127. This consolidates the bounded 118–126 work
-against [A6](application-roadmap.md#a6-review-integration-boundaries-and-challenge-the-foundation--design)
-and [N5](../../nestbox-ng/docs/design/gui-roadmap.md#n5-review-the-design-before-implementation).
+against [A6](application-roadmap-before-20261207.md#a6-review-integration-boundaries-and-challenge-the-foundation--design)
+and [N5](../../../nestbox-ng/docs/archive/gui-roadmap-before-20261207.md#n5-review-the-design-before-implementation).
 It is not another independent challenge, a completed design gate, user validation
 or permission to implement.
 
@@ -47,7 +49,7 @@ look like the larger [120 trace](application-first-slice.md).
 
 The wider A6/N5 review includes shared decisions, participation/privacy journeys,
 incompatible service versions, upgrade failure and provider substitution. Existing
-[compatibility](application-compatibility.md), [connection](application-connections.md)
+[compatibility](../application-compatibility.md), [connection](../application-connections.md)
 and [update](application-updates.md) papers name relevant obligations. Reusing those
 papers here is not a fresh separate challenge or proof that every N5 case passed.
 

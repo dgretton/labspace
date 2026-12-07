@@ -1,3 +1,5 @@
+Non-binding exploration, archived 2026-12-07; not a gate or contract.
+
 # Application architecture decision record
 
 2026-12-06, checkpoint 117. Initial A5 decision record; **working architecture,
@@ -171,15 +173,15 @@ has made those decisions. No need to implement every production mechanism to per
 that design assessment. A6/N5's separate challenge pass and user validation remain
 outstanding; this consolidation does not count as either.
 
-The source reviews are [lifecycle ownership](application-lifecycle.md),
-[reconnect/read semantics](application-reconnect.md),
-[platform roles](application-platforms.md), [shell alternatives](application-shells.md),
-[protected connections](application-connections.md) and
+The source reviews are [lifecycle ownership](../application-lifecycle.md),
+[reconnect/read semantics](../application-reconnect.md),
+[platform roles](../application-platforms.md), [shell alternatives](../application-shells.md),
+[protected connections](../application-connections.md) and
 [update/recovery](application-updates.md). Their dated primary-source findings retain
 their original narrow limits. This consolidation makes no new mechanism/platform
 claim and does not re-investigate those web sources. The
-[compatibility](application-compatibility.md), [workspace](application-workspaces.md)
-and [existing control evidence](../../nestbox-ng/docs/design/gui-control-evidence.md)
+[compatibility](../application-compatibility.md), [workspace](../application-workspaces.md)
+and [existing control evidence](../../../nestbox-ng/docs/design/gui-control-evidence.md)
 remain the applicable operation and display constraints.
 
 ## Next bounded question

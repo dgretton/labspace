@@ -1,3 +1,5 @@
+Non-binding exploration, archived 2026-12-07; not a gate or contract.
+
 # Local revisions, retained metadata and interrupted intent
 
 2026-12-06, checkpoint 121. Paper contract for the local portion of the
@@ -166,7 +168,7 @@ where still permitted; otherwise account for and dispose of its actual buffers
 under policy. Do not redirect it to the new actor or fetch private context to make
 it fit. A local workspace label is not authenticated identity or an access-control
 implementation. Protected personal sessions and onward delivery retain the
-[connection review's](application-connections.md) separate gaps.
+[connection review's](../application-connections.md) separate gaps.
 
 | Interruption or changed context | Observable result after permitted inspection | What remains separate |
 |---|---|---|
@@ -202,12 +204,12 @@ files/buffers/logs. This paper performs none of those runtime checks. A failed l
 cleanup must remain unresolved; logical deletion is not proof of secure erasure,
 backup deletion or discharge of another holder's registered obligations.
 
-The proposal reuses [record semantics](application-records.md),
-[sharing evidence distinctions](application-sharing.md),
-[lifecycle](application-lifecycle.md) and [restore limits](application-updates.md),
-plus existing [RC](../../nestbox-ng/docs/design/reference-contributions.md),
-[RI](../../nestbox-ng/docs/design/reference-input-custody.md) and
-[RP](../../nestbox-ng/docs/design/reference-publications.md) boundaries. No generic
+The proposal reuses [record semantics](../application-records.md),
+[sharing evidence distinctions](../application-sharing.md),
+[lifecycle](../application-lifecycle.md) and [restore limits](application-updates.md),
+plus existing [RC](../../../nestbox-ng/docs/design/reference-contributions.md),
+[RI](../../../nestbox-ng/docs/design/reference-input-custody.md) and
+[RP](../../../nestbox-ng/docs/design/reference-publications.md) boundaries. No generic
 contract change or new metadata-retention entitlement is inferred. No new primary
 web source, platform mechanism or source implementation was investigated.
 

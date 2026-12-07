@@ -1,3 +1,5 @@
+Non-binding exploration, archived 2026-12-07; not a gate or contract.
+
 # A5 acceptance boundary for local description and retained inspection
 
 2026-12-06, checkpoint 124. Bounded paper assessment of the
@@ -155,9 +157,9 @@ rename those obligations as completed.
 
 This assessment reuses [121's local-state contract](application-local-state.md),
 [122's read and failure evidence](application-reconciliation.md),
-[115's delivery limits](application-connections.md),
+[115's delivery limits](../application-connections.md),
 [116's replacement rules](application-updates.md) and the
-[existing installation profile](../../nestbox-ng/docs/design/reference-installation.md).
+[existing installation profile](../../../nestbox-ng/docs/design/reference-installation.md).
 No new implementation source, primary web source or platform mechanism was investigated.
 No service/database call, test, fixture, fit, capture or hardware action ran. Generic
 contracts, provider mappings and demo implementation are unchanged.

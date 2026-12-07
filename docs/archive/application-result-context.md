@@ -1,3 +1,5 @@
+Non-binding exploration, archived 2026-12-07; not a gate or contract.
+
 # Public context for one retained survey answer
 
 2026-12-06, checkpoint 125. Bounded contract audit for
@@ -36,7 +38,7 @@ need not acquire the extra relations required for placement.
 
 ## Exact route and what remains original
 
-The [public types](../../nestbox-ng/nestbox/net/publications.py) define
+The [public types](../../../nestbox-ng/nestbox/net/publications.py) define
 `PublishedResult(receipt, data)`. The receipt contains `id`, original `authority`
 (scope, channel, role, holder, authority epoch), `key`, publication `revision`,
 `previous` and `custody="local_commit"`. There is no receipt timestamp, personal
@@ -44,7 +46,7 @@ recipient binding, physical-reference definition or content-type tag in that typ
 Local commit is the supported publication completion boundary, not replication,
 freshness, a read lease or a grant to export the received copy.
 
-The [survey reader](../../nestbox-ng/nestbox/net/survey_publication.py) validates
+The [survey reader](../../../nestbox-ng/nestbox/net/survey_publication.py) validates
 target/source syntax and requests key `target->source`. For this reduced path the
 caller must pass the exact positive publication revision; the helper's optional
 default is not an exact-answer request. A missing result refuses. The helper decodes
@@ -74,8 +76,8 @@ admitted criteria; it cannot claim they equal the publisher's private criteria.
 ## Returned, supplied and unsupported meaning
 
 The field names below are from the current
-[snapshot schema](../../nestbox-ng/proto/nestbox/schema/model.proto) and
-[ES3 contract](../../nestbox-ng/docs/design/estimate-snapshot-wire.md), not proposed
+[snapshot schema](../../../nestbox-ng/proto/nestbox/schema/model.proto) and
+[ES3 contract](../../../nestbox-ng/docs/design/estimate-snapshot-wire.md), not proposed
 Labspace schema fields. “Caller supplies” requires independently permitted context;
 a printed label or local assertion cannot create the missing evidence or permission.
 
@@ -91,7 +93,7 @@ a printed label or local assertion cannot create the missing evidence or permiss
 | Solver and uncertainty | `status`, `iteration`, `stop_reason`; `uncertainty`, `observability`; optional paired `constrained_covariance`/`nullspace`; `optimization_error` and optional justified bounds | Apply the explicitly chosen criteria without weakening them after refusal. Stationarity is an optimizer status, not independent accuracy. Current nonlinear projection reports local nonlinear uncertainty where available and unknown optimization error. No zero covariance for unavailable uncertainty, finite covariance in null directions, global-basin guarantee or calibrated physical error bound. |
 | Stored evidence state | `stale`, `current_revision`, `retained` | Staleness and current revision describe the snapshot's original inspection boundary. This producer's inspection defaults current revision to its own inference revision. A saved `stale=False` does not prove newest evidence today. Reader-local retained selection changes neither original payload nor current shared selection. |
 
-The [conventions](../../nestbox-ng/docs/CONVENTIONS.md) specify
+The [conventions](../../../nestbox-ng/docs/CONVENTIONS.md) specify
 `p_target = T_target_source @ p_source`. The covariance/nullspace rows are the
 relative transform's **left tangent in target coordinates**, rotation before
 translation. A constrained covariance with nonempty nullspace is not full finite
@@ -101,7 +103,7 @@ the applicable geometry and dependence correctly, or refuse that composition.
 
 ## Acceptance and physical interpretation stay separate
 
-[SpatialAcceptance](../../nestbox-ng/nestbox/query/spatial.py) requires a caller's
+[SpatialAcceptance](../../../nestbox-ng/nestbox/query/spatial.py) requires a caller's
 physical query time. Selection validates the snapshot, requires a transform and epoch
 containment, explicitly admits retained data, handles stale data according to the
 declared policy, and rejects failed solver state. Stationarity and observability are
@@ -166,11 +168,11 @@ open. No new runtime, schema, service, fixture or prototype is authorized here.
 Focused plain-text inspection used Nestbox
 `a0d34f26d09549f579ba67c79abf2db644b9ee1f`: the public publication types, static
 survey producer/reader, snapshot proto, validation and selection, plus
-[SpatialResult projection](../../nestbox-ng/nestbox/solver/spatial_state.py),
-[configuration/clock construction](../../nestbox-ng/nestbox/solver/spatial.py) and
-[exact retained storage read](../../nestbox-ng/nestbox_substrate_reference/publications.py).
-The [RP contract](../../nestbox-ng/docs/design/reference-publications.md), ES3,
-[survey contract](../../nestbox-ng/docs/design/reference-survey.md), conventions and
+[SpatialResult projection](../../../nestbox-ng/nestbox/solver/spatial_state.py),
+[configuration/clock construction](../../../nestbox-ng/nestbox/solver/spatial.py) and
+[exact retained storage read](../../../nestbox-ng/nestbox_substrate_reference/publications.py).
+The [RP contract](../../../nestbox-ng/docs/design/reference-publications.md), ES3,
+[survey contract](../../../nestbox-ng/docs/design/reference-survey.md), conventions and
 glossary supply the declared semantics. These are source findings, not new runtime,
 clock, physical-accuracy or platform qualification. Generic contracts, provider
 mappings, demo implementation and source records are unchanged.

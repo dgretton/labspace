@@ -1,3 +1,5 @@
+Non-binding exploration, archived 2026-12-07; not a gate or contract.
+
 # Ending one foreground retained-result read
 
 2026-12-06 local time, checkpoint 126. One paper challenge to
@@ -45,7 +47,7 @@ Focused source inspection at Nestbox
 `a0d34f26d09549f579ba67c79abf2db644b9ee1f` gives the following narrower evidence.
 No standard-library or operating-system mechanism was newly qualified.
 
-- The [remote client](../../nestbox-ng/nestbox_substrate_reference/remote.py) makes
+- The [remote client](../../../nestbox-ng/nestbox_substrate_reference/remote.py) makes
   a synchronous request on a connection created inside `_request`. Its public result
   read accepts scope, channel, key and optional publication revision. It has no
   per-read cancellation handle, application recipient or overall deadline parameter.
@@ -56,16 +58,16 @@ No standard-library or operating-system mechanism was newly qualified.
   and decodes the response. Thus connection closure occurs before returned objects
   and later snapshot validation have completed their lifetime. It is not evidence
   that those copies have been disposed of.
-- The [RT profile](../../nestbox-ng/docs/design/reference-service.md) describes a
+- The [RT profile](../../../nestbox-ng/docs/design/reference-service.md) describes a
   five-second socket-inactivity timeout and 4 MiB complete-JSON-frame limit by default.
   Neither is an overall operation/cleanup deadline or a total application-memory
   budget. They are existing defaults, not selected limits for this candidate. The
-  [wire encoder](../../nestbox-ng/nestbox_substrate_reference/wire.py) checks the
+  [wire encoder](../../../nestbox-ng/nestbox_substrate_reference/wire.py) checks the
   serialized size after constructing the JSON bytes; decoding also constructs objects.
   A frame bound alone does not account for simultaneous representations and other work.
-- The [retained read](../../nestbox-ng/nestbox_substrate_reference/publications.py)
+- The [retained read](../../../nestbox-ng/nestbox_substrate_reference/publications.py)
   checks the node's rights within its read transaction. The
-  [service handler](../../nestbox-ng/nestbox_substrate_reference/service.py) then
+  [service handler](../../../nestbox-ng/nestbox_substrate_reference/service.py) then
   encodes and sends the returned value. That path supplies no application-context-end
   message, last-moment recipient check or acknowledgment of client-copy disposal.
   A permitted read at its service boundary is not a lease for later onward delivery.
@@ -75,7 +77,7 @@ No standard-library or operating-system mechanism was newly qualified.
   store, but that is neither a per-read cancel operation nor proof of a bounded shutdown
   time. The result reader must not invoke input cleanup or shut down the shared service
   to end its own inspection.
-- The [accepted-survey helper](../../nestbox-ng/nestbox/net/survey_publication.py)
+- The [accepted-survey helper](../../../nestbox-ng/nestbox/net/survey_publication.py)
   creates a decoded snapshot and a selected copy after the public read. It carries no
   application lifetime/recipient gate. Original public bytes, decoded representations,
   request context and errors all need their own accounting under the actual policy.

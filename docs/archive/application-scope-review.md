@@ -1,3 +1,5 @@
+Non-binding exploration, archived 2026-12-07; not a gate or contract.
+
 # Two uses on one node: cessation, retained access and pending cleanup
 
 2026-12-06, checkpoint 119. Second bounded **separate A6/N5 challenge case**, after
@@ -35,7 +37,7 @@ custodian-inventory entitlement merely from those grants. The relevant persons c
 decide on F_A and separately manage O_A's grants under their actual authority. These
 roles need not belong to one person. Labels here are paper names, not new wire fields
 or permission objects. A personal application view still needs the supported binding
-and delivery authority identified in the [connection review](application-connections.md).
+and delivery authority identified in the [connection review](../application-connections.md).
 
 Independence must be true at the enforced boundary. Two tabs or application labels
 over the same offer, input selection or grant do not create separately withdrawable
@@ -80,7 +82,7 @@ Focused plain-text inspection at Nestbox
 `a0d34f26d09549f579ba67c79abf2db644b9ee1f` confirms a narrower behavior than the logical
 scope boundary alone might suggest. This is source evidence, not a new runtime test:
 
-- [ManagedSurveyPublisher](../../nestbox-ng/nestbox/net/managed_survey.py) admits one
+- [ManagedSurveyPublisher](../../../nestbox-ng/nestbox/net/managed_survey.py) admits one
   explicit job. `_execute` refuses when this node has pending input selections or
   removals. `_is_cancelled` and `complete_removals` react to any of this node's pending
   removals, without filtering them to the configured solve scope. Thus F_A can affect
@@ -92,16 +94,16 @@ scope boundary alone might suggest. This is source evidence, not a new runtime t
   Configuring scope B does not turn it into an A-only or B-only recovery command.
   It requires the prior process stopped and all its private caches removed; it cannot
   truthfully recover A while unaccounted private B work is still alive.
-- [SurveyRuntime](../../nestbox-ng/nestbox/net/survey_runtime.py) binds the process
+- [SurveyRuntime](../../../nestbox-ng/nestbox/net/survey_runtime.py) binds the process
   guard to the authenticated node and stable local runtime directory and drains its
-  active calls before exit. [Installation cleanup/recovery](../../nestbox-ng/docs/design/reference-installation.md#failure-and-recovery)
+  active calls before exit. [Installation cleanup/recovery](../../../nestbox-ng/docs/design/reference-installation.md#failure-and-recovery)
   uses that guard. A second managed process cannot bypass it for B by choosing another
   configuration, runtime directory or copied node identity.
 
-The [typed selection interface](../../nestbox-ng/nestbox/net/input_custody.py) exposes
+The [typed selection interface](../../../nestbox-ng/nestbox/net/input_custody.py) exposes
 node-owned pending selections and an exact selection release assertion. The reference
-[selection store](../../nestbox-ng/nestbox_substrate_reference/input_custody.py) and
-[contribution store](../../nestbox-ng/nestbox_substrate_reference/contributions.py)
+[selection store](../../../nestbox-ng/nestbox_substrate_reference/input_custody.py) and
+[contribution store](../../../nestbox-ng/nestbox_substrate_reference/contributions.py)
 filter pending work by caller node, not by configured application scope. Low-level
 release capability does not prove that a replacement runtime has actually separated
 and drained private work. Do not bypass the managed profile to advertise concurrency.
@@ -134,7 +136,7 @@ authority epoch. Offer inspection/removal and RP8's exact handoff recovery canno
 borrowed to repair this different operation. A newly intended withdrawal would be
 a separate authorized decision about current context, not a disguised retry.
 
-This is the existing [control-evidence counterexample](../../nestbox-ng/docs/design/gui-control-evidence.md#the-output-grant-counterexample)
+This is the existing [control-evidence counterexample](../../../nestbox-ng/docs/design/gui-control-evidence.md#the-output-grant-counterexample)
 applied alongside independent input cleanup. The owning profile still needs authorized
 control-state and exact decision inspection, bounded retention/unknown semantics and
 protection against stale replacement before reliable control recovery can be promised.
@@ -178,12 +180,12 @@ No generic contract, provider mapping or existing demo behavior changed.
 
 ## Evidence and next question
 
-This paper uses [RC closure/removal](../../nestbox-ng/docs/design/reference-contributions.md),
-[RI selection custody](../../nestbox-ng/docs/design/reference-input-custody.md),
-[RP retained and fenced reads](../../nestbox-ng/docs/design/reference-publications.md),
-[RT process/service ownership](../../nestbox-ng/docs/design/reference-service.md),
-the focused local source above, and the existing [sharing decision](application-sharing.md).
-The broader [participation contract](../../nestbox-ng/docs/SUBSTRATE.md#103-participation-profile-lc2)
+This paper uses [RC closure/removal](../../../nestbox-ng/docs/design/reference-contributions.md),
+[RI selection custody](../../../nestbox-ng/docs/design/reference-input-custody.md),
+[RP retained and fenced reads](../../../nestbox-ng/docs/design/reference-publications.md),
+[RT process/service ownership](../../../nestbox-ng/docs/design/reference-service.md),
+the focused local source above, and the existing [sharing decision](../application-sharing.md).
+The broader [participation contract](../../../nestbox-ng/docs/SUBSTRATE.md#103-participation-profile-lc2)
 retains its distinct scope. No new primary web mechanism claim, import, test, process,
 database operation, capture or device connection was needed. The trusted-lab profile
 still does not qualify protected production identity or provider parity.

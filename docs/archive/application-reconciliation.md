@@ -1,3 +1,5 @@
+Non-binding exploration, archived 2026-12-07; not a gate or contract.
+
 # Lost removal reply with independently readable retained output
 
 2026-12-06, checkpoint 122. Paper trace for the narrow research-profile composition
@@ -49,7 +51,7 @@ have their own existing input duties; neither is a proxy for P or V.
 This combines authorized perspectives for acceptance review, not a single report
 that every participant may receive. V's view need not reveal that M, F_A, L1, N or H
 exists. P's control rights do not by themselves permit delivery of V's result to P.
-Any future personal view retains the [binding and onward-delivery gaps](application-connections.md).
+Any future personal view retains the [binding and onward-delivery gaps](../application-connections.md).
 
 Use the deliberately configured trusted-lab reference authority. A connection uses
 the existing explicit actor context; `RemoteResearchService.connect` already calls
@@ -188,17 +190,17 @@ limits; this composition claims no new anonymity guarantee.
 
 Focused plain-text source inspection at Nestbox
 `a0d34f26d09549f579ba67c79abf2db644b9ee1f` covered the
-[contribution types](../../nestbox-ng/nestbox/net/contributions.py),
-[offer authorization](../../nestbox-ng/nestbox_substrate_reference/contributions.py),
-[result authorization](../../nestbox-ng/nestbox_substrate_reference/publications.py),
-[public research interfaces](../../nestbox-ng/nestbox/net/publications.py),
-[remote client](../../nestbox-ng/nestbox_substrate_reference/remote.py),
-[service response boundary](../../nestbox-ng/nestbox_substrate_reference/service.py),
-[retained survey reader](../../nestbox-ng/nestbox/net/survey_publication.py),
-[error types](../../nestbox-ng/nestbox/net/substrate.py) and
-[installed composition](../../nestbox-ng/nestbox/install/__main__.py).
-The [service contract](../../nestbox-ng/docs/design/reference-service.md),
-[installation](../../nestbox-ng/docs/design/reference-installation.md) and prior
+[contribution types](../../../nestbox-ng/nestbox/net/contributions.py),
+[offer authorization](../../../nestbox-ng/nestbox_substrate_reference/contributions.py),
+[result authorization](../../../nestbox-ng/nestbox_substrate_reference/publications.py),
+[public research interfaces](../../../nestbox-ng/nestbox/net/publications.py),
+[remote client](../../../nestbox-ng/nestbox_substrate_reference/remote.py),
+[service response boundary](../../../nestbox-ng/nestbox_substrate_reference/service.py),
+[retained survey reader](../../../nestbox-ng/nestbox/net/survey_publication.py),
+[error types](../../../nestbox-ng/nestbox/net/substrate.py) and
+[installed composition](../../../nestbox-ng/nestbox/install/__main__.py).
+The [service contract](../../../nestbox-ng/docs/design/reference-service.md),
+[installation](../../../nestbox-ng/docs/design/reference-installation.md) and prior
 control evidence supply their claim limits. No source module, service, database,
 fixture or test ran. No new primary web source or platform mechanism was investigated.
 

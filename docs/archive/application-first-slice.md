@@ -1,3 +1,5 @@
+Non-binding exploration, archived 2026-12-07; not a gate or contract.
+
 # First headless slice: local context, retained inspection and scoped removal
 
 2026-12-06, checkpoint 120. **Paper acceptance proposal** contributing to A6/N5,
@@ -18,7 +20,7 @@ its own policy. This proves neither source liveness nor physical stop.
 Keep description and association revisions **local and unshared in this first slice**.
 They are explicit inspection context, not a shared active configuration or instructions
 to a numerical worker. This reduces the first step to the local path already permitted
-by [J1–J3](application-journeys.md), while exercising a real supported authority for
+by [J1–J3](../application-journeys.md), while exercising a real supported authority for
 the remote decision. It does not replace the eventual application decision authority
 with a file of permissions. Shared publication/selection remains a separate required
 capability before a shared application workflow can be claimed.
@@ -101,8 +103,8 @@ current C3 and last evidenced consumer C1 remain separate from R's outcome and A
 binding. This slice supplies no selection-recovery service and cannot use its local
 context save as a substitute shared decision.
 
-The [typed contribution interface](../../nestbox-ng/nestbox/net/contributions.py)
-and [reference implementation](../../nestbox-ng/nestbox_substrate_reference/contributions.py)
+The [typed contribution interface](../../../nestbox-ng/nestbox/net/contributions.py)
+and [reference implementation](../../../nestbox-ng/nestbox_substrate_reference/contributions.py)
 take the offer identity for removal and enforce its actual person authority. A
 configured application scope is not an additional argument to that operation. The
 Labspace review therefore has to bind the requested action to the inspected F_A;
@@ -165,7 +167,7 @@ paper neither runs such checks nor treats canned service replies as conformance.
 The baseline uses explicit trusted-lab actor assertions only in the already limited
 research deployment. Production authentication is not a prerequisite to describing
 this local slice, but it cannot be claimed from it. A separately hosted personal client
-would still need the [protected connection](application-connections.md) and onward-
+would still need the [protected connection](../application-connections.md) and onward-
 delivery capabilities. No concrete live endpoint, operator lifetime or deployment is
 selected by this review.
 
@@ -178,12 +180,12 @@ indefinite recovery archive. Choosing local context does not waive those duties.
 ## Decision status and next bounded question
 
 This proposal chooses an initial useful path and explicitly excludes the ambiguous
-output-grant control. It reuses [prior control evidence](../../nestbox-ng/docs/design/gui-control-evidence.md),
-the [installed research operations](../../nestbox-ng/docs/design/reference-installation.md),
-[RC removal](../../nestbox-ng/docs/design/reference-contributions.md),
-[RP retained reading](../../nestbox-ng/docs/design/reference-publications.md),
-the [snapshot interpretation](../../nestbox-ng/docs/design/estimate-snapshot-wire.md)
-and [record boundaries](application-records.md). No finished inventory, experiment,
+output-grant control. It reuses [prior control evidence](../../../nestbox-ng/docs/design/gui-control-evidence.md),
+the [installed research operations](../../../nestbox-ng/docs/design/reference-installation.md),
+[RC removal](../../../nestbox-ng/docs/design/reference-contributions.md),
+[RP retained reading](../../../nestbox-ng/docs/design/reference-publications.md),
+the [snapshot interpretation](../../../nestbox-ng/docs/design/estimate-snapshot-wire.md)
+and [record boundaries](../application-records.md). No finished inventory, experiment,
 web mechanism investigation, hardware check or previous fit was repeated.
 
 Next: **what is the smallest local description/association and saved-intent contract
