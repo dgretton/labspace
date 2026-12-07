@@ -2,11 +2,15 @@ import {pose,selected} from './shared/point.mjs';
 import {renderer} from './shared/view.mjs';
 import {PanelPinch,INPUT_POLICY,PANEL_POLICY} from './shared/interaction.mjs';
 import {request,ReceiptStream} from './stream.mjs';
+import {ControllerView} from './shared/controllers.mjs';
+const controllers=new ControllerView();
 import {overview,wireGeometry,describe,current} from './resource-view.mjs';
 const $=id=>document.getElementById(id),owner=crypto.randomUUID(),reference={id:crypto.randomUUID(),type:'local-floor',generation:0};
 const controls=['view','site','mode','capture','feature','done'],pinch=new PanelPinch();
 let resource,info,stream,xr,ref,draw,active=false,ended=false,starting=false,xrEnded=false,exitPromise,exitFailure=null,startReceipt;
 let mode='hand',siteIndex=0,featureIndex=0,viewId=null,viewCount=0,viewStart=0,captureRequested=false,lastSource=null,lastPositions=null,lastSample=-Infinity;
+// Claude 2026-12-07: dropout tolerance + live tracking feedback (Dana: needs visible state to act on/report)
+let missingSince=null,trackLine='',livePoints=[];
 let began=0,settled=0,lastFrame=null,aim={control:null,ready:false},aimAt=-Infinity,timer,pollTimer,result=null,rows=[],events=[],stopReason='',notice='Choose site, then New view';
 const sources=new WeakMap();let sourceCount=0;
 function status(s){$('status').textContent=s;}
@@ -66,8 +70,8 @@ function tick(t,frame){
   if(gate.action)action(gate.action);if(ended)return;
   if(head&&ready&&mode==='hand'&&viewId){
    const s=selected(xr.inputSources,'finger','left'),js=s&&hand(frame,s);
-   if(!js){clearView('Sentinel missing/ambiguous');notice='View ended; show selected sentinel and start New view';}
-   else{
+   if(!js){if(missingSince===null)missingSince=now;if(now-missingSince>1000){missingSince=null;clearView('Sentinel missing/ambiguous for 1 s');notice='View ended; show selected sentinel and start New view';}}
+   else{missingSince=null;
     const id=source(s).runtime_id,positions=js.flatMap(j=>j.position_m);
     if(lastSource!==null&&lastSource!==id){clearView('Source replaced');notice='Select sentinel again with New view';}
     else{lastSource=id;if(now-viewStart>=1000&&now-lastSample>=100){const repeat=lastPositions&&positions.every((v,i)=>v===lastPositions[i]);lastPositions=positions;
@@ -81,8 +85,12 @@ function tick(t,frame){
    else if(s.handedness!==resource.tip.handedness||JSON.stringify([...s.profiles])!==JSON.stringify(resource.tip.profiles))notice='Controller profiles differ from selected tip';
    else{rows.push(raw(frame,t,s,{kind:'point',mode:'stylus',feature:feature(),raw:{grip:p},tip_sha256:resource.tip_sha256}));flush();notice=`Saved touch ${feature()}`;featureIndex=(featureIndex+1)%resource.guide.length;}
   }
-  const message=`${mode.toUpperCase()} · ${mode==='hand'?site():feature()}\n${viewId?'Hand view active':'Hand view stopped · estimate is last observation'} · ${notice}\n${result?`${result.solver_status}: ${(result.rms_m*1000).toFixed(1)} mm residual RMS`:'Waiting for Nestbox estimate'}\n${ready?'Dwell then right pinch / right trigger':'Reference settling · three seconds'}\nPackets ${stream.acknowledged}/${stream.packets.length}\nConditional model · absolute accuracy unavailable`;
-  status(message);draw(frame,ref,message,[],{controls,buttonLabels:['New view','Next site','Mode','Capture','Next point','Done'],control:aim.control,armed:aim.ready,geometry:head&&ready?wireGeometry(resource.wire,result,info.session,reference):[]});xr.requestAnimationFrame(tick);
+  {const L=[...xr.inputSources].filter(s=>s.handedness==='left'),R=[...xr.inputSources].filter(s=>s.handedness==='right');
+   const desc=a=>a.length===0?'none':a.length>1?`${a.length} sources (ambiguous)`:a[0].hand?(()=>{let n=0;for(const [,sp] of a[0].hand){const p=frame.getJointPose(sp,ref);if(p&&!p.emulatedPosition)n++;}return `hand ${n}/25 joints`;})():'controller';
+   livePoints=[];for(const s of L)if(s.hand)for(const [,sp] of s.hand){const p=frame.getJointPose(sp,ref);if(p)livePoints.push([p.transform.position.x,p.transform.position.y,p.transform.position.z]);}
+   trackLine=`Left: ${desc(L)} · Right: ${desc(R)}${missingSince!==null?' · SENTINEL DROPOUT':''}${viewId?` · rows ${rows.length+stream.packets.length}`:''}`;}
+  const message=`${trackLine}\n${mode.toUpperCase()} · ${mode==='hand'?site():feature()}\n${viewId?'Hand view active':'Hand view stopped · estimate is last observation'} · ${notice}\n${result?`${result.solver_status}: ${(result.rms_m*1000).toFixed(1)} mm residual RMS`:'Waiting for Nestbox estimate'}\n${ready?'Dwell then right pinch / right trigger':'Reference settling · three seconds'}\nPackets ${stream.acknowledged}/${stream.packets.length}\nConditional model · absolute accuracy unavailable`;
+  status(message);draw(frame,ref,message,livePoints,{controls,buttonLabels:['New view','Next site','Mode','Capture','Next point','Done'],control:aim.control,armed:aim.ready,geometry:[...(head&&ready?wireGeometry(resource.wire,result,info.session,reference):[]),...controllers.update(frame,ref,resource.tip?.tip_in_grip_m).geometry]});xr.requestAnimationFrame(tick);
  }catch(e){stop(String(e));}
 }
 $('start').onclick=async()=>{

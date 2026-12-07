@@ -385,6 +385,7 @@ class Handler(base.Handler):
             "point.mjs",
             "view.mjs",
             "interaction.mjs",
+            "controllers.mjs",
         ]:
             return self.reply(
                 200, (TRANSFER / name[7:]).read_bytes(), "text/javascript"
