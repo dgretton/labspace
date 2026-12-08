@@ -85,6 +85,19 @@ window, restore missing joints, or capture three noncollinear probe points.
 Server errors and ambiguous site assignments remain explicit. Bookmarked URLs
 with query parameters use the same allowlisted page/module/resource routes.
 
+## Feedback branch review (December 8)
+
+`claude/vantage-feedback-20261207` at `30d7eee` was already adapted in `5703990`
+(132). Current main has the one-second sentinel dropout tolerance, left/right
+tracking line, live joint crosses, and `ControllerView` with its served module.
+The adaptation counts admitted rows rather than packets and draws only validated,
+unambiguous joint poses. A brief invalid/missing pose can recover on the same
+source; an actual input-source change event still ends the view. Visibility pause,
+reference-reset behavior and the later handoff instructions remain current.
+The renewed real-client/renderer checks cover these distinctions. Two assertions
+that still expected the old guidance wording have been corrected; no second
+integration or change to sampling was needed. Hardware verification is separate.
+
 ## Infer sites from distinct placements (132)
 
 Before Start, optionally choose **Infer from distinct placements**. The default
