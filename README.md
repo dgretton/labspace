@@ -33,3 +33,11 @@ The [Vantage resource view](vantage/README.md) owns the idealized geometry, deck
 sites, capture and measurement adapters, and 2D/VR presentation. It sends generic
 features and measurements to Nestbox and renders Nestbox's estimate. The basket
 demo consumes these resources; the supplied armloop remains unchanged.
+
+## Reconciliation development
+
+The separated [reconciliation core](reconcile/README.md) provides declared options,
+local evidence history/resume, revisable belief states and decision proposals.
+Its import-boundary test keeps domain adapters outside the package. The first
+recorded-context and scripted scenarios exercise state handling; live gates,
+combined arm/Vantage rendering and the full VR app remain in development.
