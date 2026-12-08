@@ -20,9 +20,15 @@ The Start button enters the headset and starts the bounded recording after XR,
 reference and graphics setup. Defaults: 600 seconds preparation, 300 capture
 (configurable 10–900 / 10–300). A fresh run directory is required; no rejoin.
 
-Show **only one left sentinel**, hide your own left hand, and choose **Arm / Dock**
-on the panel to label its role. Handles do not identify a physical print. The panel
-stays in the world and follows lazily. Look at a button for 0.7 seconds, then use a
+Choose **Arm / Dock** to label the role of **one left sentinel**. Move your real
+left hand behind the print until tracking snaps onto it, then withdraw your hand
+tilted so your fingers leave view. Check the live fit follows the print. Stay within
+reach and repeat the handoff after loss. Your real left hand re-entering view can
+reclaim tracking. Handles do not identify a physical print. A moving arm sentinel
+is legitimate; motion alone cannot distinguish it from a real hand. The dock
+stillness check below is a measurement heuristic, not an identity classifier.
+
+The panel stays in the world and follows lazily. Look at a button for 0.7 seconds, then use a
 **right** pinch with the control hand open in the front volume, or the right
 controller trigger. The sentinel never drives the UI. The existing 103 dwell latch,
 front-volume/open/closed guards are reused with the right hand as control hand.

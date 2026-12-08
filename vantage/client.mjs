@@ -9,7 +9,7 @@ const $=id=>document.getElementById(id),owner=crypto.randomUUID(),reference={id:
 const controls=['view','site','mode','capture','feature','done'],pinch=new PanelPinch();
 let resource,info,stream,xr,ref,draw,active=false,ended=false,starting=false,xrEnded=false,exitPromise,exitFailure=null,startReceipt;
 let mode='hand',siteIndex=0,featureIndex=0,viewId=null,viewCount=0,viewStart=0,captureRequested=false,lastSource=null,lastPositions=null,lastSample=-Infinity;
-let began=0,settled=0,lastFrame=null,aim={control:null,ready:false},aimAt=-Infinity,timer,pollTimer,result=null,rows=[],events=[],stopReason='',notice='Choose site, then New view';
+let began=0,settled=0,lastFrame=null,aim={control:null,ready:false},aimAt=-Infinity,timer,pollTimer,result=null,rows=[],events=[],stopReason='',notice='Seat sentinel; handoff, then New view';
 const sources=new WeakMap();let sourceCount=0;
 let interruption=null,interruptionCount=0,lastInterruptionEnd=null;
 let siteMode='declared',assignment=null,missingSince=null,viewRows=0;
@@ -20,8 +20,8 @@ function waitingFor(now,ready,head,leftJoints){
  if(!head)return 'Viewer pose unavailable; restore tracking, then start New view';
  if(estimateError)return `Estimate unavailable: ${estimateError}`;
  if(mode==='probe')return 'Show the left stylus; Capture three noncollinear named points';
- if(!viewId)return 'Seat the left sentinel at the selected site; show it and press New view';
- if(!leftJoints)return 'Show the seated left sentinel; usable hand joints are missing';
+ if(!viewId)return 'Real left behind print → snap → withdraw tilted; then New view';
+ if(!leftJoints)return 'Joints missing: repeat handoff within reach; keep print seated';
  if(now-viewStart<1000)return 'Keep the sentinel seated; one-second view settling';
  if(viewRows<15||now-viewStart<2900)return `Collecting a two-second hand window (${viewRows} rows); keep the sentinel seated`;
  if(siteMode==='infer'&&assignment?.status==='ambiguous')return 'Sites ambiguous; use Next placement, seat at a different allowed site, then New view';
@@ -59,11 +59,11 @@ function action(name){
  if(!visibility()||performance.now()<settled+3000)return;
  pinch.reset();draw.clearAim();
  if(name==='mode'){clearView('Mode changed');mode=mode==='hand'?'probe':'hand';notice=`Mode: ${mode}`;event('mode-selected',{mode});}
- if(name==='site'){clearView('Site/placement changed');siteIndex=(siteIndex+1)%Object.keys(resource.sites).length;notice='Seat sentinel; then New view';event('site-selected',{site_id:site(),placement_id:placement(),site_mode:siteMode});}
+ if(name==='site'){clearView('Site/placement changed');siteIndex=(siteIndex+1)%Object.keys(resource.sites).length;notice='Seat sentinel; repeat handoff, then New view';event('site-selected',{site_id:site(),placement_id:placement(),site_mode:siteMode});}
  if(name==='view'){
   if(mode!=='hand'){notice='Choose Hand mode first';return;}
   if(viewCount>=12){notice='12 views recorded; Done and use a fresh run';return;}
-  clearView('Explicit new view');viewId=crypto.randomUUID();viewCount++;viewStart=performance.now();notice='View active; move viewpoint while sentinel stays seated';event('view-begin',{view_id:viewId,site_id:site(),placement_id:placement(),site_mode:siteMode});
+  clearView('Explicit new view');viewId=crypto.randomUUID();viewCount++;viewStart=performance.now();notice='View active; stay within reach; keep sentinel seated';event('view-begin',{view_id:viewId,site_id:site(),placement_id:placement(),site_mode:siteMode});
  }
  if(name==='feature'){captureRequested=false;featureIndex=(featureIndex+1)%resource.guide.length;event('feature-selected',{feature:feature()});}
  if(name==='capture'){
@@ -115,12 +115,12 @@ function tick(t,frame){
    const s=leftSource,js=leftJoints;
    if(!js){
     if(missingSince===null)missingSince=now;
-    if(now-missingSince>=1000){clearView('Sentinel unavailable for 1 s');notice='View ended; show selected sentinel and start New view';}
+    if(now-missingSince>=1000){clearView('Sentinel unavailable for 1 s');notice='View ended; repeat handoff, then New view';}
    }
    else{
     missingSince=null;
     const id=source(s).runtime_id,positions=js.flatMap(j=>j.position_m);
-    if(lastSource!==null&&lastSource!==id){clearView('Source replaced');notice='Select sentinel again with New view';}
+    if(lastSource!==null&&lastSource!==id){clearView('Source replaced');notice='Check handoff to selected print; then New view';}
     else{lastSource=id;if(now-viewStart>=1000&&now-lastSample>=100){const repeat=lastPositions&&positions.every((v,i)=>v===lastPositions[i]);lastPositions=positions;
      if(!repeat){lastSample=now;viewRows++;rows.push(raw(frame,t,s,{kind:'hand',mode:'sentinel',view_id:viewId,site_id:site(),placement_id:placement(),site_mode:siteMode,joints:js}));if(rows.length>=5)flush();}
     }}

@@ -9,7 +9,7 @@ const controls=['mode','measure','dock','target','done'],window=new StillWindow(
 let info,model,modelInfo,stream,xr,ref,draw,startReceipt,active=false,ended=false,starting=false,xrEnded=false,exitPromise,exitFailure=null;
 let role='arm',names=['nest','dock-b'],dockIndex=0,targetIndex=0,docks={},live=null,moves=[],movesBound=false,lastFitAt=-Infinity;
 let began=0,settled=0,lastSample=-Infinity,lastFrame=null,lastPositions=null,lastSource=null,aim={control:null,ready:false},aimAt=-Infinity;
-let timer,pollTimer,rows=[],notice='Show only the chosen left sentinel',stopReason='',events=[],sources=new WeakMap(),sourceCount=0;
+let timer,pollTimer,rows=[],notice='Real left behind print → snap → withdraw tilted',stopReason='',events=[],sources=new WeakMap(),sourceCount=0;
 const targets=['lower','upper','standoff'];
 let interruption=null,interruptionCount=0,lastInterruptionEnd=null;
 function status(s){$('status').textContent=s;}
@@ -48,7 +48,7 @@ function action(name){
   if(name==='done'){stop('Operator Done');return;}
   if(!visibility()||performance.now()<settled+3000)return;
   draw.clearAim();pinch.reset();aim={control:null,ready:false};
-  if(name==='mode'){role=role==='arm'?'dock':'arm';clear();notice=`Live fit: ${role}. Show that left sentinel only`;event('role-selected',{role});}
+  if(name==='mode'){role=role==='arm'?'dock':'arm';clear();notice=`${role}: repeat handoff; check fit follows print`;event('role-selected',{role});}
   if(name==='dock'){dockIndex=(dockIndex+1)%names.length;window.clear();notice=`Selected dock ${names[dockIndex]}`;event('dock-selected',{dock:names[dockIndex]});}
   if(name==='target'){targetIndex=(targetIndex+1)%targets.length;event('target-selected',{target:targets[targetIndex]});}
   if(name==='measure'){
@@ -130,7 +130,7 @@ function tick(t,frame){
     const dock=docks[names[dockIndex]],target=targets[targetIndex],view=scene({live,dock,target,session:info.session,reference,moves});
     const stale=Object.values(docks).filter(d=>!currentDock(d,info.session,reference)).map(d=>d.dock);
     const staleText=stale.length?`STALE: ${stale.join(', ')} — measure again`:'';$('stale').textContent=staleText;
-    const message=`LIVE: ${role.toUpperCase()} · ${live?`${(live.fit.rms_m*1000).toFixed(1)} mm fit RMS`:'left sentinel unavailable'}\n${names[dockIndex]} / ${target}: ${view.error_mm===null?'no current error':`${view.error_mm.toFixed(1)} mm error`}\n${ready?notice:'Reference settling · three seconds'}\nRight hand open in front; dwell then pinch / right trigger\nSaved packets ${stream.acknowledged}/${stream.packets.length} · ${moves.length} observed moves\nNominal CAD fit · uncertainty unavailable`;
+    const message=`LIVE: ${role.toUpperCase()} · ${live?`${(live.fit.rms_m*1000).toFixed(1)} mm fit RMS`:'left sentinel unavailable; repeat handoff'}\n${names[dockIndex]} / ${target}: ${view.error_mm===null?'no current error':`${view.error_mm.toFixed(1)} mm error`}\n${ready?notice:'Reference settling · three seconds'}\nRight hand open in front; dwell then pinch / right trigger\nSaved packets ${stream.acknowledged}/${stream.packets.length} · ${moves.length} observed moves\nStay within reach · nominal fit · uncertainty unavailable`;
     const warning=warnings(now);status([message,...warning].join('\n'));draw(frame,ref,message,[],{warnings:warning,control:aim.control,armed:aim.ready,controls,buttonLabels:['Arm / Dock','Measure','Next dock','Target','Done'],geometry:view.geometry,markers:view.markers,staleText});xr.requestAnimationFrame(tick);
   }catch(e){stop(String(e));}
 }
@@ -164,5 +164,5 @@ try{
   for(const d of await request('/docks'))docks[d.dock]=d;
   $('stale').textContent=Object.keys(docks).length?`STALE: ${Object.keys(docks).join(', ')} — measure in this session`:'';
   if(!navigator.xr)throw Error('WebXR unavailable: open localhost in the Quest browser');
-  $('start').disabled=false;status('Ready. Choose names, show one left sentinel, then Start.');
+  $('start').disabled=false;status('Ready. Choose names and Start; handoff to the selected left print within reach.');
 }catch(e){status(String(e));}

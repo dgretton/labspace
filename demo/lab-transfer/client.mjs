@@ -131,7 +131,7 @@ function enterBridge(){
   bridgeActive=true;bridgeDatumIds=captured.map(r=>r.id);wantCapture=false;intent.reset(performance.now(),'Sentinel phase');
   $('redo').disabled=true;$('plane').disabled=true;$('sentinel').disabled=true;$('divots').disabled=true;clearPanel();
   bridgeEvent('bridge-begin',{datum_point_ids:bridgeDatumIds,placement:bridge.placement,association:'Operator declares the selected left hand is the seated printed sentinel; runtime identity is not physical identity'});
-  captureNotice='Seat selected sentinel; hide your own left hand';
+  captureNotice='Real left behind print → snap → withdraw tilted';
 }
 function startClip(){
   if(!canCapture()||!bridgeActive)return;
@@ -143,7 +143,7 @@ function finishClip(reason){if(bridgeActive)clipEnded(bridge.end(reason,performa
 function nextPlacement(){
   if(!active||!bridgeActive)return;
   if(bridge.clip){captureNotice='Finish this view before changing site';return;}
-  if(bridge.next()){bridgeEvent('sentinel-placement',{placement:bridge.placement});captureNotice='Reseat at named site before starting a view';}
+  if(bridge.next()){bridgeEvent('sentinel-placement',{placement:bridge.placement});captureNotice='Reseat; repeat handoff before starting a view';}
   else captureNotice='Last planned site; take more views or Done';
 }
 function control(action){
@@ -178,7 +178,7 @@ function sentinelTick(t,frame,now,head){
   if(result.sample){pending.push(rawRecord(frame,t,s,{kind:'sentinel',id:crypto.randomUUID(),mode:'sentinel',...result.sample,raw:{joints},bridge_plan_sha256:info.bridge_plan_sha256,use:'empirical-bridge-observation',uncertainty:'unavailable',accepted_for_motion:false}));guard.record();if(pending.length>=10)flush();}
   clipEnded(result.end);if(ended)return;
   const clip=bridge.clip,placement=bridge.placement;
-  const message=`SENTINEL: ${placement.label}\n${clip?`View ${clip.view_index}: ${clip.count} rows · ${Math.ceil((10000-now+clip.began_ms)/1000)} s`:'Seat sentinel; own left hand out of view'}\n${captureNotice}\nLook at a button; right pinch or right trigger\nRows are operator-associated, not identity proof\nPackets ${acknowledged}/${packets.length}`;
+  const message=`SENTINEL: ${placement.label}\n${clip?`View ${clip.view_index}: ${clip.count} rows · ${Math.ceil((10000-now+clip.began_ms)/1000)} s`:'Stay within reach; handoff, then 10 s view'}\n${captureNotice}\nLook at a button; right pinch or right trigger\nRows are operator-associated, not identity proof\nPackets ${acknowledged}/${packets.length}`;
   const visual=controllers.update(frame,ref,tip?.tip_in_grip_m),warning=warnings(now,visual.warnings);status([message,...warning].join('\n'));draw(frame,ref,message,joints?joints.map(j=>j.position_m):[],{geometry:visual.geometry,warnings:warning,control:aim.control,armed:aim.ready,buttonLabels:['10 s view','Next site','Done / Stop']});xr.requestAnimationFrame(tick);
 }
 function tick(t,frame) {

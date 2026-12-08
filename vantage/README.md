@@ -23,19 +23,24 @@ no automatic XR mode fallback. Default preparation is 600 seconds, capture 300;
 preparation allows 10–900 seconds and capture 10–900 seconds. Page loads do not
 start capture or extend deadlines. No rejoin; use a new output/run after ending.
 
-Show one printed **left** sentinel and hide your own left hand. The right hand or
-controller operates the lazy world panel: look at a button for 0.7 seconds, then
-pinch or trigger. Matching desktop buttons work too.
+Acquiring the printed **left** sentinel requires Dana’s handoff procedure: move
+your real left hand behind the seated print until tracking snaps onto it, then
+withdraw your hand tilted so your fingers leave view. Check the joint crosses
+remain on the print before **New view**. Stay within reach while changing viewpoint;
+walking away can lose the sentinel. Repeat the handoff after loss. Your real left
+hand re-entering view can reclaim tracking, even under the same runtime handle.
+The right hand or controller operates the lazy world panel: look at a button for
+0.7 seconds, then pinch or trigger. Matching desktop buttons work too.
 
 1. After three seconds of reference settling, choose **Next site** until the actual
    site is displayed: track 17 front, track 17 rear, or track 4 second from front.
    These are operator declarations, not identities inferred from tracking handles.
 2. Press **New view**. One second of settling precedes raw samples at at most 10 Hz.
    The first estimate needs at least 15 admitted rows spanning 1.9 seconds. Keep the
-   sentinel seated while varying viewpoint. An active view supplies a rolling
-   two-second window; a new explicit view preserves the previous window separately.
-3. To move sites, select the new site, seat the sentinel, then start **New view**.
-   At most 12 views are admitted. Missing/unusable sentinel poses are omitted;
+   sentinel seated while varying viewpoint within reach. An active view supplies
+   a rolling two-second window; a new explicit view preserves the previous window separately.
+3. To move sites, select the new site, seat the sentinel, repeat the handoff, then
+   start **New view**. At most 12 views are admitted. Missing/unusable sentinel poses are omitted;
    a dropout lasting one second ends that view. A shorter dropout can recover
    within the same view and source. Source replacement, a missing viewer or a
    frame gap over 250 ms still ends the view; start another explicitly.
@@ -70,8 +75,12 @@ Controller axes and the selected stylus guide appear green while tracked and red
 at the last pose when unavailable. Those display guides never become measurements;
 source changes, interruption and reset clear their cached poses.
 
-Before an estimate is available, the page/panel names the next action: show the
-seated sentinel and press **New view**, wait through settling and the two-second
+Handoff and stillness are operator observations, not physical-identity proof.
+Movement can flag a seating or tracking problem, but motion alone does not identify
+a real hand. No automatic identity classifier or new motion rejection is added.
+
+Before an estimate is available, the page/panel names the next action: handoff to
+the seated sentinel and press **New view**, wait through settling and the two-second
 window, restore missing joints, or capture three noncollinear probe points.
 Server errors and ambiguous site assignments remain explicit. Bookmarked URLs
 with query parameters use the same allowlisted page/module/resource routes.

@@ -50,14 +50,18 @@ session's datum. No physical capture starts until the wearer explicitly starts.
    alongside Plane after the four divots. Look at it, dwell, then use the existing left-pinch
    or right-controller control. The 2D Begin sentinel bridge button is also available.
 2. Bridge freezes the selected datum point IDs. Seat the sentinel at the first
-   declared site; keep your own left hand out of view. Explicit operator selection
-   is essential: one left runtime handle cannot distinguish a printed hand from
-   your own hand, and two left inputs are refused. No automatic physical identity
-   recognition is claimed.
+   declared site. Move your real left hand behind it until tracking snaps onto the
+   print, then withdraw your hand tilted so your fingers leave view. Check the joint
+   crosses remain on the print before starting a view. Stay within reach; repeat
+   the handoff after loss. Your real left hand re-entering view can reclaim tracking.
+   Explicit operator selection is essential: one left runtime handle cannot
+   distinguish a printed hand from your own hand, and two left inputs are refused. No automatic physical identity
+   recognition is claimed. Motion or stillness alone cannot establish physical
+   identity; no new automatic motion classifier is applied.
 3. The panel now says **10 s view / Next site / Done**. Look at 10 s view for
    0.7 seconds, then pinch your **right** hand using WebXR's select action, or press
    the right controller trigger. The left sentinel is never the UI trigger in this
-   phase. Keep the sentinel seated and change viewing direction deliberately between
+   phase. Keep the sentinel seated and change viewing direction within reach between
    clips. Take at least two views at the first site; more viewpoints can expose
    view-dependent disagreement. The 2D Capture button also starts a clip.
 4. Each clip has a fixed ten-second budget, with one second of continuous source
