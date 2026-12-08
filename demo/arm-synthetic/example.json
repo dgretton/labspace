@@ -1,0 +1,111 @@
+{
+  "format": "labspace-arm-synthetic-config-v1",
+  "description": "Synthetic scenario only: nominal effective firmware links, deliberately longer physical forearm, arbitrary mount offset, empirical appearance. No installed-arm calibration.",
+  "nominal_source": {
+    "url": "https://github.com/waveshareteam/roarm_m2/blob/c6ccc5bda2eb92df2f0850d3e63cc42b81557f4f/RoArm-M2_example/RoArm-M2_config.h",
+    "upper_components_mm": [
+      236.82,
+      30.0
+    ],
+    "forearm_components_mm": [
+      280.15,
+      1.73
+    ],
+    "meaning": "Effective lengths from EEMode 0 constants. Geometric elbow-up model, not a servo/firmware emulator. Command z is relative to shoulder, not an assumed floor."
+  },
+  "firmware_ik": {
+    "upper_m": 0.23871261466457946,
+    "forearm_m": 0.2801553415517898,
+    "shoulder_height_m": 0.0
+  },
+  "physical_fk": {
+    "upper_m": 0.23871261466457946,
+    "forearm_m": 0.3601553415517898,
+    "shoulder_height_m": 0.0
+  },
+  "T_tool_hand": [
+    [
+      0,
+      -1,
+      0,
+      0.025
+    ],
+    [
+      1,
+      0,
+      0,
+      0.01
+    ],
+    [
+      0,
+      0,
+      1,
+      0.015
+    ],
+    [
+      0,
+      0,
+      0,
+      1
+    ]
+  ],
+  "mount_note": "Explicit synthetic tool<-arm_mount_cad offset, no grip dependency. Hand shape is transferred to the already-angled CAD geometry; do not add another 72.5 degree rotation. Not the historical mount.",
+  "T_vr_base": [
+    [
+      1,
+      0,
+      0,
+      2.4
+    ],
+    [
+      0,
+      0,
+      1,
+      1.0
+    ],
+    [
+      0,
+      -1,
+      0,
+      -3.1
+    ],
+    [
+      0,
+      0,
+      0,
+      1
+    ]
+  ],
+  "command_bounds_m": [
+    [
+      0.18,
+      -0.2,
+      0.04
+    ],
+    [
+      0.38,
+      0.2,
+      0.24
+    ]
+  ],
+  "noise": {
+    "jitter_scale": 1.0,
+    "shape_scale": 1.0,
+    "view_translation_rms_m": 0.02,
+    "view_rotation_scale": 1.0,
+    "shared_view_fraction": 0.5
+  },
+  "noise_note": "Within covariance/shared shape/view covariance from existing empirical resource. View translation rescaled to 20 mm RMS as a scenario, not calibrated accuracy. Half the view-bias covariance persists per viewing-direction group across commands. Samples share view and run shape errors.",
+  "distortion": {
+    "translation_m": [
+      0.004,
+      0.006,
+      -0.012
+    ],
+    "rotation_rad": [
+      0.02,
+      -0.015,
+      0.01
+    ]
+  }
+}

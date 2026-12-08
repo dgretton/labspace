@@ -23,6 +23,10 @@ calibration data remain historical references; the new draft does not send comma
 
 Named divot/plane acquisition: [local Quest capture](demo/lab-transfer/CAPTURE.md).
 
+[Synthetic arm observations](demo/arm-synthetic/README.md) map command xyz through
+kinematics to 25 hand joints, with multiple views and separate ground truth, for
+developing the arm map before the new collection arrives.
+
 ## Vantage resource and alignment
 
 The [Vantage resource view](vantage/README.md) owns the idealized geometry, deck
