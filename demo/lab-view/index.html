@@ -1,0 +1,24 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Labspace · Deck and arm</title>
+<style>body{font:17px system-ui;margin:2rem auto;max-width:1100px;padding:0 1rem;background:#102329;color:#e0f2ee}h1{margin-bottom:.4rem}button,select{font:inherit;padding:.65rem;margin:.25rem;background:#d7eee5;color:#102329;border:0;border-radius:5px}button:disabled{opacity:.45}button#start{background:#78e0bc;font-weight:700}canvas#overview{width:100%;background:#173038;border:1px solid #49716a}pre{font:inherit;white-space:pre-wrap;word-break:break-word}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}td,th{padding:.3rem;border-bottom:1px solid #355058;text-align:left}#provenance{overflow-wrap:anywhere}small{color:#acc9c2}.warn{color:#ffcd7b}summary{cursor:pointer;padding:1rem 0}#conductor{padding:1rem;border-left:4px solid #ffcd7b;background:#19343b;font-weight:650}#status{padding:.7rem;background:#19343b}label{display:inline-block;margin:.3rem 0}</style>
+<h1>Deck and arm</h1><p>Dial in all three deck sites, then select <strong>Arm</strong> on the panel. Stay in the same XR session.</p>
+<pre id="conductor">Conductor: not polled before Start. MODE UNKNOWN.</pre>
+<label>XR <select id="sessionMode"><option value="immersive-ar">Passthrough AR</option><option value="immersive-vr">VR</option></select></label>
+<label>Sites <select id="siteMode"><option value="declared">Operator declared</option><option value="infer">Infer from distinct placements</option></select></label>
+<p><button id="start" disabled>Enter and Start</button><button id="exit" disabled>Exit XR</button></p>
+<pre id="status">Loading resource…</pre>
+<div><button id="view" disabled>New hand view</button><button id="site" disabled>Next site</button><button id="mode" disabled>Deck hand / probe</button><button id="capture" disabled>Capture point</button><button id="feature" disabled>Arm</button><button id="done" disabled>Done</button></div>
+<p><small>Right pinch or right trigger operates the world panel. Left hand is measured. Move sends the displayed proposal once; check LIVE / DRY RUN above. After completion, press Ready. Done closes recording and XR; it is not a physical stop.</small></p>
+<pre id="armUncertainty">Arm fit unavailable</pre><pre id="alignment">No deck observation in this run.</pre><pre id="assignment" class="warn">Sites: operator declared</pre>
+<details><summary>Handoff and capture guidance</summary>
+<p>Seat one printed LEFT hand fiducial at the declared site. Move your real left hand behind it until tracking snaps onto the print, then withdraw your hand tilted so your fingers leave view. Check the joint crosses remain on the print before New view. Stay within reach; repeat the handoff after losing the hand fiducial. Your real left hand re-entering view can reclaim tracking.</p>
+<p>Infer: New view samples a placement. Next placement advances to the next distinct site; one placement stays ambiguous. No automatic movement segmentation.</p>
+<p>Probe mode uses the selected left controller and supplied tip. Feature selection advances after each touch, or use <button id="nextPoint">Next probe point</button>.</p>
+<p>Explicit Start, finite run and byte budgets, no automatic retry or rejoin. Reference reset ends this recording. Conductor loss or a tracking interruption keeps XR open with stale/paused state.</p>
+<button id="export">Export fallback journal</button></details>
+<details><summary>Vantage geometry and source details</summary>
+<p>Idealized enclosure and deck · metres, x right / y up / z front.</p>
+<canvas id="overview" width="1050" height="330" aria-label="Front, top and side wireframe projections"></canvas>
+<p id="provenance"></p><p id="circularity" class="warn"></p>
+<table><thead><tr><th>Feature</th><th>Residual (mm)</th><th>Selection</th></tr></thead><tbody id="residuals"></tbody></table></details>
+<details><summary>Current alignment residuals and conditional covariance</summary><pre id="details">Unavailable</pre></details>
+<canvas id="canvas" hidden></canvas><script type="module" src="client.mjs"></script></html>
