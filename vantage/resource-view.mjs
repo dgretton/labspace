@@ -14,7 +14,7 @@ export function overview(canvas,wire){
  }
 }
 export function describe(result){
- if(!result)return 'No alignment in this session.';
+ if(!result)return 'No alignment yet. Seat the left sentinel at the selected site, show it and press New view; keep it seated for a two-second sample window. Alternatively, Capture three noncollinear named points in Probe mode.';
  const c=result.conditional_covariance,sigma=c?c.map((r,i)=>Math.sqrt(Math.max(0,r[i]))):null;
  const comparison=result.route_comparison;
  return `${comparison?.available?`Probe / hand: ${comparison.angle_deg.toFixed(2)}° · ${comparison.translation_mm.toFixed(1)} mm at Vantage origin (shared errors unqualified)\n`:''}${result.solver_status} · revision ${result.input_revision??result.revision} · ${result.iterations} iterations\nResidual RMS ${(result.rms_m*1000).toFixed(1)} mm · ${result.nullity} unconstrained directions\n${sigma?`Conditional 1σ rotation (deg): ${sigma.slice(0,3).map(v=>(v*180/Math.PI).toFixed(2)).join(', ')}\nConditional 1σ translation at Quest origin (mm): ${sigma.slice(3).map(v=>(v*1000).toFixed(1)).join(', ')}`:'Conditional covariance unavailable'}\nAbsolute accuracy unavailable · no motion approval`;

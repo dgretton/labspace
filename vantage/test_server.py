@@ -178,9 +178,13 @@ def test_http_resource_modules_and_raw_packet_routes(tmp_path):
     try:
         for route in [
             "/",
+            "/?from=bookmark",
             "/resource",
+            "/resource?refresh=1",
             "/estimate",
+            "/session?refresh=1",
             "/client.mjs",
+            "/client.mjs?v=133",
             "/resource-view.mjs",
             "/stream.mjs",
             "/shared/point.mjs",

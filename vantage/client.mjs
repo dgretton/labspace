@@ -13,7 +13,22 @@ let began=0,settled=0,lastFrame=null,aim={control:null,ready:false},aimAt=-Infin
 const sources=new WeakMap();let sourceCount=0;
 let interruption=null,interruptionCount=0,lastInterruptionEnd=null;
 let siteMode='declared',assignment=null,missingSince=null,viewRows=0;
+let estimateBusy=false,estimateError=null;
 function status(s){$('status').textContent=s;}
+function waitingFor(now,ready,head,leftJoints){
+ if(!ready)return 'Wait for three-second reference settling';
+ if(!head)return 'Viewer pose unavailable; restore tracking, then start New view';
+ if(estimateError)return `Estimate unavailable: ${estimateError}`;
+ if(mode==='probe')return 'Show the left stylus; Capture three noncollinear named points';
+ if(!viewId)return 'Seat the left sentinel at the selected site; show it and press New view';
+ if(!leftJoints)return 'Show the seated left sentinel; usable hand joints are missing';
+ if(now-viewStart<1000)return 'Keep the sentinel seated; one-second view settling';
+ if(viewRows<15||now-viewStart<2900)return `Collecting a two-second hand window (${viewRows} rows); keep the sentinel seated`;
+ if(siteMode==='infer'&&assignment?.status==='ambiguous')return 'Sites ambiguous; use Next placement, seat at a different allowed site, then New view';
+ if(siteMode==='infer'&&['unmatched','unavailable'].includes(assignment?.status))return `Site assignment ${assignment.status}; check placement and details before a fresh view`;
+ if(estimateBusy)return 'Nestbox is solving the received observations';
+ return 'Waiting for a complete received hand window; keep the sentinel visible';
+}
 function source(s){if(!sources.has(s))sources.set(s,++sourceCount);return {runtime_id:sources.get(s),handedness:s.handedness,profiles:[...s.profiles],target_ray_mode:s.targetRayMode};}
 function flush(){if(rows.length){const b=rows;rows=[];stream.send(b);}}
 function event(type,extra={}){const r={kind:'event',type,monotonic_ms:performance.now(),wallclock_ms:Date.now(),reference:{...reference},...extra};events.push(r);if(active)stream.send([r]);}
@@ -72,7 +87,7 @@ async function stop(reason){
 async function poll(){
  if(ended)return;
  try{const e=await request('/estimate');if(e.session!==info.session)throw Error('Run replaced');if(e.phase==='closed'){if(active)throw Error('Run closed');$('alignment').textContent='Session closed; estimates are historical in its archive.';return;}
-  if(!ended){assignment=e.assignment??null;$('assignment').textContent=[...(resource?.site_warnings??[]),describeAssignment(assignment)].join('\n');result=current(e.result,info.session,reference)?e.result:null;$('alignment').textContent=describe(e.result)+`\n${e.busy?'Solving latest observations…':''} ${e.error??''}`;
+  if(!ended){estimateBusy=!!e.busy;estimateError=e.error??null;assignment=e.assignment??null;$('assignment').textContent=[...(resource?.site_warnings??[]),describeAssignment(assignment)].join('\n');result=current(e.result,info.session,reference)?e.result:null;$('alignment').textContent=describe(e.result)+`\n${e.busy?'Solving latest observations…':''} ${e.error??''}`;
   $('details').textContent=JSON.stringify({assignment,...(e.result?{reference:e.result.reference,conditional_covariance:e.result.conditional_covariance,residuals:e.result.residuals,source_groups:e.result.source_groups,route_comparison:e.result.route_comparison,route_estimates:e.result.route_estimates}:{status:e.error??'Waiting for a two-second hand window or three noncollinear probe points'})},null,2);}
  }catch(e){result=null;if(!ended&&active)stop(String(e));else status(String(e));return;}
  if(!ended)pollTimer=setTimeout(poll,1000);
@@ -119,7 +134,8 @@ function tick(t,frame){
   }
   const description=side=>{const a=[...xr.inputSources].filter(s=>s.handedness===side);return !a.length?'none':a.length>1?`${a.length} sources (ambiguous)`:a[0].hand?(side==='left'?leftJoints:rj)?'hand 25/25 usable joints':'hand unavailable':'controller';};
   const tracking=`Left: ${description('left')} · Right: ${description('right')}${missingSince!==null?' · SENTINEL DROPOUT':''}`;
-  const message=`${tracking}\n${mode.toUpperCase()} · ${mode==='hand'?siteLabel():feature()}\n${viewId?`Hand view active · ${viewRows} rows`:'Hand view stopped · estimate is last observation'} · ${notice}\n${siteMode==='infer'?describeAssignment(assignment).split('\n')[0]:result?`${result.solver_status}: ${(result.rms_m*1000).toFixed(1)} mm residual RMS`:'Waiting for Nestbox estimate'}\n${ready?'Dwell then right pinch / right trigger':'Reference settling · three seconds'}\nPackets ${stream.acknowledged}/${stream.packets.length} · conditional model`;
+  const guidance=result?'':waitingFor(now,ready,head,leftJoints);
+  const message=`${tracking}\n${mode.toUpperCase()} · ${mode==='hand'?siteLabel():feature()}\n${viewId?`Hand view active · ${viewRows} rows`:'Hand view stopped · estimate is last observation'} · ${notice}\n${siteMode==='infer'?describeAssignment(assignment).split('\n')[0]:result?`${result.solver_status}: ${(result.rms_m*1000).toFixed(1)} mm residual RMS`:''}${guidance?`\n${guidance}`:''}\n${ready?'Dwell then right pinch / right trigger':'Reference settling · three seconds'}\nPackets ${stream.acknowledged}/${stream.packets.length} · conditional model`;
   const visual=head?controllers.update(frame,ref,resource.tip?.tip_in_grip_m):{geometry:[],warnings:[]},warning=[...warnings(now),...visual.warnings];
   status([message,...warning].join('\n'));draw(frame,ref,message,leftJoints&&ready?leftJoints.map(j=>j.position_m):[],{warnings:warning,controls,buttonLabels:['New view',siteMode==='infer'?'Placement':'Next site','Mode','Capture','Next point','Done'],control:aim.control,armed:aim.ready,geometry:[...(head&&ready?wireGeometry(resource.wire,result,info.session,reference):[]),...visual.geometry]});xr.requestAnimationFrame(tick);
  }catch(e){stop(String(e));}

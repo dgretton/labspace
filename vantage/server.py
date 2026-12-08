@@ -12,6 +12,7 @@ from collections import deque
 from copy import deepcopy
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import numpy as np
 from assignment import POLICY, check_sites, score_assignments
@@ -442,6 +443,8 @@ class Session(base.Session):
 
 class Handler(base.Handler):
     def do_GET(self):
+        # Query parameters do not change the explicitly allowed resource routes.
+        self.path = urlsplit(self.path).path
         if self.path == "/resource":
             c = self.server.state.config
             return self.reply(

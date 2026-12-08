@@ -70,6 +70,12 @@ Controller axes and the selected stylus guide appear green while tracked and red
 at the last pose when unavailable. Those display guides never become measurements;
 source changes, interruption and reset clear their cached poses.
 
+Before an estimate is available, the page/panel names the next action: show the
+seated sentinel and press **New view**, wait through settling and the two-second
+window, restore missing joints, or capture three noncollinear probe points.
+Server errors and ambiguous site assignments remain explicit. Bookmarked URLs
+with query parameters use the same allowlisted page/module/resource routes.
+
 ## Infer sites from distinct placements (132)
 
 Before Start, optionally choose **Infer from distinct placements**. The default
