@@ -2,11 +2,11 @@
 import hashlib
 import importlib.util
 import json
-from pathlib import Path
 import tempfile
 import threading
-import urllib.request
 import unittest
+import urllib.request
+from pathlib import Path
 
 spec = importlib.util.spec_from_file_location("arm_view_server", Path(__file__).with_name("server.py"))
 server = importlib.util.module_from_spec(spec)
@@ -18,6 +18,8 @@ class StorageTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             now = [0]
             s = server.Session(Path(tmp) / "run", clock=lambda: now[0])
+            self.assertEqual((s.output / "sentinel-policy.json").read_bytes(), (server.WEB / "sentinel-policy.json").read_bytes())
+            self.assertEqual(s.models["sentinel_sha256"], hashlib.sha256((s.output / "sentinel-policy.json").read_bytes()).hexdigest())
             s.start({"session": s.id, "owner": "browser"})
             dock = {"kind": "dock", "dock": "nest", "session": s.id, "reference": {"id": "r", "generation": 0}, "pickups": {k: [1, 2, 3] for k in ["lower", "upper", "standoff"]}, "door_dir": [0, 1, 0], "still": True, "spread90_m": .001}
             def packet(seq, row):
@@ -64,7 +66,7 @@ class StorageTests(unittest.TestCase):
             thread.start()
             root = f"http://127.0.0.1:{http.server_port}"
             try:
-                for route in ["/", "/client.mjs", "/geometry.mjs", "/scene.mjs", "/stream.mjs", "/shared/point.mjs", "/shared/interaction.mjs", "/shared/view.mjs", "/models", "/session", "/docks", "/moves"]:
+                for route in ["/", "/client.mjs", "/geometry.mjs", "/sentinel.mjs", "/scene.mjs", "/stream.mjs", "/shared/point.mjs", "/shared/interaction.mjs", "/shared/view.mjs", "/models", "/session", "/docks", "/moves"]:
                     with urllib.request.urlopen(root + route, timeout=2) as r:
                         self.assertEqual(r.status, 200)
                 def post(route, value):

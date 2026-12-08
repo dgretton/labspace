@@ -22,11 +22,44 @@ reference and graphics setup. Defaults: 600 seconds preparation, 300 capture
 
 Choose **Arm / Dock** to label the role of **one left sentinel**. Move your real
 left hand behind the print until tracking snaps onto it, then withdraw your hand
-tilted so your fingers leave view. Check the live fit follows the print. Stay within
+tilted so your fingers leave view. Check the current joint crosses follow the print (amber before admission, green after the latest gate passes). Stay within
 reach and repeat the handoff after loss. Your real left hand re-entering view can
 reclaim tracking. Handles do not identify a physical print. A moving arm sentinel
-is legitimate; motion alone cannot distinguish it from a real hand. The dock
-stillness check below is a measurement heuristic, not an identity classifier.
+is legitimate, but this version records arm and dock measurements only while stationary. Motion and shape are plausibility checks, not physical identity.
+
+## Stationary admission
+
+After each completed command or seating, press **Ready**. This is an operator
+assertion; the viewer never infers command completion from a reply or moves log.
+It waits two seconds and requires at least 15 candidate samples spanning 1.9
+seconds. Maximum per-joint p90 distance from the window median and the newest
+sample's maximum distance must both be ≤4 mm. The newest-sample guard rejects
+movement immediately even when it has not yet affected the p90 statistic.
+
+All 25 joints must also fit the supplied rigid empirical template with RMS ≤10 mm
+and every joint residual ≤28 mm, with fixed scale and no dropped joints. A shape
+refusal or detected movement requires another deliberate Ready after checking the
+handoff/settling. Source replacement, reference reset, callback gap or visibility
+interruption also clears admission. Brief missing tracking clears the window;
+accepted rows resume only after a fresh full window. The deadline is unchanged.
+
+`sentinel-policy.json` records the template, exact source hash and threshold basis.
+Across 973 rows in the 11 supplied complete training clips, maximum shape RMS was
+8.459 mm and maximum joint residual 25.409 mm; the shape limits round these upward.
+The existing 4 mm stillness heuristic is retained: median window spreads range
+1.823–9.716 mm, with some windows reaching 15–31 mm and intentionally refusing.
+The two-second timeout is an interaction choice, not measured servo settling time.
+These are provisional, same-data thresholds. A plausible real hand can still pass,
+subtle articulation can fall below the limits, and changed tracking viewpoints can
+refuse. No calibrated false-acceptance probability or motion approval is claimed.
+
+Rejected candidate poses stay out of measurement packets. `sentinel-gate` events
+record reason transitions, shape/spread diagnostics and cumulative attempt counts;
+`sentinel-ready` records the explicit operator action. No rejected joint positions
+are serialized as measurements. Accepted raw rows add `admission`, including policy
+hash, Ready time and window/shape diagnostics. The exact policy is copied to each
+run and its hash saved at Start. Current validated joint crosses are display aids,
+including before admission. They are never measurements merely because drawn.
 
 The panel stays in the world and follows lazily. Look at a button for 0.7 seconds, then use a
 **right** pinch with the control hand open in the front volume, or the right
@@ -36,7 +69,7 @@ Desktop buttons provide the same deliberate actions during setup/testing.
 
 In Arm mode, the green sphere is the fitted grip point, **(-1, -30, 0) mm in the
 arm-mount CAD frame**. In Dock mode, hold the selected dock sentinel still, then
-choose **Measure**. **Next dock** cycles the names entered before Start. Measurement
+press **Ready**, then choose **Measure** once accepted rows fill a further two-second window. **Next dock** cycles the names entered before Start. Measurement
 uses the last two seconds (at least 15 samples spanning 1.9 seconds), coordinatewise
 median joints, and maximum per-joint 90th-percentile displacement ≤4 mm. Missing
 tracking, source changes and gaps over 250 ms clear the window. That threshold is
@@ -53,7 +86,7 @@ vectors, norms and RMS accompany each fit. RMS is a fit residual, not physical
 accuracy; uncertainty remains unavailable and these records do not approve motion.
 
 A reference reset increments the generation, clears live fits/windows/trails and
-waits three seconds before new measurements. Old dock names are grey and labelled
+waits three seconds before Ready can begin a fresh admission window. Old dock names are grey and labelled
 **STALE**; their old coordinates are not drawn in the new reference. Remeasure them.
 A new server/session also makes prior targets stale. To inspect their names, use
 `--docks-from /path/to/OLD-RUN`; their original context is retained. This view's
@@ -64,8 +97,7 @@ already queued data within the original server deadline, and saves final status.
 
 Hidden/blurred visibility **pauses sampling and controls without ending the run**.
 Live fits, the dock sampling window and armed pinch/gaze actions clear; partial raw
-rows are preserved. Sampling resumes when visible, and Measure requires a fresh
-two-second window. The original deadline keeps running, including when XR callbacks
+rows are preserved. The run resumes when visible; press Ready again and collect fresh admitted rows before Measure. The original deadline keeps running, including when XR callbacks
 stop. Done/Exit remains available from the desktop page during a pause.
 The panel and page keep `TRACKING INTERRUPTION xN` with elapsed time and
 `Done = abort and restart if thorough`. World overlays are withheld while paused.
@@ -96,6 +128,7 @@ format: "labspace-arm-joints-v1"
 id, session, reference: {id, type: "local-floor", generation}
 role: "arm" | "dock"                 // explicit operator association
 visibility, tracking_interruption_count
+admission: {accepted, policy_sha256, ready_at_ms, shape, spread90_m, latest_displacement_m, frames}
 monotonic_ms, t_ms                    // t_ms = time_origin + XR callback timestamp
 clocks: {time_origin_ms, callback_timestamp_ms, performance_now_ms, wallclock_ms}
 source: {runtime_id, handedness, profiles, target_ray_mode}
