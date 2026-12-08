@@ -97,17 +97,35 @@ arm/Vantage composition in one reference and autonomous app integration remain t
 be built. This is the requested separated core and harness starting point, not the
 completed VR app.
 
-## Observation and claim streams
+## Nestbox application boundary and continuous operation
 
-Dana's December 8 update makes the application curator write correspondence claims
-separately from unlabelled observations. Nestbox now supplies the bounded generic
-[record/join foundation](../../nestbox-ng/nestbox/net/README.md): group/range
-references, exact definition binding, informed removals, role-gated selection and
-pending/conflict status. A core proposal still executes no write. The domain driver
-must retain its original source/context and record actual authorized effects.
+Dana's December 8 Addendum 2 supersedes the earlier integration wording. Labspace
+uses the **Nestbox application API**, not substrate channel operations. The configured
+`nestbox.correspondence.CorrespondenceClient` accepts unlabelled observations and
+plain correspondence proposals and exposes the inputs/current decision. See the
+[Nestbox API README](../../nestbox-ng/nestbox/net/README.md).
 
-The bounded reference deployment still needs the new log/curator-lease/retention
-support, and this core is not yet connected to it. Do not substitute local belief
-JSON, a fixed publisher epoch or a fake substrate for that deployment. Existing
-raw demo pages remain separately scoped collectors while the application path is
-implemented; their direct solver route is not the new managed app architecture.
+Local proposers perform gates/segmentation and can submit source-asserted claims.
+The domain reconciler is one exclusive responsibility under an existing Nestbox
+lease, with configured eligible nodes and the workstation as the normal choice.
+There is no placement policy or second reconciliation layer. It reads all permitted
+inputs, decides which associations are supported, and writes a complete selection.
+Unresolved alternatives stay pending/prompt state here. Withdrawing an association
+omits it from the next selection; no informed-retract/horizon or removal-history
+machinery is needed. Retention is the declared custody default, indefinite in dev.
+Core plans remain proposals; they do not themselves write selections or execute actions.
+
+The application domain persists across headset presence, connection loss and XR
+reference changes. A new reference is a new frame to align, not the end of the lab.
+The future live driver keeps waiting, shows stale/disconnected state, appends locally
+when offline, and synchronizes on return. The source's acquisition-session label,
+where available, is provenance only. Existing bounded demo pages retain their own
+session controls; this direction does not silently change those collectors.
+
+Live backend integration, domain gate adapters, continuous 2D/VR state and the
+chaos-restart development script remain to be built. Chaos restart is development
+tooling, not a provider requirement. Arm-side issue-time freshness dropping is a
+separate Labspace/arm integration detail; this core supplies no execution guarantee,
+command replay, authority protocol or physical action. No new hardware activity is
+authorized by the software direction. The desired-position inverse also remains
+separate from generic Nestbox alignment.
