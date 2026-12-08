@@ -59,17 +59,17 @@ Optional `conductor_command` records the acknowledged `{id,proposal_id,requested
 null means there was no acknowledged command from this page. It is attribution,
 not arrival evidence. No observations are fabricated from a proposal or ghost.
 
-**Required conductor change:** return the existing alignment output's `session`
-and `reference` alongside `estimate.T_target_source`. They must identify the exact
-input frame and match the acquisition page. The 5233a00 conductor currently drops
-these fields; until corrected this page shows the proposal/status but withholds
-arm placement with an explicit binding message. Never attach the current page's
-reference to a historical estimate by assumption. Preserve input revision/source
-IDs and refuse stale publication; bind new rows by `conductor_command.id` when
-present. The local 138 review has the full clock/watcher/threading comments.
+The merged [conductor](../arm-conductor/README.md) preserves the solve's original
+session/reference, covariance chart, input revision and source IDs. A wrong-frame
+estimate is withheld; the current page's reference is never attached to an old fit.
+Rows bind to acknowledged command IDs, which are unique across conductor restarts.
+An old packet cannot become evidence for a new process's first command. The watcher
+checks exact bytes, packet identity and record count against the saved receipt.
+Partial or corrupt packets wait without entering the fit. Stale-context solves
+cannot replace current delivery.
 
-No conductor branch was copied into this page or edited. Its later observation /
-claim API migration is separate from this Thursday raw-demo integration. Semai's
+Its later observation / claim API migration is separate from this Thursday
+raw-demo integration. Semai's
 collection and one-off data adaptation remain his/Claude's work; no ingest adapter
 or physical parameters were invented here.
 
@@ -118,3 +118,8 @@ construction, display prior and covariance invariance under a distant origin.
 `conductor-link.test.mjs` covers freshness and no queue/replay. Python storage and
 loopback-route checks are in `test_lab_view_server.py`; they run no conductor,
 kinematics, numerical solve or hardware.
+
+`python -m pytest demo/arm-conductor/test_integration.py` adds the shared archive →
+simulated conductor → real generic Nestbox solve → `boundEstimate`/arm geometry
+check, plus restart identity and stale-solve cases. This is synthetic software
+verification; hardware, arrival and physical accuracy remain unverified.

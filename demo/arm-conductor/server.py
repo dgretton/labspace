@@ -13,11 +13,14 @@
 - It keeps running through anything: arm-view restarts, missing files, a dead arm link, solver errors.
   There is no session; restart it in any order relative to the other pieces.
 """
+
 from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import json
+import logging
 import sys
 import threading
 import time
@@ -28,31 +31,60 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import conductor  # noqa: E402
+import conductor
+
+LOG = logging.getLogger(__name__)
+
+
+def read_packets_once(run_dir: Path, c: conductor.Conductor, seen: dict):
+    """Read complete exact packets with matching receipts; no listener or device.
+
+    A receipt may be written after its packet, so missing/mismatched receipts are
+    tried on the next pass. Fingerprints retain only the latest version per path.
+    """
+    count = 0
+    for f in sorted((run_dir / "packets").glob("*.json")):
+        if f.name.endswith(".receipt.json"):
+            continue
+        try:
+            if f not in seen and len(seen) >= c.policy["max_packet_files"]:
+                continue
+            receipt = f.with_suffix(".receipt.json")
+            st, rs = f.stat(), receipt.stat()
+            key = (st.st_size, st.st_mtime_ns, rs.st_size, rs.st_mtime_ns)
+            if seen.get(f) == key or st.st_size > 2 * 1024 * 1024 or rs.st_size > 4096:
+                continue
+            raw = f.read_bytes()
+            data, ack = json.loads(raw), json.loads(receipt.read_bytes())
+            rows = data["records"]
+            if (
+                not isinstance(rows, list)
+                or any(ack[k] != data[k] for k in ("session", "owner", "seq"))
+                or ack["records"] != len(rows)
+                or ack["sha256"] != hashlib.sha256(raw).hexdigest()
+                or any(
+                    isinstance(r, dict)
+                    and r.get("kind") == "hand"
+                    and r.get("session") != data["session"]
+                    for r in rows
+                )
+            ):
+                continue
+            count += c.ingest(rows)
+            seen[f] = key
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return count
 
 
 def watch_rows(run_dir: Path, c: conductor.Conductor, stop: threading.Event):
-    """Read every packet file in the arm-view run directory; ingest new admitted arm rows."""
-    seen = set()  # (path, size, mtime_ns): a replaced run reusing packet names is read again
+    """Poll the shared archive; parsing errors never kill the worker."""
+    seen = {}
     while not stop.is_set():
         try:
-            for f in sorted((run_dir / "packets").glob("*.json")):
-                if f.name.endswith(".receipt.json"):
-                    continue
-                try:
-                    st = f.stat()
-                    key = (str(f), st.st_size, st.st_mtime_ns)
-                    if key in seen:
-                        continue
-                    data = json.loads(f.read_text())
-                    raw = json.loads(data["raw"]) if isinstance(data, dict) and "raw" in data else data
-                    records = raw.get("records", []) if isinstance(raw, dict) else []
-                    c.ingest(records)  # validates each record; repeats are ignored by id
-                    seen.add(key)
-                except Exception:
-                    pass  # partially written or malformed; try again next pass
-        except Exception:
-            pass  # directory not there yet or unreadable; keep waiting
+            read_packets_once(run_dir, c, seen)
+        except Exception:  # unexpected watcher failures are logged and isolated
+            LOG.exception("Arm packet watcher failed; waiting for next scan")
         stop.wait(0.5)
 
 
@@ -70,15 +102,20 @@ class Arm:
             return {"dry_run": True, "xyz_m": xyz}
         sys.path.insert(0, str(HERE.parent.parent / "roarm"))
         from bridge import RoArmBridge
+
         from roarm import RoArmAPI
+
         if self.bridge is None:
-            self.bridge = RoArmBridge(); self.bridge.open()
+            self.bridge = RoArmBridge()
+            self.bridge.open()
 
         async def once():
             api = RoArmAPI("127.0.0.1", 8659)
             await api.connect()
             try:
-                return await api.move_interp(*xyz, grip_angle=self.grip, speed=self.speed)
+                return await api.move_interp(
+                    *xyz, grip_angle=self.grip, speed=self.speed
+                )
             finally:
                 api.writer.close()
                 await api.writer.wait_closed()
@@ -91,51 +128,83 @@ def main():
     ap.add_argument("--arm-view-run", required=True, type=Path)
     ap.add_argument("--port", type=int, default=18777)
     ap.add_argument("--live", action="store_true")
-    ap.add_argument("--reach", type=Path, help="JSON with A, b (arm command frame, metres); default: model's box")
+    ap.add_argument(
+        "--reach",
+        type=Path,
+        help="JSON with A, b (arm command frame, metres); default: model's box",
+    )
     a = ap.parse_args()
     config, model, template, noise = conductor.nominal()
     if a.reach:
-        r = json.loads(a.reach.read_text()); reach = conductor.Reach(r["A"], r["b"])
+        r = json.loads(a.reach.read_text())
+        reach = conductor.Reach(r["A"], r["b"])
     else:
-        lo, hi = np.asarray(config["command_bounds_m"]); reach = conductor.Reach.box(lo, hi)
+        lo, hi = np.asarray(config["command_bounds_m"])
+        reach = conductor.Reach.box(lo, hi)
     c = conductor.Conductor(model, template, noise, reach)
     arm = Arm(a.live)
     stop = threading.Event()
-    threading.Thread(target=watch_rows, args=(a.arm_view_run, c, stop), daemon=True).start()
+    threading.Thread(
+        target=watch_rows, args=(a.arm_view_run, c, stop), daemon=True
+    ).start()
     threading.Thread(target=c.refit_loop, args=(stop,), daemon=True).start()
 
     class H(BaseHTTPRequestHandler):
         def _send(self, code, obj):
             body = json.dumps(obj).encode()
-            self.send_response(code); self.send_header("Content-Type", "application/json")
-            self.send_header("Access-Control-Allow-Origin", "*"); self.send_header("Content-Length", str(len(body)))
-            self.end_headers(); self.wfile.write(body)
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
 
         def do_OPTIONS(self):
-            self.send_response(204); self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type"); self.end_headers()
+            self.send_response(204)
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+            self.end_headers()
 
         def do_GET(self):
             path, _, query = self.path.partition("?")
             if path == "/state":
                 q = dict(kv.split("=", 1) for kv in query.split("&") if "=" in kv)
-                if "client_ms" in q:  # the headset's Date.now(); used to estimate its clock offset
+                if (
+                    "client_ms" in q
+                ):  # the headset's Date.now(); used to estimate its clock offset
                     try:
                         c.observe_client_clock(float(q["client_ms"]))
                     except ValueError:
                         pass
-                return self._send(200, {**c.state(), "live": a.live, "server_ms": time.time() * 1000,
-                                        "client_offset_ms": c.client_offset_ms()})
+                return self._send(
+                    200,
+                    {
+                        **c.state(),
+                        "live": a.live,
+                        "server_ms": time.time() * 1000,
+                        "client_offset_ms": c.client_offset_ms(),
+                    },
+                )
             self._send(404, {})
 
         def do_POST(self):
             try:
-                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0) or b"{}")
-            except json.JSONDecodeError:
+                body = json.loads(
+                    self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0)
+                    or b"{}"
+                )
+                if not isinstance(body, dict):
+                    raise TypeError("object required")
+            except (ValueError, TypeError):
                 return self._send(400, {"error": "bad json"})
             path = self.path.split("?")[0]
             if path == "/move":
-                return self._send(200, c.request_move(body.get("proposal_id"), float(body.get("requested_ms", 0)), arm.send))
+                return self._send(
+                    200,
+                    c.request_move(
+                        body.get("proposal_id"), body.get("requested_ms"), arm.send
+                    ),
+                )
             if path == "/skip":
                 return self._send(200, {"proposal": c.skip(body.get("proposal_id"))})
             self._send(404, {})
@@ -144,7 +213,16 @@ def main():
             pass
 
     srv = ThreadingHTTPServer(("127.0.0.1", a.port), H)
-    print(json.dumps({"url": f"http://localhost:{a.port}", "live": a.live, "arm_view_run": str(a.arm_view_run)}), flush=True)
+    print(
+        json.dumps(
+            {
+                "url": f"http://localhost:{a.port}",
+                "live": a.live,
+                "arm_view_run": str(a.arm_view_run),
+            }
+        ),
+        flush=True,
+    )
     try:
         srv.serve_forever()
     finally:

@@ -3,13 +3,14 @@
 Claude, 2026-12-08. Runs on windflower. One round:
   propose a command inside the reach polyhedron -> wearer presses Move in the headset ->
   the arm is sent there once (never queued or replayed) -> wearer presses Ready in the arm
-  view -> admitted hand-fiducial rows arrive -> they are paired with the command by time ->
+  view -> admitted hand-fiducial rows arrive -> they bind to the acknowledged command ID ->
   Nestbox re-solves T_quest_armbase (implicitly: the latest fit is always what you get).
 
 Pure logic lives here (no HTTP, no robot). `server.py` wires it to arm-view's run directory,
 the RoArm bridge and an HTTP API. Kinematics, template and pairing are the existing
 `demo/arm-synthetic` code (nominal model until Semai's calibration replaces it).
 """
+
 from __future__ import annotations
 
 import copy
@@ -17,34 +18,34 @@ import itertools
 import sys
 import threading
 import time
+import uuid
+from numbers import Real
 from pathlib import Path
 
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "arm-synthetic"))
-import alignment  # noqa: E402
-import generate  # noqa: E402
-import pairing  # noqa: E402
+import alignment
+import generate
+import pairing
 
 POLICY = {
-    "move_request_max_age_ms": 5000,   # a Move press older than this is dropped quietly
+    "move_request_max_age_ms": 5000,  # a Move press older than this is dropped quietly
     "min_commands_for_fit": 3,
     "initial_fraction": (0.15, 0.85),  # initial poses span this fraction of each bound
-    "grid": (5, 5, 4),                 # candidate grid inside the bounds
-    "view_sigma_m": 0.015,             # per-view effective point sigma used ONLY to rank proposals
-    "move_penalty_per_m": 0.05,        # prefer shorter moves (relative to uncertainty in m^2)
+    "grid": (5, 5, 4),  # candidate grid inside the bounds
+    "view_sigma_m": 0.015,  # per-view effective point sigma used ONLY to rank proposals
+    "move_penalty_per_m": 0.05,  # prefer shorter moves (relative to uncertainty in m^2)
     "max_iterations": 60,
     "max_rows": 200_000,
     "max_commands": 2_000,
+    "max_packet_files": 16_384,
 }
 
 
 def finite(x):
-    try:
-        return np.isfinite(float(x))
-    except (TypeError, ValueError):
-        return False
+    return isinstance(x, Real) and not isinstance(x, bool) and bool(np.isfinite(x))
 
 
 def context_of(row):
@@ -70,11 +71,17 @@ class Reach:
     def bounds(self):
         """Axis-aligned bounds of the box form (used to lay the candidate grid)."""
         from scipy.optimize import linprog
+
         lo, hi = [], []
         for k in range(3):
-            c = np.zeros(3); c[k] = 1
-            lo.append(linprog(c, A_ub=self.A, b_ub=self.b, bounds=[(None, None)] * 3).x[k])
-            hi.append(linprog(-c, A_ub=self.A, b_ub=self.b, bounds=[(None, None)] * 3).x[k])
+            c = np.zeros(3)
+            c[k] = 1
+            lo.append(
+                linprog(c, A_ub=self.A, b_ub=self.b, bounds=[(None, None)] * 3).x[k]
+            )
+            hi.append(
+                linprog(-c, A_ub=self.A, b_ub=self.b, bounds=[(None, None)] * 3).x[k]
+            )
         return np.array(lo), np.array(hi)
 
 
@@ -84,23 +91,33 @@ def skew(p):
 
 
 class Conductor:
-    def __init__(self, model, template, noise, reach, *, roi_arm_m=None, policy=None, clock=None):
+    def __init__(
+        self, model, template, noise, reach, *, roi_arm_m=None, policy=None, clock=None
+    ):
         self.model, self.template, self.noise = model, template, noise
         self.reach = reach
         self.policy = {**POLICY, **(policy or {})}
         self.clock = clock or (lambda: time.time() * 1000)
         try:
             lo, hi = reach.bounds()
-            ok = np.all(np.isfinite(lo)) and np.all(np.isfinite(hi)) and np.all(hi >= lo)
-        except Exception:
+            ok = (
+                np.all(np.isfinite(lo)) and np.all(np.isfinite(hi)) and np.all(hi >= lo)
+            )
+        except (ValueError, TypeError, IndexError):
             ok = False
         if not ok:
             lo = hi = np.zeros(3)
         self.lo, self.hi = lo, hi
         g = self.policy["grid"]
         axes = [np.linspace(lo[k], hi[k], g[k]) for k in range(3)]
-        self.candidates = np.array([c for c in itertools.product(*axes) if reach.contains(c)]) if ok else np.zeros((0, 3))
-        self.reach_problem = None if ok else "reach region infeasible or unbounded; no proposals"
+        self.candidates = (
+            np.array([c for c in itertools.product(*axes) if reach.contains(c)])
+            if ok
+            else np.zeros((0, 3))
+        )
+        self.reach_problem = (
+            None if ok else "reach region infeasible or unbounded; no proposals"
+        )
         # Region where accuracy matters, in ARM coordinates for now (whole workspace by default).
         # A Quest-frame ROI (deck/docks) is mapped through the current estimate when given.
         self.roi_arm = None if roi_arm_m is None else np.asarray(roi_arm_m, float)
@@ -109,18 +126,27 @@ class Conductor:
         mid = lo + (hi - lo) * 0.5
         span = lambda f: lo + (hi - lo) * f
         P, Q = span(a), span(b)
-        initial = [[P[0], P[1], P[2]], [Q[0], Q[1], P[2]], [Q[0], P[1], Q[2]], [P[0], Q[1], Q[2]], mid]
+        initial = [
+            [P[0], P[1], P[2]],
+            [Q[0], Q[1], P[2]],
+            [Q[0], P[1], Q[2]],
+            [P[0], Q[1], Q[2]],
+            mid,
+        ]
         self.initial = [np.asarray(c) for c in initial if ok and reach.contains(c)]
         self.lock = threading.RLock()
-        self.commands = []          # {id, xyz_m, sent_ms, reply}
-        self.rows = {}              # id -> admitted arm row (arm-view format)
+        # Process-local history must never reuse IDs after restart: watched packets
+        # may still name a command issued by a previous conductor.
+        self.instance = uuid.uuid4().hex
+        self.commands = []  # {id, xyz_m, sent_ms, reply}
+        self.rows = {}  # id -> admitted arm row (arm-view format)
         self.proposal = None
         self.proposal_seq = 0
-        self.estimate = None        # latest fit (revision increments); poll state() for it
+        self.estimate = None  # latest fit (revision increments); poll state() for it
         self.revision = 0
         self.fit_error = None
         self.in_flight = False
-        self.offsets = []           # server_ms - client_ms samples from polls (headset clock offset)
+        self.offsets = []  # server_ms - client_ms samples from polls (headset clock offset)
         self._new_rows = threading.Event()
         self._propose()
 
@@ -136,11 +162,21 @@ class Conductor:
         else:
             xyz, why = self._best_candidate()
         if xyz is None:
-            self.proposal = {"id": None, "xyz_m": None, "why": why, "unavailable": True, "issued_ms": self.clock()}
+            self.proposal = {
+                "id": None,
+                "xyz_m": None,
+                "why": why,
+                "unavailable": True,
+                "issued_ms": self.clock(),
+            }
             return
         self.proposal_seq += 1
-        self.proposal = {"id": f"proposal-{self.proposal_seq}", "xyz_m": np.asarray(xyz).tolist(), "why": why,
-                         "issued_ms": self.clock()}
+        self.proposal = {
+            "id": f"{self.instance}/proposal-{self.proposal_seq}",
+            "xyz_m": np.asarray(xyz).tolist(),
+            "why": why,
+            "issued_ms": self.clock(),
+        }
 
     @staticmethod
     def _J(q):
@@ -149,7 +185,9 @@ class Conductor:
 
     def _info(self, xyz, T):
         """Information about the 6-dof alignment from one view of the hand at command xyz."""
-        p = self._expected(xyz) @ T[:3, :3].T + T[:3, 3]  # world points (chart is about the headset origin)
+        p = (
+            self._expected(xyz) @ T[:3, :3].T + T[:3, 3]
+        )  # world points (chart is about the headset origin)
         s2 = self.policy["view_sigma_m"] ** 2
         H = np.zeros((6, 6))
         for q in p:
@@ -167,10 +205,19 @@ class Conductor:
 
     def _usable_covariance(self, est):
         """Finite, symmetric, positive definite, from a full-rank solve; otherwise None."""
-        if est is None or est.get("conditional_covariance") is None or est.get("nullity") != 0:
+        if (
+            est is None
+            or est.get("conditional_covariance") is None
+            or est.get("nullity") != 0
+            or est.get("status") not in ("STATIONARY", "STOPPED")
+        ):
             return None
         C = np.asarray(est["conditional_covariance"], float)
-        if C.shape != (6, 6) or not np.all(np.isfinite(C)) or not np.allclose(C, C.T, rtol=1e-6, atol=1e-15):
+        if (
+            C.shape != (6, 6)
+            or not np.all(np.isfinite(C))
+            or not np.allclose(C, C.T, rtol=1e-6, atol=1e-15)
+        ):
             return None
         if np.linalg.eigvalsh((C + C.T) / 2).min() <= 0:
             return None
@@ -178,27 +225,52 @@ class Conductor:
 
     def _best_candidate(self):
         if not len(self.candidates):
-            return None, self.reach_problem or "no remaining candidates in the reach region"
+            return (
+                None,
+                self.reach_problem or "no remaining candidates in the reach region",
+            )
         est = self.estimate
         C = self._usable_covariance(est)
         if C is None:
             # No usable estimate yet: farthest candidate from what's been visited (spread).
-            visited = np.array([c["xyz_m"] for c in self.commands]) if self.commands else np.zeros((0, 3))
-            d = np.min(np.linalg.norm(self.candidates[:, None] - visited[None], axis=2), axis=1) if len(visited) else np.ones(len(self.candidates))
-            return self.candidates[int(np.argmax(d))], "spread (no usable covariance yet)"
+            visited = (
+                np.array([c["xyz_m"] for c in self.commands])
+                if self.commands
+                else np.zeros((0, 3))
+            )
+            d = (
+                np.min(
+                    np.linalg.norm(self.candidates[:, None] - visited[None], axis=2),
+                    axis=1,
+                )
+                if len(visited)
+                else np.ones(len(self.candidates))
+            )
+            return self.candidates[
+                int(np.argmax(d))
+            ], "spread (no usable covariance yet)"
         T = np.asarray(est["T_target_source"])
         H0 = np.linalg.inv(C)
         roi = self._roi_points_world(T)
-        last = np.asarray(self.commands[-1]["xyz_m"]) if self.commands else self.candidates.mean(0)
+        last = (
+            np.asarray(self.commands[-1]["xyz_m"])
+            if self.commands
+            else self.candidates.mean(0)
+        )
         best, score_best = None, np.inf
         for c in self.candidates:
             Cn = np.linalg.inv(H0 + self._info(c, T))
             # Expected mean squared ROI-point uncertainty after this view (A-optimal on the ROI).
             tr = np.mean([np.trace(self._J(q) @ Cn @ self._J(q).T) for q in roi])
-            score = tr + self.policy["move_penalty_per_m"] * np.linalg.norm(c - last) * tr
+            score = (
+                tr + self.policy["move_penalty_per_m"] * np.linalg.norm(c - last) * tr
+            )
             if score < score_best:
                 best, score_best = c, score
-        return best, f"most reduces ROI uncertainty (model-predicted ROI sd {np.sqrt(score_best / 3) * 1000:.1f} mm/axis; model is overconfident until calibrated)"
+        return (
+            best,
+            f"most reduces ROI uncertainty (model-predicted ROI sd {np.sqrt(score_best / 3) * 1000:.1f} mm/axis; model is overconfident until calibrated)",
+        )
 
     # ---------------------------------------------------------------- clocks
     def observe_client_clock(self, client_ms):
@@ -221,26 +293,51 @@ class Conductor:
         with self.lock:
             now = self.clock()
             p = self.proposal
-            if not finite(requested_ms) or len(self.commands) >= self.policy["max_commands"]:
-                return {"sent": False, "reason": "invalid timestamp or command budget exhausted; ignored"}
+            if (
+                not finite(requested_ms)
+                or len(self.commands) >= self.policy["max_commands"]
+            ):
+                return {
+                    "sent": False,
+                    "reason": "invalid timestamp or command budget exhausted; ignored",
+                }
             requested_ms = float(requested_ms)
             offset = self.client_offset_ms()
             age = None if offset is None else now - (requested_ms + offset)
-            if (p is None or p.get("unavailable") or proposal_id != p["id"] or self.in_flight or age is None
-                    or age > self.policy["move_request_max_age_ms"] or age < -1000):
-                return {"sent": False, "reason": "stale, mismatched, busy or unknown headset clock; ignored"}
+            if (
+                p is None
+                or p.get("unavailable")
+                or proposal_id != p["id"]
+                or self.in_flight
+                or age is None
+                or age > self.policy["move_request_max_age_ms"]
+                or age < -1000
+            ):
+                return {
+                    "sent": False,
+                    "reason": "stale, mismatched, busy or unknown headset clock; ignored",
+                }
             self.in_flight = True
             xyz = list(p["xyz_m"])
-            sent_ms = float(requested_ms)  # HEADSET clock, the same clock as admitted rows
+            sent_ms = float(
+                requested_ms
+            )  # HEADSET clock, the same clock as admitted rows
         try:
-            reply = send(xyz)                      # one attempt; never retried or replayed
+            reply = send(xyz)  # one attempt; never retried or replayed
             ok = True
-        except Exception as e:                     # unknown outcome: recorded, never treated as moved
+        except Exception as e:  # noqa: BLE001 -- injected send has unknown failure types; never retry
             reply, ok = {"error": str(e), "outcome": "unknown"}, False
         with self.lock:
-            cmd = {"id": f"command-{len(self.commands) + 1}", "xyz_m": xyz, "sent_ms": sent_ms,
-                   "sent_clock": "headset Date.now (same clock as admitted rows)", "server_issued_ms": now,
-                   "proposal": proposal_id, "reply": reply, "send_ok": ok}
+            cmd = {
+                "id": f"{self.instance}/command-{len(self.commands) + 1}",
+                "xyz_m": xyz,
+                "sent_ms": sent_ms,
+                "sent_clock": "headset Date.now (same clock as admitted rows)",
+                "server_issued_ms": now,
+                "proposal": proposal_id,
+                "reply": reply,
+                "send_ok": ok,
+            }
             self.commands.append(cmd)
             self.in_flight = False
             self._propose()
@@ -250,10 +347,24 @@ class Conductor:
         with self.lock:
             if self.in_flight:
                 return self.proposal
-            if self.proposal and not self.proposal.get("unavailable") and proposal_id == self.proposal["id"]:
+            if (
+                self.proposal
+                and not self.proposal.get("unavailable")
+                and proposal_id == self.proposal["id"]
+            ):
                 self.commands_skipped = getattr(self, "commands_skipped", 0) + 1
-                self.initial = [c for c in self.initial if not np.allclose(c, self.proposal["xyz_m"])]
-                self.candidates = np.array([c for c in self.candidates if not np.allclose(c, self.proposal["xyz_m"])])
+                self.initial = [
+                    c
+                    for c in self.initial
+                    if not np.allclose(c, self.proposal["xyz_m"])
+                ]
+                self.candidates = np.array(
+                    [
+                        c
+                        for c in self.candidates
+                        if not np.allclose(c, self.proposal["xyz_m"])
+                    ]
+                )
                 self._propose()
             return self.proposal
 
@@ -264,30 +375,64 @@ class Conductor:
         with self.lock:
             for r in rows if isinstance(rows, list) else []:
                 try:
-                    if not (isinstance(r, dict) and r.get("kind") == "hand" and r.get("role") == "arm"
-                            and isinstance(r.get("admission"), dict) and r["admission"].get("accepted") is True):
+                    if not (
+                        isinstance(r, dict)
+                        and r.get("kind") == "hand"
+                        and r.get("role") == "arm"
+                        and isinstance(r.get("admission"), dict)
+                        and r["admission"].get("accepted") is True
+                    ):
                         continue
-                    if r["id"] in self.rows or len(self.rows) >= self.policy["max_rows"]:
+                    if (
+                        not isinstance(r["id"], str)
+                        or not r["id"]
+                        or r["id"] in self.rows
+                        or len(self.rows) >= self.policy["max_rows"]
+                    ):
+                        continue
+                    ref = r["reference"]
+                    if (
+                        not isinstance(r["session"], str)
+                        or not r["session"]
+                        or not isinstance(ref["id"], str)
+                        or not ref["id"]
+                        or type(ref["generation"]) is not int
+                        or ref["generation"] < 0
+                        or ref["type"] != "local-floor"
+                    ):
                         continue
                     context_of(r)
-                    if not finite(r["clocks"]["wallclock_ms"]) or not finite(r["admission"]["ready_at_ms"]):
+                    if not finite(r["clocks"]["wallclock_ms"]) or not finite(
+                        r["admission"]["ready_at_ms"]
+                    ):
                         continue
                     joints = r["joints"]
-                    if len(joints) != 25 or not all(len(j["position_m"]) == 3 and all(map(finite, j["position_m"]))
-                                                    for j in joints):
+                    if (
+                        not isinstance(joints, list)
+                        or len(joints) != 25
+                        or {j["name"] for j in joints} != set(self.template["names"])
+                        or not all(
+                            len(j["position_m"]) == 3
+                            and all(map(finite, j["position_m"]))
+                            for j in joints
+                        )
+                    ):
                         continue
                     cc = r.get("conductor_command", "absent")
-                    if cc not in ("absent", None) and not (isinstance(cc, dict) and isinstance(cc.get("id"), str)):
+                    if cc not in ("absent", None) and not (
+                        isinstance(cc, dict) and isinstance(cc.get("id"), str)
+                    ):
                         continue
-                except (KeyError, TypeError, ValueError):
+                except (KeyError, TypeError, ValueError, OverflowError):
                     continue
-                self.rows[r["id"]] = r; n += 1
+                self.rows[r["id"]] = copy.deepcopy(r)
+                n += 1
         if n:
             self._new_rows.set()
         return n
 
     def _paired_rows(self):
-        """Attach each admitted row to the latest command sent before it; group by Ready window."""
+        """Bind by explicit command ID (legacy time fallback); group by Ready window."""
         out = []
         if not self.rows:
             return out, None
@@ -295,31 +440,45 @@ class Conductor:
         latest = max(self.rows.values(), key=lambda r: r["clocks"]["wallclock_ms"])
         ctx = context_of(latest)
         by_id = {c["id"]: c for c in self.commands}
-        sent = sorted((c for c in self.commands if c["send_ok"]), key=lambda c: c["sent_ms"])
+        sent = sorted(
+            (c for c in self.commands if c["send_ok"]), key=lambda c: c["sent_ms"]
+        )
         for r in self.rows.values():
             if context_of(r) != ctx:
                 continue
             t = r["clocks"]["wallclock_ms"]
             cc = r.get("conductor_command", "absent")
             if cc is None:
-                continue                       # page says: no acknowledged command
-            if cc != "absent":                 # explicit binding (lab-view)
+                continue  # page says: no acknowledged command
+            if cc != "absent":  # explicit binding (lab-view)
                 c = by_id.get(cc["id"])
                 if c is None or not c["send_ok"]:
-                    continue                   # unknown command or unknown send outcome: not used
-            else:                              # older arm-view rows: latest successful command before the row
+                    continue  # unknown command or unknown send outcome: not used
+            else:  # older arm-view rows: latest successful command before the row
                 before = [c for c in sent if c["sent_ms"] <= t]
                 if not before:
                     continue
                 c = before[-1]
             window = f"{r['session']}/{r['admission']['ready_at_ms']}"
-            out.append({
-                "id": r["id"], "session": r["session"], "reference": r["reference"], "source": r.get("source", {}),
-                "command": {"id": c["id"], "frame": "arm-command", "xyz_m": c["xyz_m"]},
-                "view": {"id": window, "direction_group": window},
-                "clocks": {"basis": "wallclock-ms", "sample_ms": t},
-                "joints": [{"name": j["name"], "position_m": j["position_m"]} for j in r["joints"]],
-            })
+            out.append(
+                {
+                    "id": r["id"],
+                    "session": r["session"],
+                    "reference": r["reference"],
+                    "source": r.get("source", {}),
+                    "command": {
+                        "id": c["id"],
+                        "frame": "arm-command",
+                        "xyz_m": c["xyz_m"],
+                    },
+                    "view": {"id": window, "direction_group": window},
+                    "clocks": {"basis": "wallclock-ms", "sample_ms": t},
+                    "joints": [
+                        {"name": j["name"], "position_m": j["position_m"]}
+                        for j in r["joints"]
+                    ],
+                }
+            )
         # a Ready window must belong to exactly one command: keep only rows of its first command
         first = {}
         for o in sorted(out, key=lambda o: o["clocks"]["sample_ms"]):
@@ -336,25 +495,48 @@ class Conductor:
                 return None
             rows.sort(key=lambda r: r["clocks"]["sample_ms"])
             pairs, _ = pairing.make_pairs(rows, self.model, self.template, self.noise)
-            est = alignment.solve_pairs(pairs, max_iterations=self.policy["max_iterations"])
-        except Exception as e:  # keep the previous fit; report the problem; the worker keeps running
+            est = alignment.solve_pairs(
+                pairs, max_iterations=self.policy["max_iterations"]
+            )
+        except Exception as e:  # noqa: BLE001 -- isolate numerical worker errors, retaining diagnostic
             with self.lock:
                 self.fit_error = f"{type(e).__name__}: {e}"
             return None
         with self.lock:
             _, now_ctx = self._paired_rows()
             current = self.estimate
-            stale = now_ctx != ctx or (current is not None and current.get("context") == list(ctx)
-                                      and current["input_revision"] >= input_revision)
+            stale = now_ctx != ctx or (
+                current is not None
+                and current.get("context") == list(ctx)
+                and current["input_revision"] >= input_revision
+            )
             if stale:
                 return None  # a newer context or a newer solve already delivered; never replace it
             self.revision += 1
-            out = {k: est[k] for k in ("session", "reference", "T_target_source", "conditional_covariance",
-                                       "covariance_chart", "status", "nullity", "rms_m", "pair_count", "iterations")}
-            out.update(revision=self.revision, input_revision=input_revision, context=list(ctx),
-                       commands=len(commands), views=len({r["view"]["id"] for r in rows}),
-                       source_ids=est["source_ids"],
-                       note="T_target_source = T_quest_armbase (arm command frame -> headset local-floor of `reference`)")
+            out = {
+                k: est[k]
+                for k in (
+                    "session",
+                    "reference",
+                    "T_target_source",
+                    "conditional_covariance",
+                    "covariance_chart",
+                    "status",
+                    "nullity",
+                    "rms_m",
+                    "pair_count",
+                    "iterations",
+                )
+            }
+            out.update(
+                revision=self.revision,
+                input_revision=input_revision,
+                context=list(ctx),
+                commands=len(commands),
+                views=len({r["view"]["id"] for r in rows}),
+                source_ids=est["source_ids"],
+                note="T_target_source = T_quest_armbase (arm command frame -> headset local-floor of `reference`)",
+            )
             est = out
             self.estimate, self.fit_error = est, None
             if self.proposal and not self.proposal["why"].startswith("initial"):
@@ -371,20 +553,40 @@ class Conductor:
     def state(self):
         with self.lock:
             prop = copy.deepcopy(self.proposal)
-            if prop and self.estimate:
+            if prop and not prop.get("unavailable") and self.estimate:
                 T = np.asarray(self.estimate["T_target_source"])
                 pts = self._expected(prop["xyz_m"]) @ T[:3, :3].T + T[:3, 3]
-                prop["predicted_joints_quest_m"] = dict(zip(self.template["names"], pts.tolist()))
-            return {"format": "labspace-arm-conductor-state-v1", "proposal": prop, "estimate": copy.deepcopy(self.estimate),
-                    "fit_error": self.fit_error, "in_flight": self.in_flight, "commands": copy.deepcopy(self.commands),
-                    "admitted_rows": len(self.rows), "reach": {"A": self.reach.A.tolist(), "b": self.reach.b.tolist()}}
+                prop["predicted_joints_quest_m"] = dict(
+                    zip(self.template["names"], pts.tolist())
+                )
+            return {
+                "format": "labspace-arm-conductor-state-v1",
+                "instance": self.instance,
+                "proposal": prop,
+                "estimate": copy.deepcopy(self.estimate),
+                "fit_error": self.fit_error,
+                "in_flight": self.in_flight,
+                "commands": copy.deepcopy(self.commands),
+                "admitted_rows": len(self.rows),
+                "reach": {"A": self.reach.A.tolist(), "b": self.reach.b.tolist()},
+            }
 
 
 def nominal(resource=None, cad=None, config=None):
     """The current rough model: arm-synthetic example config + empirical template (Dana: fine for testing)."""
-    config, _ = generate.read(Path(config) if config else generate.HERE / "example.json")
+    config, _ = generate.read(
+        Path(config) if config else generate.HERE / "example.json"
+    )
     template = generate.prepare_template(
-        Path(resource) if resource else generate.ROOT / "vantage/resources/vantage-20261207-conditional.json",
-        Path(cad) if cad else generate.ROOT / "demo/lab-transfer/nominal-arm-hand-20261205.json")
-    model = {k: copy.deepcopy(config[k]) for k in ["firmware_ik", "physical_fk", "T_tool_hand"]}
+        Path(resource)
+        if resource
+        else generate.ROOT / "vantage/resources/vantage-20261207-conditional.json",
+        Path(cad)
+        if cad
+        else generate.ROOT / "demo/lab-transfer/nominal-arm-hand-20261205.json",
+    )
+    model = {
+        k: copy.deepcopy(config[k])
+        for k in ["firmware_ik", "physical_fk", "T_tool_hand"]
+    }
     return config, model, template, copy.deepcopy(config["noise"])
