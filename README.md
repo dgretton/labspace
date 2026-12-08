@@ -11,9 +11,13 @@ retained as exploration.
 
 ## December 2026 basket-transfer demo
 
+The [shared deck/arm page](demo/lab-view/README.md) keeps deck alignment and the
+human-confirmed arm refinement loop in one XR session. Use this for the Thursday
+back-and-forth; its README names the required conductor context fields.
+
 The [arm loop view](demo/arm-view/README.md) streams left-hand joints, fits the
 nominal arm/dock CAD in the headset, and shows grip-to-target error and observed
-move trails. Start here for the December 10 viewing demo.
+move trails. It remains available for the separate dock/grip viewing workflow.
 
 Start with the [lab-session plan](demo/lab-transfer/PLAN.md),
 [data model critique and record convention](demo/lab-transfer/DATA.md), and

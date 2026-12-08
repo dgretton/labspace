@@ -168,7 +168,7 @@ class Session(base.Session):
             if old:
                 return receipt
             dirty = False
-            for r in rows:
+            for r in self.estimation_rows(rows):
                 if r["kind"] == "hand":
                     key = r["view_id"]
                     if key not in self.windows and len(self.windows) >= 12:
@@ -239,6 +239,10 @@ class Session(base.Session):
                 self.revision += 1
                 self.changed.set()
             return receipt
+
+    def estimation_rows(self, rows):
+        """Select rows for this resource; storage retains the complete exact packet."""
+        return rows
 
     def estimate(self):
         with self.lock:
