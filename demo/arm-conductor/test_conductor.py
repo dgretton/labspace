@@ -27,9 +27,15 @@ def run(seed, rounds=10, verbose=True):
         # stale and mismatched presses are dropped
         assert not c.request_move(p["id"], sim.now() - 3456.0 - 10_000, sim.send)["sent"]
         assert not c.request_move("nope", sim.now(), sim.send)["sent"]
+        assert not c.request_move(p["id"], float("nan"), sim.send)["sent"]
         r = c.request_move(p["id"], sim.now() - 3456.0, sim.send)
         assert r["sent"], r
-        c.ingest(sim.drain())
+        rows = sim.drain()
+        if i % 2:  # lab-view style: rows carry the acknowledged command id explicitly
+            for row in rows:
+                row["conductor_command"] = {"id": r["command"]["id"], "proposal_id": p["id"],
+                                            "requested_ms": r["command"]["sent_ms"]}
+        c.ingest(rows)
         est = c.refit_once()
         s = c.state()
         if s["estimate"]:
@@ -51,7 +57,43 @@ def generate_truth(config):
     return np.asarray(generate.transform(config["T_vr_base"]))
 
 
+def edge_cases():
+    config, model, template, noise = conductor.nominal()
+    lo, hi = np.asarray(config["command_bounds_m"])
+    # infeasible reach -> explicit unavailable proposal, no exceptions
+    bad = conductor.Conductor(model, template, noise, conductor.Reach.box(hi, lo))
+    s = bad.state()["proposal"]
+    assert s["unavailable"] and s["id"] is None, s
+    assert not bad.request_move(None, 0.0, lambda x: 1)["sent"]
+    # an XR frame change: rows from the old frame are never mixed with the new one
+    sim = SimArmView(config, template, seed=7)
+    c = conductor.Conductor(model, template, noise, conductor.Reach.box(lo, hi), clock=sim.now)
+    for i in range(4):
+        c.observe_client_clock(sim.now() - 3456.0)
+        p = c.state()["proposal"]
+        c.request_move(p["id"], sim.now() - 3456.0, sim.send)
+        c.ingest(sim.drain())
+    est = c.refit_once()
+    assert est and est["reference"]["id"] == "sim-reference" and est["session"] == sim.session
+    sim.reference = {"id": "new-reference", "type": "local-floor", "generation": 0}
+    c.observe_client_clock(sim.now() - 3456.0)
+    p = c.state()["proposal"]
+    c.request_move(p["id"], sim.now() - 3456.0, sim.send)
+    c.ingest(sim.drain())
+    assert c.refit_once() is None                      # only 1 command in the new frame: no new fit
+    assert c.state()["estimate"]["reference"]["id"] == "sim-reference"  # old fit keeps its OWN binding
+    # skip refuses while a move is in flight
+    c.in_flight = True
+    before = c.state()["proposal"]["id"]
+    assert c.skip(before)["id"] == before
+    c.in_flight = False
+    # malformed rows are ignored without exceptions
+    assert c.ingest([{"kind": "hand", "role": "arm", "admission": {"accepted": True}}, "junk", None]) == 0
+    print("OK: edge cases (infeasible reach, frame change, skip during move, malformed rows, NaN time)")
+
+
 if __name__ == "__main__":
+    edge_cases()
     worst = []
     for seed in (1, 2, 3):
         h = run(seed)

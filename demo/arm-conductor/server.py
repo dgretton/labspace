@@ -33,21 +33,26 @@ import conductor  # noqa: E402
 
 def watch_rows(run_dir: Path, c: conductor.Conductor, stop: threading.Event):
     """Read every packet file in the arm-view run directory; ingest new admitted arm rows."""
-    seen = set()
+    seen = set()  # (path, size, mtime_ns): a replaced run reusing packet names is read again
     while not stop.is_set():
         try:
             for f in sorted((run_dir / "packets").glob("*.json")):
-                if f.name in seen or f.name.endswith(".receipt.json"):
+                if f.name.endswith(".receipt.json"):
                     continue
                 try:
+                    st = f.stat()
+                    key = (str(f), st.st_size, st.st_mtime_ns)
+                    if key in seen:
+                        continue
                     data = json.loads(f.read_text())
-                    raw = json.loads(data["raw"]) if "raw" in data else data
-                    c.ingest(raw.get("records", []))
-                    seen.add(f.name)
-                except (json.JSONDecodeError, KeyError, OSError):
-                    pass  # partially written; try again next pass
-        except OSError:
-            pass  # directory not there yet; keep waiting
+                    raw = json.loads(data["raw"]) if isinstance(data, dict) and "raw" in data else data
+                    records = raw.get("records", []) if isinstance(raw, dict) else []
+                    c.ingest(records)  # validates each record; repeats are ignored by id
+                    seen.add(key)
+                except Exception:
+                    pass  # partially written or malformed; try again next pass
+        except Exception:
+            pass  # directory not there yet or unreadable; keep waiting
         stop.wait(0.5)
 
 
@@ -56,27 +61,29 @@ class Arm:
 
     def __init__(self, live: bool, speed: float = 0.1, grip_angle: float = 3.14):
         self.live, self.speed, self.grip = live, speed, grip_angle
-        self.api = self.bridge = None
+        self.bridge = None
 
-    def _connect(self):
+    def send(self, xyz):
+        """One move per Move press. Each call owns one event loop: connect, move, close.
+        The ssh tunnel (RoArmBridge) persists across calls. Failures are not retried."""
+        if not self.live:
+            return {"dry_run": True, "xyz_m": xyz}
         sys.path.insert(0, str(HERE.parent.parent / "roarm"))
         from bridge import RoArmBridge
         from roarm import RoArmAPI
         if self.bridge is None:
             self.bridge = RoArmBridge(); self.bridge.open()
-        self.api = RoArmAPI("127.0.0.1", 8659)
-        asyncio.run(self.api.connect())
 
-    def send(self, xyz):
-        if not self.live:
-            return {"dry_run": True, "xyz_m": xyz}
-        if self.api is None:
-            self._connect()
-        try:
-            return asyncio.run(self.api.move_interp(*xyz, grip_angle=self.grip, speed=self.speed))
-        except Exception:
-            self.api = None  # reconnect on the next press; this press is NOT retried
-            raise
+        async def once():
+            api = RoArmAPI("127.0.0.1", 8659)
+            await api.connect()
+            try:
+                return await api.move_interp(*xyz, grip_angle=self.grip, speed=self.speed)
+            finally:
+                api.writer.close()
+                await api.writer.wait_closed()
+
+        return asyncio.run(once())
 
 
 def main():

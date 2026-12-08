@@ -18,5 +18,6 @@ adb reverse tcp:18777 tcp:18777
 - Proposals: 5 fixed spread poses, then whichever candidate most reduces ROI uncertainty (currently the arm workspace), preferring short moves.
 - Model: the nominal `arm-synthetic/example.json` kinematics plus the empirical template, until Semai's calibration replaces it.
 - No session: it keeps running through restarts, missing files, a dead arm link and solver errors, in any start order. No orientation sanity checks (the arm is on a steep wedge).
+- Estimates carry their own `session`/`reference` (the XR frame of their input rows). Only rows from the current frame are fitted, and a solve that is stale when it completes never replaces a newer delivery. Rows bind to commands via lab-view's `conductor_command.id` (time pairing is only a fallback for older pages); commands with an unknown send outcome are never used. Point `--arm-view-run` at the lab-view run directory.
 
 `python3 test_conductor.py` runs the closed loop against `sim.py`: synthetic truth with view bias, a 3.456 s headset clock offset, stale and mismatched presses.
