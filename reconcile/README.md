@@ -96,3 +96,18 @@ ask proposals are not delivered prompts. Live gate plugins, the 2D/VR state view
 arm/Vantage composition in one reference and autonomous app integration remain to
 be built. This is the requested separated core and harness starting point, not the
 completed VR app.
+
+## Observation and claim streams
+
+Dana's December 8 update makes the application curator write correspondence claims
+separately from unlabelled observations. Nestbox now supplies the bounded generic
+[record/join foundation](../../nestbox-ng/nestbox/net/README.md): group/range
+references, exact definition binding, informed removals, role-gated selection and
+pending/conflict status. A core proposal still executes no write. The domain driver
+must retain its original source/context and record actual authorized effects.
+
+The bounded reference deployment still needs the new log/curator-lease/retention
+support, and this core is not yet connected to it. Do not substitute local belief
+JSON, a fixed publisher epoch or a fake substrate for that deployment. Existing
+raw demo pages remain separately scoped collectors while the application path is
+implemented; their direct solver route is not the new managed app architecture.
