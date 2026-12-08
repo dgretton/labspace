@@ -6,7 +6,9 @@ import argparse
 import copy
 import itertools
 import json
+from collections import defaultdict
 from pathlib import Path
+from time import perf_counter
 
 import alignment
 import generate
@@ -59,7 +61,10 @@ def write(path, data):
         stream.write(generate.encoded(data))
 
 
-def run(output, seeds=(1341, 1342, 1343)):
+def run(output, seeds=(1341, 1342, 1343), *, max_iterations=20, source=None):
+    if not isinstance(max_iterations, int) or not 1 <= max_iterations <= 200:
+        raise ValueError("Iteration budget must be 1..200")
+    source = None if source is None else Path(source).resolve()
     output = Path(output)
     output.mkdir(parents=True, exist_ok=False)
     config, config_hash = generate.read(generate.HERE / "example.json")
@@ -84,7 +89,8 @@ def run(output, seeds=(1341, 1342, 1343)):
             "cells": CELLS,
             "view_selection": VIEW_SELECTION,
             "seeds": seeds,
-            "limits": "128 views/3200 pairs, 20 iterations per solve, no parameter tuning against truth",
+            "limits": f"128 views/3200 pairs, {max_iterations} iterations per solve, no parameter tuning against truth",
+            "source_study": None if source is None else str(source),
             "conditions": "Expected physical geometry is specified as a simulation condition, not learned. Shape/view effects are modeled; smooth scenario discrepancy is omitted from alignment covariance.",
         },
     )
@@ -96,10 +102,33 @@ def run(output, seeds=(1341, 1342, 1343)):
         commands = np.vstack([corners, rng.uniform(*bounds, size=(120 + 64, 3))])
         if len(np.unique(commands, axis=0)) != len(commands):
             raise ValueError("Training/test command overlap")
-        data_dir = output / f"data-{seed}"
-        generate.generate(
-            data_dir, config, template, commands, seed=seed, views=4, samples=3
-        )
+        data_dir = (output if source is None else source) / f"data-{seed}"
+        if source is None:
+            generate.generate(
+                data_dir, config, template, commands, seed=seed, views=4, samples=3
+            )
+        else:
+            declared, _ = generate.read(source / "declared-inputs.json")
+            if (
+                declared["expected_model"] != model
+                or declared["noise"] != noise
+                or declared["template_provenance"] != template["provenance"]
+                or declared["scenario_config_sha256"] != config_hash
+            ):
+                raise ValueError("Source study declarations differ")
+            manifest, _ = generate.read(data_dir / "manifest.json")
+            if not manifest["complete"]:
+                raise ValueError("Incomplete source dataset")
+            for name, item in manifest["files"].items():
+                if Path(name).name != name:
+                    raise ValueError("Unexpected source file name")
+                raw = (data_dir / name).read_bytes()
+                if generate.digest(raw) != item["sha256"] or len(raw) != item["bytes"]:
+                    raise ValueError("Source dataset hash mismatch")
+            write(
+                output / f"source-{seed}.json",
+                {"path": str(data_dir), "manifest": manifest},
+            )
         rows = [
             json.loads(line)
             for line in (data_dir / "observations.jsonl").read_text().splitlines()
@@ -125,7 +154,16 @@ def run(output, seeds=(1341, 1342, 1343)):
                 s for p in pairs for s in p["source_ids"]
             )
             identity = f"seed-{seed}-commands-{count}-views-{views}"
-            result = alignment.solve_pairs(pairs)
+            timings = defaultdict(int)
+
+            def timed(stage, duration, timings=timings):
+                timings[stage] += duration
+
+            began = perf_counter()
+            result = alignment.solve_pairs(
+                pairs, max_iterations=max_iterations, on_timing=timed
+            )
+            elapsed = perf_counter() - began
             # Commit the estimate before opening truth or computing evaluation.
             write(output / (identity + "-estimate.json"), result)
             write(
@@ -143,6 +181,10 @@ def run(output, seeds=(1341, 1342, 1343)):
                 "views": views,
                 "status": result["status"],
                 "iterations": result["iterations"],
+                "nullity": result["nullity"],
+                "stop_reason": result["stop_reason"],
+                "elapsed_s": elapsed,
+                "timing_ns": dict(timings),
                 "training_rms_m": result["rms_m"],
                 "evaluation": evaluation,
             }
@@ -155,6 +197,9 @@ def run(output, seeds=(1341, 1342, 1343)):
                         "commands": count,
                         "views": views,
                         "status": result["status"],
+                        "iterations": result["iterations"],
+                        "nullity": result["nullity"],
+                        "elapsed_s": elapsed,
                         "alignment_rms_mm": evaluation["alignment_only_points"]["rms_m"]
                         * 1000,
                         "hand_rms_mm": evaluation["end_to_end_joint_points"]["rms_m"]
@@ -180,5 +225,11 @@ def run(output, seeds=(1341, 1342, 1343)):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument(
+        "--source",
+        type=Path,
+        help="Reuse a completed synthetic study dataset without overwriting it",
+    )
+    parser.add_argument("--max-iterations", type=int, default=20)
     args = parser.parse_args()
-    run(args.output)
+    run(args.output, max_iterations=args.max_iterations, source=args.source)

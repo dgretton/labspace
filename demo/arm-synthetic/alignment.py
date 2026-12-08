@@ -118,9 +118,9 @@ def build_graph(pairs):
     return graph, seed
 
 
-def solve_pairs(pairs, *, max_iterations=20):
+def solve_pairs(pairs, *, max_iterations=20, on_timing=None):
     graph, seed = build_graph(pairs)
-    result = graph.solve(max_iterations=max_iterations)
+    result = graph.solve(max_iterations=max_iterations, on_timing=on_timing)
     snapshot = result.inspect("pairing/frame/target", "pairing/frame/source")
     internal = SE3.from_quaternion(
         snapshot.transform.quaternion_xyzw, snapshot.transform.translation

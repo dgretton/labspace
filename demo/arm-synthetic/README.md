@@ -161,3 +161,67 @@ the accuracy of Semai's forthcoming recollection. Assess real accuracy from that
 new data, rather than using the historical dataset to judge the 5 mm objective.
 
 Boundary tests: `python -m pytest demo/arm-synthetic/test_alignment.py`.
+
+## Review 135: rank, ablations and predictive corrections
+
+The generic Nestbox rank calculation now marginalizes finite shared-error variables
+before assessing the retained geometric state (Nestbox `42a4499`). The previous
+full augmented-matrix relative cutoff could discard finite nuisance priors as the
+point count or measurement precision grew. A minimal random-point example changed
+from observable at 512 points to three spurious null directions at 1,024. The fix
+preserves the original objective, priors, tangent chart and rank tolerance; tests
+compare full query covariance with a dense marginal observation-covariance oracle
+and retain a true collinear null direction. This does not calibrate physical errors.
+
+`study.py --source OLD-STUDY --output NEW-DIR --max-iterations 100` reuses the
+original synthetic observations after checking their manifests, and saves new
+estimates, selections, iteration counts and timings. It never reads truth to fit.
+The increased-cap count comparison is a separate run; inspect its completion and
+stationarity before interpreting counts.
+
+`ablation.py --output NEW-DIR` runs three paired synthetic seeds, eight training
+commands, four viewing directions, three frames/view, and 64 held-out commands.
+Each source is removed separately: run shape, per-view bias, persistent direction
+bias, smooth command discrepancy, then all except jitter. Baseline noise parameters
+and loading-construction rules remain fixed in the fitter. Directions and frames
+are not treated as independent repetitions of shared error. All 18 cases reached
+STATIONARY in 5–48 iterations and had zero nullity with full conditional covariance.
+
+| Synthetic source removed | Alignment RMS, median (range), mm | Hand-point RMS, median (range), mm |
+| --- | ---: | ---: |
+| None | 8.75 (7.48–10.94) | 5.58 (5.39–6.96) |
+| Run shape | 8.76 (7.48–10.94) | 5.07 (4.81–5.24) |
+| Per-view bias | 8.84 (8.66–12.41) | 5.95 (4.31–7.17) |
+| Direction bias | 11.13 (10.72–12.64) | 6.22 (5.20–7.37) |
+| Smooth discrepancy | 5.26 (4.13–5.98) | 5.56 (5.02–7.53) |
+| All but jitter | 0.42 (0.24–0.50) | 0.42 (0.24–0.50) |
+
+Effects interact and can cancel; this is not an additive variance budget. In these
+seeds smooth discrepancy strongly affects recovered frame alignment, while run
+shape consistently affects the hand-point prediction proxy. Neither result is a
+forecast of the new physical collection or evidence against its 5 mm goal.
+
+Two bounded remedies were inspected using training observations only, writing the
+learned parameters before reading held-out truth:
+
+- `correction.py` learns a trilinear forward hand-pose correction from eight corner
+  commands, with a constant-only comparator. It rotates about the predicted hand
+  centre, not the VR origin, and refuses extrapolation outside the declared box.
+  Held-out RMS became **5.68 / 6.37 / 8.16 mm**, versus baseline **5.39 / 5.58 /
+  6.96 mm**. This trial did not help. Eight corners cannot identify interior
+  curvature; the map is an analysis tool, not an adopted controller or inverse.
+- `template_correction.py` learns per-joint template residuals after proper rigid
+  alignment of each view into the nominal hand chart. Equal view/command weighting
+  retains shared-error concerns; extra frames do not create independent template
+  precision. Holding the existing baseline alignment fixed, held-out RMS became
+  **5.09 / 4.82 / 5.24 mm**. Learned offset RMS was **1.84 / 2.89 / 4.56 mm**.
+  This is a useful predictive effect in this scenario, with unresolved rigid
+  template/mount/registration gauge. It does not identify mechanical parameters.
+
+These are exploratory checks on the same three synthetic seeds, not independent
+model selection validation. No learned template or offset map is installed in a
+live viewer. No extra Nestbox solve or calibrated covariance is claimed for the
+learned corrections. Commands and all model/correction code remain in Labspace;
+Nestbox still consumes only generic expected/observed pairs and error structure.
+No grasp point, inverse, actuator or motion approval is supplied. Grasp-point error
+remains for a future inverse with an actual declared hand-to-grasp relation.
