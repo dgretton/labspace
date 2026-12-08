@@ -95,7 +95,7 @@ class BridgeTests(unittest.TestCase):
             }
             self.events.append(
                 {
-                    "type": "sentinel-clip-begin",
+                    "type": "hand_fiducial-clip-begin",
                     "reference": self.ref,
                     "bridge_plan_sha256": self.plan_hash,
                     "clip": clip,
@@ -116,7 +116,7 @@ class BridgeTests(unittest.TestCase):
                 ]
                 self.rows.append(
                     {
-                        "kind": "sentinel",
+                        "kind": "hand_fiducial",
                         "id": f"s{view}-{sample}",
                         "session": "s",
                         "reference": self.ref,
@@ -145,7 +145,7 @@ class BridgeTests(unittest.TestCase):
                 )
             self.events.append(
                 {
-                    "type": "sentinel-clip-end",
+                    "type": "hand_fiducial-clip-end",
                     "reference": self.ref,
                     "bridge_plan_sha256": self.plan_hash,
                     "clip": {

@@ -75,7 +75,7 @@ def prepare_template(resource_path, cad_path):
     if len(names) != 25 or len(set(names)) != 25:
         raise ValueError("Need 25 distinct template joint names")
     points = array(
-        [resource["wire"]["sentinel"]["joints_local_m"][n] for n in names], (25, 3)
+        [resource["wire"]["hand_fiducial"]["joints_local_m"][n] for n in names], (25, 3)
     )
     features = cad["hand_features"]
     indices = [names.index(f["proposed_webxr_joint"]) for f in features]

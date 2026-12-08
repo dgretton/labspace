@@ -111,18 +111,20 @@ class Session(base.Session):
             ):
                 raise ValueError("Wrong acquisition session/reference/visibility")
             if r.get("kind") == "hand":
+                if r.get("mode") != "hand_fiducial":
+                    raise ValueError("Hand measurements require hand_fiducial mode")
                 if (
                     r.get("site_id") not in self.config["sites"]
                     or not isinstance(r.get("view_id"), str)
                     or len(r["view_id"]) > 100
                 ):
-                    raise ValueError("Declared sentinel site/view required")
+                    raise ValueError("Declared hand fiducial site/view required")
                 if self.assignment_mode == "infer" and r.get("placement_id") not in [
                     f"placement-{i + 1}" for i in range(len(self.config["sites"]))
                 ]:
                     raise ValueError("Explicit bounded placement required")
                 if r["source"]["handedness"] != "left":
-                    raise ValueError("Left sentinel required")
+                    raise ValueError("Left hand fiducial required")
                 hand_points(r)
                 if not np.isfinite(list(r["clocks"].values())).all():
                     raise ValueError("Invalid clocks")

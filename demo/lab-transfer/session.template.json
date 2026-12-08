@@ -139,7 +139,7 @@
       "T_datum_dock_bottom": null
     }
   },
-  "sentinel_mount_sites": [
+  "hand_fiducial_mount_sites": [
     {
       "handedness": "left",
       "cad_type_revision": null,

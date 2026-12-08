@@ -4,8 +4,8 @@ import vm from 'node:vm';
 import {webcrypto,createHash} from 'node:crypto';
 import {models,fitHand,apply} from './geometry.mjs';
 const arm=JSON.parse(await fs.readFile(new URL('../lab-transfer/nominal-arm-hand-20261205.json',import.meta.url))),solo=JSON.parse(await fs.readFile(new URL('../lab-transfer/nominal-solo-rig-20261203.json',import.meta.url))),model=models(arm,solo);
-const sentinel=JSON.parse(await fs.readFile(new URL('./sentinel-policy.json',import.meta.url)));
-const appearance=Object.fromEntries(['arm','dock'].map(role=>{const f=fitHand(sentinel.template,model[role]);return [role,Object.fromEntries(Object.entries(sentinel.template).map(([n,p])=>[n,apply(f,p)]))];}));
+const hand_fiducial=JSON.parse(await fs.readFile(new URL('./hand_fiducial-policy.json',import.meta.url)));
+const appearance=Object.fromEntries(['arm','dock'].map(role=>{const f=fitHand(hand_fiducial.template,model[role]);return [role,Object.fromEntries(Object.entries(hand_fiducial.template).map(([n,p])=>[n,apply(f,p)]))];}));
 const pause=()=>new Promise(r=>setTimeout(r,5));
 const names=['wrist',...['metacarpal','phalanx-proximal','phalanx-distal','tip'].map(n=>`thumb-${n}`),...['index','middle','ring','pinky'].flatMap(n=>['metacarpal','phalanx-proximal','phalanx-intermediate','phalanx-distal','tip'].map(j=>`${n}-finger-${j}`))];
 async function fixture({uploadFailure=false,lateStart=false,phase='preparing',oldDocks=[],movesText='',badReceipt=false}={}){
@@ -17,7 +17,7 @@ async function fixture({uploadFailure=false,lateStart=false,phase='preparing',ol
  const gl=new Proxy({LINES:1,TRIANGLES:4,TRIANGLE_STRIP:5,drawArrays:(mode,start,count)=>{if(count>0&&(mode===1||mode===4))worldDraws.push({mode,count});},getShaderParameter:()=>true,getProgramParameter:()=>true,makeXRCompatible:async()=>{},getAttribLocation:()=>0},{get:(o,k)=>o[k]??(()=>({}))});nodes.canvas.getContext=()=>gl;
  const env=vm.createContext({console,crypto:webcrypto,TextEncoder,Float32Array,AbortSignal,Date,Blob,JSON,Error,performance:{now:()=>now,timeOrigin:1000000},setTimeout:(f,ms)=>{timers.push({f,ms});return timers.length;},clearTimeout(){},XRWebGLLayer:class{},URL:{createObjectURL:b=>{downloads.push(b);return 'blob:fixture';},revokeObjectURL(){}},document:{getElementById:k=>nodes[k],createElement:tag=>tag==='canvas'?{getContext:()=>({fillRect(){},fillText(text){painted.push(text);}})}:{click(){}}},navigator:{xr:{requestSession:async(mode,options)=>{assert.equal(mode,'immersive-vr');assert.deepEqual(Array.from(options.requiredFeatures),['local-floor','hand-tracking']);return xr;}}},fetch:async(path,opt)=>{
   let out;if(path==='/session')out={session:'s',phase,duration_s:300};
-  else if(path==='/models')out={arm,solo,sentinel,sentinel_sha256:'gate-hash',arm_sha256:'arm-hash',solo_sha256:'solo-hash'};
+  else if(path==='/models')out={arm,solo,hand_fiducial,hand_fiducial_sha256:'gate-hash',arm_sha256:'arm-hash',solo_sha256:'solo-hash'};
   else if(path==='/docks')out=oldDocks;
   else if(path==='/moves')return {ok:true,text:async()=>movesText};
   else if(path==='/start'){if(lateStart)await new Promise(r=>finishStart=r);out={...JSON.parse(opt.body),duration_s:300};}
@@ -86,6 +86,6 @@ const resetPaused=await fixture();await resetPaused.nodes.start.onclick();resetP
 console.log('Initial hidden Start, resumed-expired deadline and real reset while paused pass');
 
 const rejected=await fixture();await rejected.nodes.start.onclick();rejected.xr.inputSources=[rejected.hand()];ready(rejected,3000);let jr=await rejected.journal();const count=allRows(jr).filter(r=>r.kind==='hand').length;
-rejected.frame(5200,{curl:.10});rejected.frame(5300);jr=await rejected.journal();assert.equal(allRows(jr).filter(r=>r.kind==='hand').length,count);assert.ok(jr.events.some(e=>e.type==='sentinel-gate'&&e.reason.includes('shape mismatch')));assert.ok(jr.events.filter(e=>e.type==='sentinel-gate').every(e=>!e.joints));
+rejected.frame(5200,{curl:.10});rejected.frame(5300);jr=await rejected.journal();assert.equal(allRows(jr).filter(r=>r.kind==='hand').length,count);assert.ok(jr.events.some(e=>e.type==='hand_fiducial-gate'&&e.reason.includes('shape mismatch')));assert.ok(jr.events.filter(e=>e.type==='hand_fiducial-gate').every(e=>!e.joints));
 ready(rejected,5400);jr=await rejected.journal();const beforeMove=allRows(jr).filter(r=>r.kind==='hand').length;rejected.frame(7600,{offset:.02});rejected.frame(7700,{offset:.02});jr=await rejected.journal();assert.equal(allRows(jr).filter(r=>r.kind==='hand').length,beforeMove);assert.ok(jr.events.some(e=>e.reason?.includes('Not settled')));await rejected.nodes.stop.onclick();
 console.log('Stationary admission: explicit Ready, timeout + window, full rigid shape, curled thumb, immediate motion and diagnostic-only refusals pass');

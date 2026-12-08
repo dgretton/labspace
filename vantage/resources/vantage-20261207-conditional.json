@@ -379,7 +379,7 @@
     },
     "run": "/Users/danagretton/nestbox-live/runs/vantage-wire-20261207-163446",
     "tip": "/Users/danagretton/nestbox-live/tips/tip-pooled3-20261207-1526.json",
-    "sentinel": {
+    "hand_fiducial": {
       "rows": 265,
       "clips": 3,
       "cad_fit_rms_mm": 11.962468602351537,
@@ -517,7 +517,7 @@
       ]
     }
   },
-  "wire_sha256": "9cec017d68808ffa617fba54e273f294670d3633e7ea1615d604efecd0b7db74",
+  "wire_sha256": "9cacc5865684f226121aa61d13dc729ec6311c6c9b94b5268accc41374e298c9",
   "noise": {
     "format": "labspace-vantage-noise-v1",
     "joint_names": [
@@ -3207,8 +3207,8 @@
   ],
   "exclusion_basis": "Supplied December 7 direction; original raw row and residual retained",
   "source_runs": {
-    "vantage": "3ce678feb4b99c874abeb1a5fe0147a33358aa89ae3267dd333302bc8658c87c",
-    "bridge": "856a03e6f08840465164d85b91303719adb151d5939037a0adcff217f91057bc"
+    "vantage": "e2a20658ef0487d18fab5d39acb1be57847307f214431dfb37eece0bcf2d102f",
+    "bridge": "109023e2970dc0f27cc901ddfa7e316ece07d085ec74da3fb5f3b6a6ad1237d6"
   },
   "circularity": "Geometry and template derived from this Vantage run; training reuses both runs. Replay is a reconstruction/model check, never independent validation. New probe/hand routes still share SLAM and calibration errors."
 }

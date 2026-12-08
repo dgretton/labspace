@@ -62,7 +62,9 @@ def events_for(journal):
 
 def clip_list(path):
     journal, _ = read_journal(path)
-    return [e["clip"] for e in events_for(journal) if e["type"] == "sentinel-clip-end"]
+    return [
+        e["clip"] for e in events_for(journal) if e["type"] == "hand_fiducial-clip-end"
+    ]
 
 
 def bridge(path, selected_clips, tip=None, *, accept_needs_review_tip=False):
@@ -110,12 +112,12 @@ def bridge(path, selected_clips, tip=None, *, accept_needs_review_tip=False):
         starts = [
             e
             for e in events
-            if e["type"] == "sentinel-clip-begin" and e["clip"]["id"] == key
+            if e["type"] == "hand_fiducial-clip-begin" and e["clip"]["id"] == key
         ]
         ends = [
             e
             for e in events
-            if e["type"] == "sentinel-clip-end" and e["clip"]["id"] == key
+            if e["type"] == "hand_fiducial-clip-end" and e["clip"]["id"] == key
         ]
         if len(starts) != 1 or len(ends) != 1:
             raise ValueError("Exactly one clip begin/end required")
@@ -148,7 +150,7 @@ def bridge(path, selected_clips, tip=None, *, accept_needs_review_tip=False):
         rows = [
             row
             for row in records
-            if row.get("kind") == "sentinel" and row.get("clip_id") == key
+            if row.get("kind") == "hand_fiducial" and row.get("clip_id") == key
         ]
         if len(rows) < 3 or len(rows) != b["clip"]["count"]:
             raise ValueError("Clip row count incomplete or insufficient")
@@ -176,7 +178,9 @@ def bridge(path, selected_clips, tip=None, *, accept_needs_review_tip=False):
                 or row["view_index"] != c["view_index"]
                 or row["bridge_plan_sha256"] != plan_hash
             ):
-                raise ValueError("Sentinel association/reference/identity mismatch")
+                raise ValueError(
+                    "Hand fiducial association/reference/identity mismatch"
+                )
             identities.add(row["id"])
             contexts.add(
                 (row["source"]["runtime_id"], tuple(row["source"]["profiles"]))
@@ -248,7 +252,7 @@ def bridge(path, selected_clips, tip=None, *, accept_needs_review_tip=False):
     return {
         "format": "labspace-bridge-observations-v1",
         "session": journal["session"]["session"],
-        "source": "selected-left-sentinel-joints",
+        "source": "selected-left-hand_fiducial-joints",
         "target": "measured-divot-centre",
         "reference": reference,
         "datum": datum,

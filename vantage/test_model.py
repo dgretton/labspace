@@ -6,7 +6,7 @@ from model import JOINTS, SE3, SITES, apply, solve
 def fixture():
     rng = np.random.default_rng(130)
     points = rng.normal(size=(25, 3)) * 0.08 + [0.45, 0.4, -0.2]
-    wire = {"sentinel": {"joints_local_m": dict(zip(JOINTS, points.tolist()))}}
+    wire = {"hand_fiducial": {"joints_local_m": dict(zip(JOINTS, points.tolist()))}}
     noise = {
         "center_m": points.mean(0).tolist(),
         "within_covariance_m2": [np.diag([1e-5, 2e-5, 4e-5]).tolist()] * 25,
@@ -44,7 +44,7 @@ def test_se3_axes_and_shared_covariance_survive_more_identical_views():
 
 def test_probe_only_and_joint_route_are_real_spatial_factors():
     wire, noise, g, truth = fixture()
-    points = np.array(list(wire["sentinel"]["joints_local_m"].values()))
+    points = np.array(list(wire["hand_fiducial"]["joints_local_m"].values()))
     probes = [
         {
             "id": f"probe-{i}",

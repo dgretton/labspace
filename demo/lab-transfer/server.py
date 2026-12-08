@@ -313,7 +313,7 @@ def main():
     parser.add_argument(
         "--bridge-plan",
         type=Path,
-        help="Explicit ordered placements; enables same-session sentinel clips",
+        help="Explicit ordered placements; enables same-session hand fiducial clips",
     )
     parser.add_argument("--prepare-seconds", type=int, default=600)
     args = parser.parse_args()

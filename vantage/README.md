@@ -1,6 +1,6 @@
 # Vantage resource and alignment
 
-Labspace owns the Vantage geometry, deck sites and sentinel template, authoring,
+Labspace owns the Vantage geometry, deck sites and hand fiducial template, authoring,
 probe/hand adapters, and 2D/VR views. Nestbox receives generic fixed features,
 measurements and uncertainty declarations and performs the SE(3) solve. The basket
 demo consumes those resources and estimates. The supplied armloop is unchanged.
@@ -23,11 +23,11 @@ no automatic XR mode fallback. Default preparation is 600 seconds, capture 300;
 preparation allows 10–900 seconds and capture 10–900 seconds. Page loads do not
 start capture or extend deadlines. No rejoin; use a new output/run after ending.
 
-Acquiring the printed **left** sentinel requires Dana’s handoff procedure: move
+Acquiring the printed **left** hand fiducial requires Dana’s handoff procedure: move
 your real left hand behind the seated print until tracking snaps onto it, then
 withdraw your hand tilted so your fingers leave view. Check the joint crosses
 remain on the print before **New view**. Stay within reach while changing viewpoint;
-walking away can lose the sentinel. Repeat the handoff after loss. Your real left
+walking away can lose the hand fiducial. Repeat the handoff after loss. Your real left
 hand re-entering view can reclaim tracking, even under the same runtime handle.
 The right hand or controller operates the lazy world panel: look at a button for
 0.7 seconds, then pinch or trigger. Matching desktop buttons work too.
@@ -37,10 +37,10 @@ The right hand or controller operates the lazy world panel: look at a button for
    These are operator declarations, not identities inferred from tracking handles.
 2. Press **New view**. One second of settling precedes raw samples at at most 10 Hz.
    The first estimate needs at least 15 admitted rows spanning 1.9 seconds. Keep the
-   sentinel seated while varying viewpoint within reach. An active view supplies
+   hand fiducial seated while varying viewpoint within reach. An active view supplies
    a rolling two-second window; a new explicit view preserves the previous window separately.
-3. To move sites, select the new site, seat the sentinel, repeat the handoff, then
-   start **New view**. At most 12 views are admitted. Missing/unusable sentinel poses are omitted;
+3. To move sites, select the new site, seat the hand fiducial, repeat the handoff, then
+   start **New view**. At most 12 views are admitted. Missing/unusable hand fiducial poses are omitted;
    a dropout lasting one second ends that view. A shorter dropout can recover
    within the same view and source. Source replacement, a missing viewer or a
    frame gap over 250 ms still ends the view; start another explicitly.
@@ -80,7 +80,7 @@ Movement can flag a seating or tracking problem, but motion alone does not ident
 a real hand. No automatic identity classifier or new motion rejection is added.
 
 Before an estimate is available, the page/panel names the next action: handoff to
-the seated sentinel and press **New view**, wait through settling and the two-second
+the seated hand fiducial and press **New view**, wait through settling and the two-second
 window, restore missing joints, or capture three noncollinear probe points.
 Server errors and ambiguous site assignments remain explicit. Bookmarked URLs
 with query parameters use the same allowlisted page/module/resource routes.
@@ -88,7 +88,7 @@ with query parameters use the same allowlisted page/module/resource routes.
 ## Feedback branch review (December 8)
 
 `claude/vantage-feedback-20261207` at `30d7eee` was already adapted in `5703990`
-(132). Current main has the one-second sentinel dropout tolerance, left/right
+(132). Current main has the one-second hand fiducial dropout tolerance, left/right
 tracking line, live joint crosses, and `ControllerView` with its served module.
 The adaptation counts admitted rows rather than packets and draws only validated,
 unambiguous joint poses. A brief invalid/missing pose can recover on the same
@@ -102,7 +102,7 @@ integration or change to sampling was needed. Hardware verification is separate.
 
 Before Start, optionally choose **Infer from distinct placements**. The default
 **Operator declared** path remains available. New view samples the current placement
-slot; **Placement** advances to the next slot. Seat the sentinel at a different
+slot; **Placement** advances to the next slot. Seat the hand fiducial at a different
 declared site for each slot. The slots carry no site identity. A new view in a used
 slot replaces that slot's current scoring window, preserving all original rows and
 earlier decisions. Placement segmentation is explicit; moving the hand alone does
@@ -282,4 +282,4 @@ counterfactual service unnecessary for this use case; none was built.
 Synthetic nontrivial SE(3)/covariance checks, source-context refusal, real worker
 and exact receipt/archive-budget cases, loopback routes, and actual client/renderer
 VM checks pass. Desktop resource/residual layout was inspected. The browser does
-not fit the sentinel itself. No new hardware/wearer check or armloop execution ran.
+not fit the hand fiducial itself. No new hardware/wearer check or armloop execution ran.

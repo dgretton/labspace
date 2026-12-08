@@ -1,4 +1,4 @@
-# Same-session nest and sentinel bridge
+# Same-session nest and hand fiducial bridge
 
 Capture the four divots and plane, then seat the printed left hand on that same
 nest coupling and record it from several viewpoints **without ending XR or
@@ -48,8 +48,8 @@ session's datum. No physical capture starts until the wearer explicitly starts.
    three non-collinear plane points; the existing 12-point goal is still just a cue.
    Redo remains available during this phase. The separate **Bridge** panel button appears
    alongside Plane after the four divots. Look at it, dwell, then use the existing left-pinch
-   or right-controller control. The 2D Begin sentinel bridge button is also available.
-2. Bridge freezes the selected datum point IDs. Seat the sentinel at the first
+   or right-controller control. The 2D Begin hand fiducial bridge button is also available.
+2. Bridge freezes the selected datum point IDs. Seat the hand fiducial at the first
    declared site. Move your real left hand behind it until tracking snaps onto the
    print, then withdraw your hand tilted so your fingers leave view. Check the joint
    crosses remain on the print before starting a view. Stay within reach; repeat
@@ -60,8 +60,8 @@ session's datum. No physical capture starts until the wearer explicitly starts.
    identity; no new automatic motion classifier is applied.
 3. The panel now says **10 s view / Next site / Done**. Look at 10 s view for
    0.7 seconds, then pinch your **right** hand using WebXR's select action, or press
-   the right controller trigger. The left sentinel is never the UI trigger in this
-   phase. Keep the sentinel seated and change viewing direction within reach between
+   the right controller trigger. The left hand fiducial is never the UI trigger in this
+   phase. Keep the hand fiducial seated and change viewing direction within reach between
    clips. Take at least two views at the first site; more viewpoints can expose
    view-dependent disagreement. The 2D Capture button also starts a clip.
 4. Each clip has a fixed ten-second budget, with one second of continuous source
@@ -72,7 +72,7 @@ session's datum. No physical capture starts until the wearer explicitly starts.
    0.25 seconds interrupts the clip. Partial rows and the reason remain. Start a new
    clip explicitly; no retry or automatic resume occurs.
 5. Finish the current view before **Next site**. The panel names the next placement;
-   physically reseat the selected sentinel there before starting another view.
+   physically reseat the selected hand fiducial there before starting another view.
    It never advances or starts measuring automatically. Use a separate placement
    entry for a reseating at the same site. At the last site, Next site only reports
    that the plan is complete; extra views remain possible. **Done** ends the session.
@@ -82,7 +82,7 @@ the run and original deadline remain. After return, start a new view explicitly.
 The warning and timed interruption events remain for post-analysis; visibility
 return does not prove reference continuity. A reference reset after any datum
 acquisition ends the entire session. No datum
-or sentinel observations are joined across it. Session deadlines, exact-byte
+or hand fiducial observations are joined across it. Session deadlines, exact-byte
 receipts, byte budgets and fallback export remain as in CAPTURE.md. A clip timer
 cannot extend capture. A dead XR callback is still bounded by the independent
 session timer. Diagnostic clip begin/end and placement records stream with the
@@ -154,6 +154,6 @@ baselines along only one line leave rotation about that line unresolved unless
 other evidence constrains it. Non-collinear site displacements add orientation
 information. Reserve additional placements/reseatings as checks rather than calling
 every fitted seating independent validation. Shared grid/template errors and
-unverified same-type transfer remain explicit. Joint deck fitting and sentinel-only
+unverified same-type transfer remain explicit. Joint deck fitting and hand fiducial-only
 localization await fresh bridge data and reviewed associations; no tight priors,
 arm inverse or control executor is introduced here.

@@ -248,11 +248,11 @@ review, not a proven bad point.
 The supplied `hand-stick-figures.png` compares the labelled CAD chains with a posed
 **right human hand** from the old pointing run, in separate PCA views. It is useful
 for a gross connectivity check; it is not a same-object/pose/handedness comparison,
-a rigid fit or residual validation of the printed left sentinel. Its different
+a rigid fit or residual validation of the printed left hand fiducial. Its different
 pose and views prevent interpreting visual differences as calibration error. That
 plot was inspected, not regenerated; the old capture was not reopened for fitting.
 
-When fresh selected-site sentinel data arrives, explicitly select only usable
+When fresh selected-site hand fiducial data arrives, explicitly select only usable
 correspondences present in both sets. Preserve missing/excluded points and reasons;
 never synthesize a wrist or metacarpal to fill the template. Report per-joint residual
 vectors and norms after a fit, distinguishing fitted residuals from independent
@@ -310,13 +310,13 @@ is not a calibrated gravity or tracking observation.
 
 Dana's addenda 10/11 prioritize a measured bridge over combining approximate CAD
 and synthetic touch data into ground truth. [BRIDGE.md](BRIDGE.md) describes the
-implemented same-session datum/sentinel clips, explicit placement declarations and
+implemented same-session datum/hand fiducial clips, explicit placement declarations and
 grouped empirical export. The original synthetic leveled file remains a separate
 visual aid and is not an input to this measurement interpretation. The current
 solo CAD frame is not silently assigned to a Vantage-mounted printed hand.
 
 The recipe can collect multiple sites now; the joint deck/template solve and
-sentinel-only localization still need fresh observations and reviewed orientation
+hand fiducial-only localization still need fresh observations and reviewed orientation
 associations. The first bridge anchor retains its datum's shared uncertainty.
 Per-view descriptive spread does not measure independent sensor noise, and no
 small reseating variance is invented from a trust-in-machining statement. Repeated
@@ -341,7 +341,7 @@ or proof of a common seating rotation.
 All twelve packet bodies and forty-two event bodies match their stored receipts,
 identities and sequences. Plane mode was selected before the first point; the
 records are plane-1 through plane-12 in one reference generation 0. No divot,
-bridge-begin or sentinel clip was received. Final-state reports twelve of twelve
+bridge-begin or hand fiducial clip was received. Final-state reports twelve of twelve
 packets acknowledged, zero pending, no transport/XR-exit error and Capture deadline.
 No browser journal or implementation-hash bundle was supplied. The archive cannot
 establish unsent browser content or a particular installed source revision.
@@ -413,6 +413,6 @@ The reference retains unavailable uncertainty, null covariance and no motion
 acceptance. It does not auto-fill the session's unresolved hand-frame grip offset.
 The supplied README relays a priority for a demo sequence by Thursday December 10;
 that is a planning target, not a wearer session, arm lease or visit date. Fresh
-same-reference sentinel observations and reviewed correspondence/configuration
+same-reference hand fiducial observations and reviewed correspondence/configuration
 remain the next data dependency; supervised motion still needs current setup,
 workspace, stop procedure and the concrete first move reviewed with Dana.

@@ -58,7 +58,7 @@ def score_assignments(wire, noise, groups, sites, names, *, cancelled=lambda: Fa
     contexts = {(g["session"], str(sorted(g["reference"].items()))) for g in groups}
     if len(contexts) != 1 or len({g["id"] for g in groups}) != count:
         raise ValueError("Distinct placements in one session/reference required")
-    template = np.array([wire["sentinel"]["joints_local_m"][n] for n in names])
+    template = np.array([wire["hand_fiducial"]["joints_local_m"][n] for n in names])
     observed = np.concatenate([np.asarray(g["mean"]) for g in groups])
     if template.shape != (25, 3) or observed.shape != (25 * count, 3):
         raise ValueError("25 matched joints per placement required")

@@ -90,11 +90,11 @@
     "physical_frontmost_grid_index": null,
     "carrier_to_deck_rotation": null,
     "absolute_carrier_origin_on_track": null,
-    "installed_sentinel_seating_orientation": null,
+    "installed_hand_fiducial_seating_orientation": null,
     "datum_to_nominal_site": null,
     "grid_to_quest": null
   },
-  "orientation_note": "Definition permits 0 and approximately pi about Z. A site delta alone does not set the installed sentinel orientation. Verify signs/indexing and actual seating; never average flipped alternatives.",
+  "orientation_note": "Definition permits 0 and approximately pi about Z. A site delta alone does not set the installed hand fiducial orientation. Verify signs/indexing and actual seating; never average flipped alternatives.",
   "uncertainty": "unavailable; nominal dimensions are not measured covariance",
   "covariance": null,
   "accepted_for_motion": false

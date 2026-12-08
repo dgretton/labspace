@@ -445,7 +445,7 @@ work performed.
 
 - [Demo plan](../../demo/lab-transfer/PLAN.md) and [record distinctions and data-model
   critique](../../demo/lab-transfer/DATA.md).
-- [Current acquisition](../../demo/lab-transfer/CAPTURE.md) and [same-session sentinel
+- [Current acquisition](../../demo/lab-transfer/CAPTURE.md) and [same-session hand fiducial
   bridge](../../demo/lab-transfer/BRIDGE.md); these are bounded research workflows.
 - [Materials and association limits](../../demo/lab-transfer/MATERIALS.md); nominal
   geometry and reported coupling repeatability do not establish tracking covariance.

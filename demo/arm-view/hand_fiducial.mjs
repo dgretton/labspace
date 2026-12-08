@@ -1,11 +1,11 @@
 import {fitHand,norm,sub} from './geometry.mjs';
 const quantile=(a,q)=>{const v=[...a].sort((x,y)=>x-y),k=(v.length-1)*q,i=Math.floor(k);return v[i]+(v[Math.ceil(k)]-v[i])*(k-i);};
-export class SentinelGate {
+export class HandFiducialGate {
   constructor(spec){this.spec=spec;this.counts={};this.reset();}
   reset(){this.armedAt=null;this.rows=[];this.context=null;this.accepted=false;this.state='Ready after move/seating required';}
   arm(now){this.reset();this.armedAt=now;}
   refuse(reason,details={}){this.counts[reason]=(this.counts[reason]??0)+1;this.state=reason;return {accepted:false,reason,...details};}
-  missing(){this.rows=[];this.accepted=false;return this.refuse('Missing or unusable left sentinel');}
+  missing(){this.rows=[];this.accepted=false;return this.refuse('Missing or unusable left hand fiducial');}
   step(row){
     const p=this.spec.policy,now=row.monotonic_ms,context=JSON.stringify([row.session,row.reference,row.role,row.source.runtime_id]);
     if(this.context!==null&&this.context!==context){this.reset();return this.refuse('Source or reference changed; Ready required');}

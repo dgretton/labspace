@@ -18,7 +18,7 @@ move trails. Start here for the December 10 viewing demo.
 Start with the [lab-session plan](demo/lab-transfer/PLAN.md),
 [data model critique and record convention](demo/lab-transfer/DATA.md), and
 [draft session manifest](demo/lab-transfer/session.template.json). These prepare the
-Vantage nest / second dock / sentinel / RoArm demo. The older scripts and their
+Vantage nest / second dock / hand fiducial / RoArm demo. The older scripts and their
 calibration data remain historical references; the new draft does not send commands.
 
 Named divot/plane acquisition: [local Quest capture](demo/lab-transfer/CAPTURE.md).

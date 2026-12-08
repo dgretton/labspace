@@ -1,5 +1,5 @@
 {
-  "format": "labspace-stationary-sentinel-v1",
+  "format": "labspace-stationary-hand_fiducial-v1",
   "template": {
     "ring-finger-tip": [
       0.5098570174256963,
@@ -127,7 +127,7 @@
       -0.22450292813240888
     ]
   },
-  "source_sha256": "97118cd2d9ad6c6420e141e231c86675da9d5aeb7a671d2c898dbf91871ebd09",
+  "source_sha256": "6d7ce01c5fbeb85564c287168228c2c399b9b81c2cdb40bf8067ecc143c0726b",
   "policy": {
     "timeout_ms": 2000,
     "window_ms": 2000,

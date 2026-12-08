@@ -42,10 +42,10 @@ class Session(base.Session):
             self.models[role] = json.loads(raw)
             self.models[role + "_sha256"] = hashlib.sha256(raw).hexdigest()
             (self.output / name).write_bytes(raw)
-        raw = (WEB / "sentinel-policy.json").read_bytes()
-        self.models["sentinel"] = json.loads(raw)
-        self.models["sentinel_sha256"] = hashlib.sha256(raw).hexdigest()
-        (self.output / "sentinel-policy.json").write_bytes(raw)
+        raw = (WEB / "hand_fiducial-policy.json").read_bytes()
+        self.models["hand_fiducial"] = json.loads(raw)
+        self.models["hand_fiducial_sha256"] = hashlib.sha256(raw).hexdigest()
+        (self.output / "hand_fiducial-policy.json").write_bytes(raw)
         (self.output / "arm-view.json").write_bytes(encoded({"format": "labspace-arm-view-v1", "moves_file": str(self.moves) if self.moves else None}))
 
     def ingest(self, raw):
@@ -103,7 +103,7 @@ class Handler(base.Handler):
             if self.path == "/moves":
                 return self.reply(200, self.server.state.moves_bytes(), "application/x-ndjson")
             name = self.path.removeprefix("/") or "index.html"
-            if name in {"index.html", "client.mjs", "geometry.mjs", "scene.mjs", "stream.mjs", "sentinel.mjs"}:
+            if name in {"index.html", "client.mjs", "geometry.mjs", "scene.mjs", "stream.mjs", "hand_fiducial.mjs"}:
                 return self.reply(200, (WEB / name).read_bytes(), "text/html" if name.endswith(".html") else "text/javascript")
             if self.path.startswith("/shared/") and name[7:] in {"point.mjs", "interaction.mjs", "view.mjs"}:
                 return self.reply(200, (TRANSFER / name[7:]).read_bytes(), "text/javascript")

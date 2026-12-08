@@ -9,7 +9,7 @@ const $=id=>document.getElementById(id),owner=crypto.randomUUID(),reference={id:
 const controls=['view','site','mode','capture','feature','done'],pinch=new PanelPinch();
 let resource,info,stream,xr,ref,draw,active=false,ended=false,starting=false,xrEnded=false,exitPromise,exitFailure=null,startReceipt;
 let mode='hand',siteIndex=0,featureIndex=0,viewId=null,viewCount=0,viewStart=0,captureRequested=false,lastSource=null,lastPositions=null,lastSample=-Infinity;
-let began=0,settled=0,lastFrame=null,aim={control:null,ready:false},aimAt=-Infinity,timer,pollTimer,result=null,rows=[],events=[],stopReason='',notice='Seat sentinel; handoff, then New view';
+let began=0,settled=0,lastFrame=null,aim={control:null,ready:false},aimAt=-Infinity,timer,pollTimer,result=null,rows=[],events=[],stopReason='',notice='Seat hand fiducial; handoff, then New view';
 const sources=new WeakMap();let sourceCount=0;
 let interruption=null,interruptionCount=0,lastInterruptionEnd=null;
 let siteMode='declared',assignment=null,missingSince=null,viewRows=0;
@@ -22,12 +22,12 @@ function waitingFor(now,ready,head,leftJoints){
  if(mode==='probe')return 'Show the left stylus; Capture three noncollinear named points';
  if(!viewId)return 'Real left behind print → snap → withdraw tilted; then New view';
  if(!leftJoints)return 'Joints missing: repeat handoff within reach; keep print seated';
- if(now-viewStart<1000)return 'Keep the sentinel seated; one-second view settling';
- if(viewRows<15||now-viewStart<2900)return `Collecting a two-second hand window (${viewRows} rows); keep the sentinel seated`;
+ if(now-viewStart<1000)return 'Keep the hand fiducial seated; one-second view settling';
+ if(viewRows<15||now-viewStart<2900)return `Collecting a two-second hand window (${viewRows} rows); keep the hand fiducial seated`;
  if(siteMode==='infer'&&assignment?.status==='ambiguous')return 'Sites ambiguous; use Next placement, seat at a different allowed site, then New view';
  if(siteMode==='infer'&&['unmatched','unavailable'].includes(assignment?.status))return `Site assignment ${assignment.status}; check placement and details before a fresh view`;
  if(estimateBusy)return 'Nestbox is solving the received observations';
- return 'Waiting for a complete received hand window; keep the sentinel visible';
+ return 'Waiting for a complete received hand window; keep the hand fiducial visible';
 }
 function source(s){if(!sources.has(s))sources.set(s,++sourceCount);return {runtime_id:sources.get(s),handedness:s.handedness,profiles:[...s.profiles],target_ray_mode:s.targetRayMode};}
 function flush(){if(rows.length){const b=rows;rows=[];stream.send(b);}}
@@ -59,11 +59,11 @@ function action(name){
  if(!visibility()||performance.now()<settled+3000)return;
  pinch.reset();draw.clearAim();
  if(name==='mode'){clearView('Mode changed');mode=mode==='hand'?'probe':'hand';notice=`Mode: ${mode}`;event('mode-selected',{mode});}
- if(name==='site'){clearView('Site/placement changed');siteIndex=(siteIndex+1)%Object.keys(resource.sites).length;notice='Seat sentinel; repeat handoff, then New view';event('site-selected',{site_id:site(),placement_id:placement(),site_mode:siteMode});}
+ if(name==='site'){clearView('Site/placement changed');siteIndex=(siteIndex+1)%Object.keys(resource.sites).length;notice='Seat hand fiducial; repeat handoff, then New view';event('site-selected',{site_id:site(),placement_id:placement(),site_mode:siteMode});}
  if(name==='view'){
   if(mode!=='hand'){notice='Choose Hand mode first';return;}
   if(viewCount>=12){notice='12 views recorded; Done and use a fresh run';return;}
-  clearView('Explicit new view');viewId=crypto.randomUUID();viewCount++;viewStart=performance.now();notice='View active; stay within reach; keep sentinel seated';event('view-begin',{view_id:viewId,site_id:site(),placement_id:placement(),site_mode:siteMode});
+  clearView('Explicit new view');viewId=crypto.randomUUID();viewCount++;viewStart=performance.now();notice='View active; stay within reach; keep hand fiducial seated';event('view-begin',{view_id:viewId,site_id:site(),placement_id:placement(),site_mode:siteMode});
  }
  if(name==='feature'){captureRequested=false;featureIndex=(featureIndex+1)%resource.guide.length;event('feature-selected',{feature:feature()});}
  if(name==='capture'){
@@ -115,14 +115,14 @@ function tick(t,frame){
    const s=leftSource,js=leftJoints;
    if(!js){
     if(missingSince===null)missingSince=now;
-    if(now-missingSince>=1000){clearView('Sentinel unavailable for 1 s');notice='View ended; repeat handoff, then New view';}
+    if(now-missingSince>=1000){clearView('Hand fiducial unavailable for 1 s');notice='View ended; repeat handoff, then New view';}
    }
    else{
     missingSince=null;
     const id=source(s).runtime_id,positions=js.flatMap(j=>j.position_m);
     if(lastSource!==null&&lastSource!==id){clearView('Source replaced');notice='Check handoff to selected print; then New view';}
     else{lastSource=id;if(now-viewStart>=1000&&now-lastSample>=100){const repeat=lastPositions&&positions.every((v,i)=>v===lastPositions[i]);lastPositions=positions;
-     if(!repeat){lastSample=now;viewRows++;rows.push(raw(frame,t,s,{kind:'hand',mode:'sentinel',view_id:viewId,site_id:site(),placement_id:placement(),site_mode:siteMode,joints:js}));if(rows.length>=5)flush();}
+     if(!repeat){lastSample=now;viewRows++;rows.push(raw(frame,t,s,{kind:'hand',mode:'hand_fiducial',view_id:viewId,site_id:site(),placement_id:placement(),site_mode:siteMode,joints:js}));if(rows.length>=5)flush();}
     }}
    }
   }
@@ -133,7 +133,7 @@ function tick(t,frame){
    else{rows.push(raw(frame,t,s,{kind:'point',mode:'stylus',feature:feature(),raw:{grip:p},tip_sha256:resource.tip_sha256}));flush();notice=`Saved touch ${feature()}`;featureIndex=(featureIndex+1)%resource.guide.length;}
   }
   const description=side=>{const a=[...xr.inputSources].filter(s=>s.handedness===side);return !a.length?'none':a.length>1?`${a.length} sources (ambiguous)`:a[0].hand?(side==='left'?leftJoints:rj)?'hand 25/25 usable joints':'hand unavailable':'controller';};
-  const tracking=`Left: ${description('left')} · Right: ${description('right')}${missingSince!==null?' · SENTINEL DROPOUT':''}`;
+  const tracking=`Left: ${description('left')} · Right: ${description('right')}${missingSince!==null?' · HAND FIDUCIAL DROPOUT':''}`;
   const guidance=result?'':waitingFor(now,ready,head,leftJoints);
   const message=`${tracking}\n${mode.toUpperCase()} · ${mode==='hand'?siteLabel():feature()}\n${viewId?`Hand view active · ${viewRows} rows`:'Hand view stopped · estimate is last observation'} · ${notice}\n${siteMode==='infer'?describeAssignment(assignment).split('\n')[0]:result?`${result.solver_status}: ${(result.rms_m*1000).toFixed(1)} mm residual RMS`:''}${guidance?`\n${guidance}`:''}\n${ready?'Dwell then right pinch / right trigger':'Reference settling · three seconds'}\nPackets ${stream.acknowledged}/${stream.packets.length} · conditional model`;
   const visual=head?controllers.update(frame,ref,resource.tip?.tip_in_grip_m):{geometry:[],warnings:[]},warning=[...warnings(now),...visual.warnings];
@@ -152,7 +152,7 @@ $('start').onclick=async()=>{
   const gl=$('canvas').getContext('webgl',{xrCompatible:true,alpha:true});if(!gl)throw Error('WebGL unavailable');await gl.makeXRCompatible();xr.updateRenderState({baseLayer:new XRWebGLLayer(xr,gl)});draw=renderer(gl);
   if(ended){await exitXR();return;}xr.requestAnimationFrame(tick);stream=new ReceiptStream(info.session,owner,r=>stop(r));began=performance.now();timer=setTimeout(()=>stop('Capture deadline'),info.duration_s*1000);
   siteMode=$('siteMode').value;if(!['declared','infer'].includes(siteMode))throw Error('Choose declared or inferred sites');$('site').textContent=siteMode==='infer'?'Next placement':'Next site';
-  startReceipt=await request('/start',{session:info.session,owner,configuration:{format:'labspace-vantage-view-v1',reference:{...reference},resource_sha256:resource.config_sha256,axes:'Native WebXR Y-up metres xyzw',input_policy:INPUT_POLICY,panel_policy:PANEL_POLICY,tracking_interruption_policy:'warn-and-continue-v1',sentinel_dropout_ms:1000,site_mode:siteMode,tip_sha256:resource.tip_sha256,tip_needs_review_accepted:resource.tip_accepted}});
+  startReceipt=await request('/start',{session:info.session,owner,configuration:{format:'labspace-vantage-view-v1',reference:{...reference},resource_sha256:resource.config_sha256,axes:'Native WebXR Y-up metres xyzw',input_policy:INPUT_POLICY,panel_policy:PANEL_POLICY,tracking_interruption_policy:'warn-and-continue-v1',hand_fiducial_dropout_ms:1000,site_mode:siteMode,tip_sha256:resource.tip_sha256,tip_needs_review_accepted:resource.tip_accepted}});
   if(startReceipt.session!==info.session||startReceipt.owner!==owner)throw Error('Start receipt mismatch');
   if(ended){await request('/stop',{session:info.session,owner,reason:stopReason});await exitXR();return;}
   active=true;settled=performance.now();visibility();if(ended)return;for(const c of [...controls,'exit'])$(c).disabled=false;$('sessionMode').disabled=true;$('siteMode').disabled=true;

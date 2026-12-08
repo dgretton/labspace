@@ -7,9 +7,9 @@ the aligner/package. Laptop localization is an optional scene check, not a
 dependency. The first named-point collector is now available in [CAPTURE.md](CAPTURE.md),
 with a first physical I/O shakedown retained. The revised arming/redo/world-panel
 controls have fixture checks and await a fresh wearer result. The optional
-[same-session bridge](BRIDGE.md) now records datum plus sentinel views at declared
+[same-session bridge](BRIDGE.md) now records datum plus hand fiducial views at declared
 placements and exports grouped empirical observations. It has no arm controller,
-joint deck/template solve or accepted sentinel pose.
+joint deck/template solve or accepted hand fiducial pose.
 
 December 5's supplied note relays Dana's priority for a demo sequence by Thursday
 December 10. The [new arm-hand reference](nominal-arm-hand-20261205.json) supplies
@@ -19,7 +19,7 @@ motion acceptance. No session or visit date is implied by that target.
 ## First useful result
 
 Use Quest 2 with windflower over USB in one reference session to identify the Vantage nest, the second dock
-and the three sentinel mounting sites. Display their measured features and
+and the three hand fiducial mounting sites. Display their measured features and
 the proposed basket route. Then learn the arm's local command-to-observation map
 from short, supervised task movements, including the hand's orientation and the
 fixed offset to the extended grip point. Do not begin with a whole-workspace scan
@@ -50,7 +50,7 @@ later; it has its own reference and clock, not the first headset's coordinates.
    arming prevents casual pinches from counting; redo appends a discard decision.
    The world-space panel provides Done and a plane-sample completion cue. Healthy
    runs stream records and events; export is a failure fallback.
-3. **Locate the nest centre independently of its hand sentinel.** Following Dana's
+3. **Locate the nest centre independently of its hand fiducial.** Following Dana's
    correction, capture four named screw-divot points with the right fingertip first.
    Use their centroid and measured edge axes, with zero seating/nest offsets explicitly
    marked as assumptions. No rectangle dimensions are needed. Report side lengths,
@@ -59,7 +59,7 @@ later; it has its own reference and clock, not the first headset's coordinates.
    supply the normal. Coarse finger points cannot qualify a mechanical target.
    Independently known-coordinate geometry and its withheld fourth-point check remain
    an optional separate mode; a whole-machine deck export is unnecessary for this step.
-4. **Relate the sentinels.** Observe the nest sentinel while its physical pose is
+4. **Relate the hand fiducials.** Observe the nest hand fiducial while its physical pose is
    independently constrained. Keep raw named WebXR joints, not a fabricated CAD
    joint center. Estimate a tracked template relative to the fixture; repeat at
    independently known placements to check it. One rigid pose alone cannot
@@ -77,9 +77,9 @@ later; it has its own reference and clock, not the first headset's coordinates.
    Use only explicit correspondences present in both sets and report per-joint
    residuals, missing/excluded points and reasons. Review the proposed thumb base
    first; preserve any alternative selection. The old right-human-hand pointing
-   run is not a printed-left-sentinel calibration. No automatic template fit or
+   run is not a printed-left-hand fiducial calibration. No automatic template fit or
    cross-rig transform is implemented. The bridge collector can now retain the
-   independently measured datum and selected sentinel views in the same reference,
+   independently measured datum and selected hand fiducial views in the same reference,
    with separate empirical summaries per view/placement. See [BRIDGE.md](BRIDGE.md).
 5. **Build an arm map during useful movements.** Keep each requested command,
    dispatch/reply times, raw reply, independently observed hand samples and the
@@ -91,7 +91,7 @@ later; it has its own reference and clock, not the first headset's coordinates.
    If no such waypoint/path can be specified yet, measurement/visualization can
    proceed without sending a command.
 6. **Preview, approach, transfer.** Resolve the command candidate for the actual
-   gripper/basket contact feature, not just the sentinel root. Show the approach,
+   gripper/basket contact feature, not just the hand fiducial root. Show the approach,
    pickup, lift, transit, drop-off, release and retreat segments with their frame,
    placement, model revision, support domain and status. Approaches need directions
    and clearances in addition to two endpoints. Review one concrete initial move
@@ -114,7 +114,7 @@ arrives and check its result empirically; this is not an acquisition blocker.
 
 ## The arm model and what it can establish
 
-Dana's addendum requires the forward map to predict the **full hand-sentinel pose**,
+Dana's addendum requires the forward map to predict the **full hand fiducial pose**,
 not only its position or the arm base. For a command c (three command coordinates),
 write that observed pose as `T_quest_hand(c) = [R(c), t(c)]`. A fixed offset
 `o_hand_grip` in the physical hand frame gives:

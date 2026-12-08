@@ -24,7 +24,7 @@ from model import (
 
 
 def tiling(wire, groups):
-    template = np.array([wire["sentinel"]["joints_local_m"][n] for n in JOINTS])
+    template = np.array([wire["hand_fiducial"]["joints_local_m"][n] for n in JOINTS])
     poses = {
         site: fit.rigid(
             template, np.mean([g["mean"] for g in groups if g["site"] == site], axis=0)

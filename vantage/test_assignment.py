@@ -11,7 +11,7 @@ from test_model import fixture
 
 def placements(sites):
     wire, noise, group, truth = fixture()
-    template = np.array([wire["sentinel"]["joints_local_m"][n] for n in JOINTS])
+    template = np.array([wire["hand_fiducial"]["joints_local_m"][n] for n in JOINTS])
     groups = [
         {
             **group,
@@ -103,7 +103,7 @@ def test_configured_template_and_noise_on_new_synthetic_coordinates():
     )
     _, _, group, truth = fixture()
     template = np.array(
-        [config["wire"]["sentinel"]["joints_local_m"][n] for n in JOINTS]
+        [config["wire"]["hand_fiducial"]["joints_local_m"][n] for n in JOINTS]
     )
     names = list(config["sites"])
     groups = [

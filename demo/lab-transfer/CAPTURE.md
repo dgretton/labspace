@@ -25,14 +25,14 @@ clears arming. Gradual-pinch and actual-client fixtures pass; this fix has not h
 a physical wearer check. No new calibration session is needed to establish the
 software bug.
 
-For Dana's same-session datum-to-sentinel and multi-site direction, checkpoint
+For Dana's same-session datum-to-hand fiducial and multi-site direction, checkpoint
 102 adds the optional [bridge workflow](BRIDGE.md). It keeps the current reference,
-freezes the chosen datum, then records explicitly selected left-sentinel clips
+freezes the chosen datum, then records explicitly selected left-hand fiducial clips
 using right-hand/controller controls. It is fixture-verified only. Ordinary point
 and pivot runs remain available without a bridge plan.
 
 The first supplied 102 bridge attempt selected Plane before its first point and
-retained twelve plane-labelled samples, with no divots or sentinel clips. Dana
+retained twelve plane-labelled samples, with no divots or hand fiducial clips. Dana
 reported a soft-lock and failed panel selection. Checkpoint 103 separates panel
 arming from measuring-tip capture, adds bounded gaze grace, confirmed early Plane
 selection and Back to divots. New fixtures pass; hardware usability of these fixes
@@ -41,7 +41,7 @@ is still pending. The failed archive is preserved without relabelling or fitting
 ## December 7 collector update (129)
 
 The supplied three-site run has 88 matching packet receipts and 40 matching event
-receipts: four stylus divots, twelve plane samples and 708 sentinel rows in eight
+receipts: four stylus divots, twelve plane samples and 708 hand fiducial rows in eight
 completed clips (three front, three rear, two track 4). Its final state reports
 88/88 acknowledged, zero pending and no transport/exit failure; it stopped on
 `visible-blurred` after the clips. The archive contains raw grip points without a
@@ -64,7 +64,7 @@ panel actions, while keeping the original run deadline. Begin/end events retain
 index, state, wallclock and monotonic times, duration and reference; each subsequent
 raw row carries the interruption count. The persistent world-panel warning reads
 **TRACKING INTERRUPTION xN** and **Done = abort and restart if thorough**. No absent
-measurement is fabricated. An active sentinel clip ends as interrupted, preserving
+measurement is fabricated. An active hand fiducial clip ends as interrupted, preserving
 its partial rows; another clip requires an explicit action. An interrupted pivot
 cannot later pass as complete: retain it and use a fresh run for a complete sweep.
 A reference reset after acquisition still ends the collector. Visibility return is
@@ -191,7 +191,7 @@ left-hand requirement. The right controller does not need the left control hand.
   offer the same return path. Mode changes never relabel earlier observations.
 - **Bridge** is a separate button when a bridge plan is loaded and all four
   divots exist. It also requires at least three plane samples before entering the
-  sentinel phase; the four-divot state alone does not bypass that requirement.
+  hand fiducial phase; the four-divot state alone does not bypass that requirement.
 - **Done / Stop** exits XR and finishes delivery. If tracking/control or XR exit
   fails, use the headset menu; the independent capture deadline remains in force.
 

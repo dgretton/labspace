@@ -1,4 +1,4 @@
-"""Idealized Vantage wireframe from 20 guided stylus points (+ sentinel clips), Claude 2026-12-07.
+"""Idealized Vantage wireframe from 20 guided stylus points (+ hand fiducial clips), Claude 2026-12-07.
 
 Guide order (vantage-guide-20261207.json): 1-4 enclosure front TL,TR,BR,BL; 5-6 enclosure back-left T,B;
 7-8 windshield top L,R; 9-10 fold R,L; 11-12 face bottom L,R; 13-16 opening TL,TR,BR,BL; 17-20 deck FL,FR,BR,BL.
@@ -265,8 +265,8 @@ def main():
         "tip": a.tip,
     }
 
-    # --- sentinel template: complete clips only; no CAD or anatomical fit.
-    rows = [r for r in rec if r.get("kind") == "sentinel"]
+    # --- hand fiducial template: complete clips only; no CAD or anatomical fit.
+    rows = [r for r in rec if r.get("kind") == "hand_fiducial"]
     if rows:
         _, _, clips = load_clips(a.run)
         selected_ids = {i for clip in clips for i in clip["record_ids"]}
@@ -280,9 +280,9 @@ def main():
             or r["reference"] != selected[0]["reference"]
             for r in rows
         ):
-            raise ValueError("Sentinel template and probe reference differ")
+            raise ValueError("Hand fiducial template and probe reference differ")
         med = np.median([hand_points(r) for r in rows], axis=0)
-        out["sentinel"] = {
+        out["hand_fiducial"] = {
             "rows": len(rows),
             "clips": len({r["clip_id"] for r in rows}),
             "joints_local_m": {
@@ -327,8 +327,11 @@ def main():
                 ax.plot([p[0], q[0]], [p[2], q[2]], [p[1], q[1]], "k-", lw=1)
             for n, v in L.items():
                 ax.scatter(v[0] * 1000, v[2] * 1000, v[1] * 1000, c="r", s=8)
-            if "sentinel" in out:
-                J = np.array(list(out["sentinel"]["joints_local_m"].values())) * 1000
+            if "hand_fiducial" in out:
+                J = (
+                    np.array(list(out["hand_fiducial"]["joints_local_m"].values()))
+                    * 1000
+                )
                 ax.scatter(J[:, 0], J[:, 2], J[:, 1], c="m", s=4)
             ax.set_xlabel("x right")
             ax.set_ylabel("z front")

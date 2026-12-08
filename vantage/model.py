@@ -93,7 +93,7 @@ def load_clips(path):
     groups = []
     for end in events:
         if (
-            end["type"] != "sentinel-clip-end"
+            end["type"] != "hand_fiducial-clip-end"
             or end["clip"]["reason"] != "Clip complete"
         ):
             continue
@@ -101,12 +101,12 @@ def load_clips(path):
         starts = [
             e
             for e in events
-            if e["type"] == "sentinel-clip-begin" and e["clip"]["id"] == clip["id"]
+            if e["type"] == "hand_fiducial-clip-begin" and e["clip"]["id"] == clip["id"]
         ]
         selected = [
             r
             for r in rows
-            if r.get("kind") == "sentinel" and r["clip_id"] == clip["id"]
+            if r.get("kind") == "hand_fiducial" and r["clip_id"] == clip["id"]
         ]
         if (
             len(starts) != 1
@@ -142,7 +142,7 @@ def load_clips(path):
         ):
             raise ValueError("Mixed clip context")
         if selected[0]["source"]["handedness"] != "left":
-            raise ValueError("Left sentinel required")
+            raise ValueError("Left hand fiducial required")
         values = np.array([hand_points(r) for r in selected])
         groups.append(
             {
@@ -172,7 +172,7 @@ def regularized(cov):
 
 
 def train(wire, groups):
-    template = np.array([wire["sentinel"]["joints_local_m"][n] for n in JOINTS])
+    template = np.array([wire["hand_fiducial"]["joints_local_m"][n] for n in JOINTS])
     center = template.mean(0)
     residual_means, within, poses, keys = [], [], [], []
     for g in groups:
@@ -296,7 +296,7 @@ def solve(wire, noise, groups, probes=(), *, cancelled=None, sites=None):
         )
     session, reference_raw = next(iter(contexts))
     reference = json.loads(reference_raw)
-    template = np.array([wire["sentinel"]["joints_local_m"][n] for n in JOINTS])
+    template = np.array([wire["hand_fiducial"]["joints_local_m"][n] for n in JOINTS])
     local, observed = [], []
     for g in groups:
         local.extend(template + sites[g["site"]])

@@ -120,6 +120,12 @@ def read_journal(path):
             raise ValueError("Receipt hash mismatch")
         rows.extend(obj["records"])
     rows.extend(value.get("pending", []))
+    if any(
+        r.get("kind")
+        not in {"pivot", "point", "selection", "hand_fiducial", "hand", "dock", "event"}
+        for r in rows
+    ):
+        raise ValueError("Unknown acquisition record kind")
     # Local journal evidence does not assert retrospective hub delivery.
     return value, rows
 

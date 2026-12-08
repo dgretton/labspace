@@ -70,6 +70,7 @@ def start(state):
 def hand(state, g, t):
     return {
         "kind": "hand",
+        "mode": "hand_fiducial",
         "id": f"row-{t}",
         "view_id": "v",
         "session": state.id,

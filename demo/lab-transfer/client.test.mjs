@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import {webcrypto,createHash} from 'node:crypto';
 const pause=()=>new Promise(r=>setTimeout(r,5));
 async function fixture({arSupported=false,arFailure=false,lateAr=false,duration=180,lateStart=false,uploadFailure=false,eventFailure=false,referenceFailure=false,exitErrorOnce=false,bridgePlan=null,phase='preparing'}={}) {
- const nodes=Object.fromEntries(['mode','cal','planeFirst','start','capture','plane','redo','stop','exit','export','status','canvas','sentinel','divots'].map(k=>[k,{disabled:false,value:'stylus',checked:false,textContent:''}]));nodes.start.disabled=true;
+ const nodes=Object.fromEntries(['mode','cal','planeFirst','start','capture','plane','redo','stop','exit','export','status','canvas','hand_fiducial','divots'].map(k=>[k,{disabled:false,value:'stylus',checked:false,textContent:''}]));nodes.start.disabled=true;
  const events={},resets={},uploads=[],diagnostics=[],downloads=[],timers=[],stops=[],painted=[];let callback,now=0,ended=0,finishStart,finishAr;const sessionRequests=[];
  const identity=Array.from({length:16},(_,i)=>i%5===0?1:0);
  const pose=()=>({transform:{position:{x:.1,y:1,z:-.4},orientation:{x:0,y:0,z:0,w:1},matrix:identity,inverse:{matrix:identity}},emulatedPosition:false});
@@ -111,32 +111,32 @@ const bridgePlan={format:'labspace-bridge-plan-v1',placements:[
 ]};
 function lookAt(x){const v=[x,-.35,-1.25],n=Math.hypot(...v),d=v.map(a=>a/n),s=Math.sqrt(2*(1-d[2]));return [d[1]/s,-d[0]/s,0,s/2];}
 const bf=await fixture({bridgePlan});bf.nodes.mode.value='finger';await bf.nodes.start.onclick();bf.xr.inputSources=[bf.hand()];bf.frame(3000);
-bf.nodes.sentinel.onclick();bf.nodes.capture.onclick();bf.frame(3010);await pause();
+bf.nodes.hand_fiducial.onclick();bf.nodes.capture.onclick();bf.frame(3010);await pause();
 for(let i=1;i<7;i++){bf.nodes.capture.onclick();bf.frame(3010+i*10);await pause();}
-assert.equal(bf.uploads.length,7);bf.nodes.sentinel.onclick();
+assert.equal(bf.uploads.length,7);bf.nodes.hand_fiducial.onclick();
 const left=bf.hand('left'),right=bf.hand('right');bf.xr.inputSources=[left,right];
 for(let t=3100;t<=3900;t+=100)bf.frame(t,{headQ:lookAt(-.366)});
 bf.events.select({inputSource:left});bf.frame(4000,{headQ:lookAt(-.366)});assert.equal(bf.uploads.length,7);
 bf.events.select({inputSource:right});
 for(let t=4100;t<=14000;t+=100)bf.frame(t,{headQ:lookAt(-.366)});
 let bj=await bf.journal();let br=bj.packets.flatMap(p=>JSON.parse(p.raw).records);
-assert.equal(br.filter(r=>r.kind==='sentinel').length,89); // First valid frame at 4100; settles until 5100.
-assert.ok(br.filter(r=>r.kind==='sentinel').every(r=>r.raw.joints.length===25&&r.site_id==='front'&&r.source.handedness==='left'));
-assert.equal(bj.events.filter(e=>e.type==='sentinel-clip-end')[0].clip.reason,'Clip complete');
+assert.equal(br.filter(r=>r.kind==='hand_fiducial').length,89); // First valid frame at 4100; settles until 5100.
+assert.ok(br.filter(r=>r.kind==='hand_fiducial').every(r=>r.raw.joints.length===25&&r.site_id==='front'&&r.source.handedness==='left'));
+assert.equal(bj.events.filter(e=>e.type==='hand_fiducial-clip-end')[0].clip.reason,'Clip complete');
 assert.equal(bj.events.find(e=>e.type==='bridge-begin').datum_point_ids.length,7);
 assert.ok(bf.painted.includes('10 s view'));assert.ok(bf.painted.includes('Next site'));
 // Replaced/ambiguous left inputs terminate only this clip and preserve its partial rows.
 bf.events.select({inputSource:right});for(let t=14100;t<=15400;t+=100)bf.frame(t,{headQ:lookAt(-.366)});
 bf.xr.inputSources=[left,bf.hand('left'),right];bf.frame(15500,{headQ:lookAt(-.366)});
-bj=await bf.journal();assert.match(bj.events.filter(e=>e.type==='sentinel-clip-end').at(-1).clip.reason,/ambiguous/);
+bj=await bf.journal();assert.match(bj.events.filter(e=>e.type==='hand_fiducial-clip-end').at(-1).clip.reason,/ambiguous/);
 // Next site needs a deliberate right control action, never an automatic identity guess.
 bf.xr.inputSources=[left,right];for(let t=15600;t<=16400;t+=100)bf.frame(t,{headQ:lookAt(0)});bf.events.select({inputSource:right});
-bj=await bf.journal();assert.equal(bj.events.filter(e=>e.type==='sentinel-placement').at(-1).placement.id,'seat-b');
+bj=await bf.journal();assert.equal(bj.events.filter(e=>e.type==='hand_fiducial-placement').at(-1).placement.id,'seat-b');
 bf.nodes.capture.onclick();for(let t=16500;t<=17800;t+=100)bf.frame(t,{headQ:lookAt(0)});
 bf.resets.reset({transform:null});bj=await bf.journal();assert.equal(bj.stopReason,'Reference reset after acquisition');
-assert.equal(bj.events.filter(e=>e.type==='sentinel-clip-end').at(-1).clip.reason,'Reference reset after acquisition');
+assert.equal(bj.events.filter(e=>e.type==='hand_fiducial-clip-end').at(-1).clip.reason,'Reference reset after acquisition');
 assert.equal(bj.pending.length,0);assert.equal(bj.acknowledged,bj.packets.length);assert.equal(bj.eventAck,bj.eventPackets.length);
-assert.ok(bj.packets.flatMap(p=>JSON.parse(p.raw).records).some(r=>r.kind==='sentinel'&&r.placement_id==='seat-b'));
+assert.ok(bj.packets.flatMap(p=>JSON.parse(p.raw).records).some(r=>r.kind==='hand_fiducial'&&r.placement_id==='seat-b'));
 console.log('Actual bridge: datum prerequisite, explicit phase/right controls, bounded clips, raw left joints, ambiguity interruption, placement declarations and terminal reference reset pass.');
 
 // Plane before divots requires two deliberate actions; Back recovers labels.
@@ -207,5 +207,5 @@ interrupted.resets.reset({transform:null});ij=await interrupted.journal();assert
 const hiddenDeadline=await fixture({duration:900});await hiddenDeadline.nodes.start.onclick();hiddenDeadline.xr.visibilityState='hidden';hiddenDeadline.events.visibilitychange();assert.equal(hiddenDeadline.ended,0);hiddenDeadline.timers.find(t=>t.ms===900000).f();assert.equal((await hiddenDeadline.journal()).stopReason,'Capture deadline');hiddenDeadline.xr.visibilityState='visible';hiddenDeadline.events.visibilitychange();hiddenDeadline.frame(900100);assert.equal(hiddenDeadline.uploads.length,0);
 const ip=await fixture();ip.nodes.mode.value='pivot';await ip.nodes.start.onclick();ip.xr.inputSources=[ip.controller()];ip.frame(3000);ip.nodes.capture.onclick();ip.frame(3010);ip.frame(3110);ip.setNow(3120);ip.xr.visibilityState='hidden';ip.events.visibilitychange();assert.equal(ip.ended,0);ip.xr.visibilityState='visible';ip.setNow(3130);ip.events.visibilitychange();ip.nodes.capture.onclick();ip.frame(50000);let ipj=await ip.journal();assert.equal(ipj.events.filter(e=>e.type==='pivot-interrupted').length,1);assert.ok(!ipj.events.some(e=>e.type==='pivot-complete'));assert.equal(ipj.packets.flatMap(p=>JSON.parse(p.raw).records).length,2);await ip.nodes.stop.onclick();
 
-const shortClip=await fixture({bridgePlan});await shortClip.nodes.start.onclick();shortClip.xr.inputSources=[shortClip.controller()];shortClip.frame(3000);for(let i=0;i<7;i++){shortClip.nodes.capture.onclick();shortClip.frame(3010+i*10);await pause();}shortClip.nodes.sentinel.onclick();shortClip.xr.inputSources=[shortClip.hand('left'),shortClip.hand('right')];shortClip.nodes.capture.onclick();for(let t=3100;t<=4300;t+=100)shortClip.frame(t);shortClip.setNow(4310);shortClip.xr.visibilityState='visible-blurred';shortClip.events.visibilitychange();shortClip.setNow(4350);shortClip.xr.visibilityState='visible';shortClip.events.visibilitychange();shortClip.frame(4400);let cj=await shortClip.journal();assert.equal(cj.events.filter(e=>e.type==='sentinel-clip-end').at(-1).clip.reason,'Tracking interruption');assert.equal(shortClip.ended,0);const clipRowsBefore=cj.packets.flatMap(p=>JSON.parse(p.raw).records).length;for(let t=4500;t<=15000;t+=100)shortClip.frame(t);cj=await shortClip.journal();assert.equal(cj.packets.flatMap(p=>JSON.parse(p.raw).records).length,clipRowsBefore);shortClip.nodes.capture.onclick();shortClip.frame(15100);assert.equal((await shortClip.journal()).events.filter(e=>e.type==='sentinel-clip-begin').length,2);await shortClip.nodes.stop.onclick();
+const shortClip=await fixture({bridgePlan});await shortClip.nodes.start.onclick();shortClip.xr.inputSources=[shortClip.controller()];shortClip.frame(3000);for(let i=0;i<7;i++){shortClip.nodes.capture.onclick();shortClip.frame(3010+i*10);await pause();}shortClip.nodes.hand_fiducial.onclick();shortClip.xr.inputSources=[shortClip.hand('left'),shortClip.hand('right')];shortClip.nodes.capture.onclick();for(let t=3100;t<=4300;t+=100)shortClip.frame(t);shortClip.setNow(4310);shortClip.xr.visibilityState='visible-blurred';shortClip.events.visibilitychange();shortClip.setNow(4350);shortClip.xr.visibilityState='visible';shortClip.events.visibilitychange();shortClip.frame(4400);let cj=await shortClip.journal();assert.equal(cj.events.filter(e=>e.type==='hand_fiducial-clip-end').at(-1).clip.reason,'Tracking interruption');assert.equal(shortClip.ended,0);const clipRowsBefore=cj.packets.flatMap(p=>JSON.parse(p.raw).records).length;for(let t=4500;t<=15000;t+=100)shortClip.frame(t);cj=await shortClip.journal();assert.equal(cj.packets.flatMap(p=>JSON.parse(p.raw).records).length,clipRowsBefore);shortClip.nodes.capture.onclick();shortClip.frame(15100);assert.equal((await shortClip.journal()).events.filter(e=>e.type==='hand_fiducial-clip-begin').length,2);await shortClip.nodes.stop.onclick();
 console.log('Actual client: AR preference/fallback/cancel, visibility interruption receipt events, persistent painted warnings, raw-only guide, short-clip/pivot interruption, no hidden acquisition or stale actions, reset and 900-second deadline pass.');

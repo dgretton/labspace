@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {SentinelGate} from './sentinel.mjs';
+import {HandFiducialGate} from './hand_fiducial.mjs';
 import {apply} from './geometry.mjs';
-const spec=JSON.parse(fs.readFileSync(new URL('./sentinel-policy.json',import.meta.url)));
+const spec=JSON.parse(fs.readFileSync(new URL('./hand_fiducial-policy.json',import.meta.url)));
 const row=(t,{R=[[0,0,1],[1,0,0],[0,1,0]],offset=0,source=1,curl=0}={})=>({session:'fixture',reference:{id:'r',generation:0},role:'arm',source:{runtime_id:source},monotonic_ms:t,joints:Object.entries(spec.template).map(([name,p])=>({name,position_m:apply({R,t:[2.4+offset,1,-3.1]},p).map((v,k)=>v+(name==='thumb-tip'&&k===0?curl:0))}))});
-const g=new SentinelGate(spec);assert.equal(g.step(row(0)).accepted,false);g.arm(0);
+const g=new HandFiducialGate(spec);assert.equal(g.step(row(0)).accepted,false);g.arm(0);
 for(let t=0;t<2000;t+=100)assert.equal(g.step(row(t)).accepted,false);
 let a=g.step(row(2000));assert.equal(a.accepted,true);assert.ok(a.shape.rms_m<1e-10);assert.equal(a.frames,21);
 assert.equal(g.step(row(2100,{offset:.02})).accepted,false);assert.match(g.state,/Not settled/);assert.equal(g.step(row(2200)).accepted,false);
