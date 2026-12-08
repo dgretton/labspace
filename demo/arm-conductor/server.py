@@ -1,0 +1,148 @@
+"""Arm conductor service on windflower (Claude, 2026-12-08).
+
+  python3 demo/arm-conductor/server.py --arm-view-run /path/to/arm-view-run [--port 18777] [--live] [--reach reach.json]
+
+- Watches the arm-view run directory for admitted arm-role rows (any order; repeats ignored).
+- Refits implicitly whenever new rows arrive: GET /state always returns the latest fit.
+- GET /state?client_ms=<headset Date.now()>: polls double as the headset clock-offset estimate.
+- POST /move {"proposal_id", "requested_ms"}: the wearer's Move press (headset clock). Sent once, never queued or
+  replayed; stale (> 5 s), mismatched or overlapping presses are dropped quietly.
+- POST /skip {"proposal_id"}: discard the current proposal (e.g. it looks unsafe) and propose another.
+- Without --live, moves go nowhere (dry run: the arm never moves). With --live, moves go through the
+  RoArm bridge (ssh roarm tunnel to roarm_server.py). No arm motion without Dana present.
+- It keeps running through anything: arm-view restarts, missing files, a dead arm link, solver errors.
+  There is no session; restart it in any order relative to the other pieces.
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import conductor  # noqa: E402
+
+
+def watch_rows(run_dir: Path, c: conductor.Conductor, stop: threading.Event):
+    """Read every packet file in the arm-view run directory; ingest new admitted arm rows."""
+    seen = set()
+    while not stop.is_set():
+        try:
+            for f in sorted((run_dir / "packets").glob("*.json")):
+                if f.name in seen or f.name.endswith(".receipt.json"):
+                    continue
+                try:
+                    data = json.loads(f.read_text())
+                    raw = json.loads(data["raw"]) if "raw" in data else data
+                    c.ingest(raw.get("records", []))
+                    seen.add(f.name)
+                except (json.JSONDecodeError, KeyError, OSError):
+                    pass  # partially written; try again next pass
+        except OSError:
+            pass  # directory not there yet; keep waiting
+        stop.wait(0.5)
+
+
+class Arm:
+    """Sends one move per call. Dry run unless live."""
+
+    def __init__(self, live: bool, speed: float = 0.1, grip_angle: float = 3.14):
+        self.live, self.speed, self.grip = live, speed, grip_angle
+        self.api = self.bridge = None
+
+    def _connect(self):
+        sys.path.insert(0, str(HERE.parent.parent / "roarm"))
+        from bridge import RoArmBridge
+        from roarm import RoArmAPI
+        if self.bridge is None:
+            self.bridge = RoArmBridge(); self.bridge.open()
+        self.api = RoArmAPI("127.0.0.1", 8659)
+        asyncio.run(self.api.connect())
+
+    def send(self, xyz):
+        if not self.live:
+            return {"dry_run": True, "xyz_m": xyz}
+        if self.api is None:
+            self._connect()
+        try:
+            return asyncio.run(self.api.move_interp(*xyz, grip_angle=self.grip, speed=self.speed))
+        except Exception:
+            self.api = None  # reconnect on the next press; this press is NOT retried
+            raise
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--arm-view-run", required=True, type=Path)
+    ap.add_argument("--port", type=int, default=18777)
+    ap.add_argument("--live", action="store_true")
+    ap.add_argument("--reach", type=Path, help="JSON with A, b (arm command frame, metres); default: model's box")
+    a = ap.parse_args()
+    config, model, template, noise = conductor.nominal()
+    if a.reach:
+        r = json.loads(a.reach.read_text()); reach = conductor.Reach(r["A"], r["b"])
+    else:
+        lo, hi = np.asarray(config["command_bounds_m"]); reach = conductor.Reach.box(lo, hi)
+    c = conductor.Conductor(model, template, noise, reach)
+    arm = Arm(a.live)
+    stop = threading.Event()
+    threading.Thread(target=watch_rows, args=(a.arm_view_run, c, stop), daemon=True).start()
+    threading.Thread(target=c.refit_loop, args=(stop,), daemon=True).start()
+
+    class H(BaseHTTPRequestHandler):
+        def _send(self, code, obj):
+            body = json.dumps(obj).encode()
+            self.send_response(code); self.send_header("Content-Type", "application/json")
+            self.send_header("Access-Control-Allow-Origin", "*"); self.send_header("Content-Length", str(len(body)))
+            self.end_headers(); self.wfile.write(body)
+
+        def do_OPTIONS(self):
+            self.send_response(204); self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type"); self.end_headers()
+
+        def do_GET(self):
+            path, _, query = self.path.partition("?")
+            if path == "/state":
+                q = dict(kv.split("=", 1) for kv in query.split("&") if "=" in kv)
+                if "client_ms" in q:  # the headset's Date.now(); used to estimate its clock offset
+                    try:
+                        c.observe_client_clock(float(q["client_ms"]))
+                    except ValueError:
+                        pass
+                return self._send(200, {**c.state(), "live": a.live, "server_ms": time.time() * 1000,
+                                        "client_offset_ms": c.client_offset_ms()})
+            self._send(404, {})
+
+        def do_POST(self):
+            try:
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0) or b"{}")
+            except json.JSONDecodeError:
+                return self._send(400, {"error": "bad json"})
+            path = self.path.split("?")[0]
+            if path == "/move":
+                return self._send(200, c.request_move(body.get("proposal_id"), float(body.get("requested_ms", 0)), arm.send))
+            if path == "/skip":
+                return self._send(200, {"proposal": c.skip(body.get("proposal_id"))})
+            self._send(404, {})
+
+        def log_message(self, *args):
+            pass
+
+    srv = ThreadingHTTPServer(("127.0.0.1", a.port), H)
+    print(json.dumps({"url": f"http://localhost:{a.port}", "live": a.live, "arm_view_run": str(a.arm_view_run)}), flush=True)
+    try:
+        srv.serve_forever()
+    finally:
+        stop.set()
+
+
+if __name__ == "__main__":
+    main()
