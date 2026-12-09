@@ -5,7 +5,9 @@ This package owns declared options, immutable input events, revisable beliefs an
 Shape/settling/site/estimator-consistency calculations belong to domain adapters;
 Nestbox remains the estimator. `test_core.py` enforces a strict import allowlist,
 including rejection of dynamic import escapes. Domain examples live next door in
-`reconcile_examples/`.
+`reconcile_examples/`. The [numerical placement plugin](../reconcile_plugins/README.md)
+now supplies shape, stillness and declared-site gate results from explicit raw
+windows. Estimator consistency remains unknown, so its assignments stay hypotheses.
 
 A declaration names entities, their allowed options and required gates, plus an
 explicit prompt budget. `Reconciler.submit` accepts context changes, candidate
@@ -92,10 +94,10 @@ Output includes state/evidence/waiting fields, proposals, scripted-step count,
 reducer time, ask-proposal count and confirmed-wrong count against the scripted
 oracle. Zero wrong confirmations in this small harness is not an estimate of the
 live confidently-wrong rate. Reducer time is not acquisition/resolution latency;
-ask proposals are not delivered prompts. Live gate plugins, the 2D/VR state view,
-arm/Vantage composition in one reference and autonomous app integration remain to
-be built. This is the requested separated core and harness starting point, not the
-completed VR app.
+ask proposals are not delivered prompts. The numerical plugin is separate from
+these scripted scenarios. Its live input/estimate binding, the 2D/VR belief view and
+continuous app integration remain to be built. The bounded shared demo already
+composes arm/Vantage rendering in one reference; it is not the completed VR app.
 
 ## Nestbox application boundary and continuous operation
 
@@ -122,8 +124,9 @@ when offline, and synchronizes on return. The source's acquisition-session label
 where available, is provenance only. Existing bounded demo pages retain their own
 session controls; this direction does not silently change those collectors.
 
-Live backend integration, domain gate adapters, continuous 2D/VR state and the
-chaos-restart development script remain to be built. Chaos restart is development
+Live backend integration, the numerical plugin's input/consistency binding,
+continuous 2D/VR state and the chaos-restart development script remain to be built.
+Chaos restart is development
 tooling, not a provider requirement. Arm-side issue-time freshness dropping is a
 separate Labspace/arm integration detail; this core supplies no execution guarantee,
 command replay, authority protocol or physical action. No new hardware activity is

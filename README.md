@@ -43,5 +43,8 @@ demo consumes these resources; the supplied armloop remains unchanged.
 The separated [reconciliation core](reconcile/README.md) provides declared options,
 local evidence history/resume, revisable belief states and decision proposals.
 Its import-boundary test keeps domain adapters outside the package. The first
-recorded-context and scripted scenarios exercise state handling; live gates,
-combined arm/Vantage rendering and the full VR app remain in development.
+recorded-context and scripted scenarios exercise state handling. A
+[numerical placement plugin](reconcile_plugins/README.md) computes shape, stillness
+and site-assignment gates while holding estimator consistency unknown. The bounded
+shared demo renders arm/Vantage together; continuous input/estimate binding, belief
+display and the full VR app remain in development.
