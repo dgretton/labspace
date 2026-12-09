@@ -108,6 +108,20 @@ class Reconciler:
             "committed_claim": None,
         }
 
+    @classmethod
+    def from_events(
+        cls, declaration, events, *, max_events=10000, max_bytes=8 * 1024 * 1024
+    ):
+        """Re-derive a detached view of history, without a writer or effects.
+
+        Construction is all-or-nothing to its caller. This uses the same reducer
+        as journal resume; invalid history is never replaced by partial beliefs.
+        """
+        core = cls(declaration, max_events=max_events, max_bytes=max_bytes)
+        for event in events:
+            core._apply(json.loads(canonical(event)))
+        return core
+
     def snapshot(self):
         return copy.deepcopy(
             {

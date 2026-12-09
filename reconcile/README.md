@@ -68,6 +68,12 @@ also counts its framing. Limits are not heap or latency guarantees. Exhaustion
 refuses before changing the in-memory belief; closing releases the writer lock.
 No periodic compaction, infinite archive, automatic capture or restart is added.
 
+The [read-only state viewer](../reconcile_view/README.md) observes this journal
+without taking its writer lock. `decode_journal` validates complete framing, and
+`Reconciler.from_events` reconstructs a detached state through the same reducer,
+without attaching a writer or executing effects. Partial or invalid history is
+never exposed as a newer valid snapshot.
+
 ## Scenario harness
 
 From the repository root, using the existing environment:
@@ -95,8 +101,9 @@ reducer time, ask-proposal count and confirmed-wrong count against the scripted
 oracle. Zero wrong confirmations in this small harness is not an estimate of the
 live confidently-wrong rate. Reducer time is not acquisition/resolution latency;
 ask proposals are not delivered prompts. The numerical plugin is separate from
-these scripted scenarios. Its live input/estimate binding, the 2D/VR belief view and
-continuous app integration remain to be built. The bounded shared demo already
+these scripted scenarios. The 2D/VR viewer now exposes its persisted hypotheses;
+live input/estimate binding and continuous app integration remain to be built. The
+bounded shared demo already
 composes arm/Vantage rendering in one reference; it is not the completed VR app.
 
 ## Nestbox application boundary and continuous operation
@@ -125,8 +132,8 @@ where available, is provenance only. Existing bounded demo pages retain their ow
 session controls; this direction does not silently change those collectors.
 
 Live backend integration, the numerical plugin's input/consistency binding,
-continuous 2D/VR state and the chaos-restart development script remain to be built.
-Chaos restart is development
+continuous domain synchronization and the chaos-restart development script remain
+to be built. Chaos restart is development
 tooling, not a provider requirement. Arm-side issue-time freshness dropping is a
 separate Labspace/arm integration detail; this core supplies no execution guarantee,
 command replay, authority protocol or physical action. No new hardware activity is

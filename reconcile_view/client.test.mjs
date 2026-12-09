@@ -1,0 +1,76 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import vm from 'node:vm';
+import {BeliefView,STATES} from './model.mjs';
+const clone=x=>JSON.parse(JSON.stringify(x)),pause=()=>new Promise(r=>setTimeout(r,5));
+function reply(){
+  return {delivery:'available',reason:'Local journal read; observation recency is not inferred',source:'new-synthetic-test.jsonl',snapshot:{
+    format:'labspace-belief-view-v1',journal_sha256:'a'.repeat(64),declaration_id:'b'.repeat(64),journal_events:7,detail_limit:16,context:{session:'source-label',reference:'source-frame',generation:0},
+    entities:Object.fromEntries(STATES.map((status,i)=>['entity-'+i,{status,option:status==='confirmed'?'option-a':null,reason:'test interpretation',waiting_for:status==='hypothesised'?['consistency']:[],evidence:[],event_count:i,proposal_count:0,proposals:[],declared:{options:['option-a','option-b'],required_gates:['shape','consistency']}}])),
+  }};
+}
+const state=new BeliefView(),r=reply();state.accept(r,0);r.snapshot.entities['entity-0'].status='confirmed';assert.equal(state.entity().status,'unknown');
+assert.equal(state.status(5001),'unavailable');assert.match(state.reasonAt(5001),/stale/);assert.equal(state.snapshot.journal_events,7);
+state.choose('entity-2');assert.ok(state.panel(100).warnings.includes('Confirmed = declared gates passed only'));state.fail('offline');assert.match(state.panel(6000).feedback.notice,/UNAVAILABLE/);assert.equal(state.entity().status,'confirmed');
+for(const change of [
+  v=>v.snapshot.journal_events--,
+  v=>v.snapshot.journal_sha256='c'.repeat(64),
+  v=>v.snapshot.declaration_id='d'.repeat(64),
+  v=>v.snapshot.entities['entity-0'].status='invented',
+]){const value=reply();change(value);assert.throws(()=>state.accept(value,7000));assert.equal(state.snapshot.journal_events,7);}
+assert.throws(()=>state.accept({delivery:'available',reason:'bad',source:'x',snapshot:null},7000));
+state.accept(reply(),7000);assert.equal(state.status(7000),'available');
+
+async function fixture({noXR=false,late=false,initial=reply()}={}){
+  const html=await fs.readFile(new URL('./index.html',import.meta.url),'utf8');
+  const ids=[...html.matchAll(/id="([^"]+)"/g)].map(m=>m[1]);
+  const node=()=>({textContent:'',className:'',disabled:false,children:[],setAttribute(k,v){this[k]=v;},appendChild(n){this.children.push(n);},replaceChildren(...c){this.children=c;}});
+  const nodes=Object.fromEntries(ids.map(id=>[id,node()]));nodes.xrMode.value='immersive-ar';
+  const timers=[],intervals=[],requests=[],painted=[],events={},resets={};let now=0,callback,ended=0,fail=false,body=initial,finish,draws=0;
+  const ctx={fillRect(){},fillText(t){painted.push(t);}};
+  const gl=new Proxy({drawArrays(){draws++;},getShaderParameter:()=>true,getProgramParameter:()=>true,getAttribLocation:()=>0,makeXRCompatible:async()=>{}},{get:(o,k)=>o[k]??(()=>({}))});nodes.canvas.getContext=()=>gl;
+  const xr={inputSources:[],visibilityState:'visible',renderState:{baseLayer:{framebuffer:{},getViewport:()=>({x:0,y:0,width:100,height:100})}},addEventListener:(k,f)=>events[k]=f,requestReferenceSpace:async()=>({addEventListener:(k,f)=>resets[k]=f}),updateRenderState(){},requestAnimationFrame:f=>callback=f,end:async()=>{ended++;events.end?.();}};
+  const env=vm.createContext({console,JSON,Error,Date,Float32Array,Uint8Array,TextDecoder,AbortSignal,performance:{now:()=>now},setTimeout:(f,ms)=>{timers.push({f,ms});return timers.length;},setInterval:(f,ms)=>intervals.push({f,ms}),XRWebGLLayer:class{},
+    document:{getElementById:id=>nodes[id],createElement:tag=>tag==='canvas'?{getContext:()=>ctx}:node()},
+    navigator:{xr:noXR?null:{requestSession:async(mode,options)=>{assert.equal(mode,'immersive-ar');assert.deepEqual(Array.from(options.requiredFeatures),['local-floor']);if(late)await new Promise(r=>finish=r);return xr;}}},
+    fetch:async(path,options)=>{requests.push({path,options});assert.equal(path,'/state');assert.equal(options.method,undefined);if(fail)throw Error('offline');return new Response(JSON.stringify(body),{headers:{'Content-Type':'application/json'}});}
+  });
+  const modules=new Map();async function load(url){if(!modules.has(url))modules.set(url,fs.readFile(new URL(url),'utf8').then(code=>new vm.SourceTextModule(code,{context:env,identifier:url})));return modules.get(url);}
+  const entry=await load(new URL('./app.mjs',import.meta.url).href);await entry.link((name,ref)=>load(name.startsWith('./shared/')?new URL('../demo/lab-transfer/'+name.slice(9),import.meta.url).href:new URL(name,ref.identifier).href));await entry.evaluate();await pause();
+  const identity=Array.from({length:16},(_,i)=>+(i%5===0));
+  function frame(t,{q=[0,0,0,1],missing=false}={}){
+    now=t;const matrix=[...identity];matrix[13]=1.6;
+    const head={transform:{position:{x:0,y:1.6,z:0},orientation:{x:q[0],y:q[1],z:q[2],w:q[3]},matrix},views:[{projectionMatrix:identity,transform:{inverse:{matrix:identity}}}]};
+    callback(t,{session:xr,getViewerPose:()=>missing?null:head,getJointPose(){throw Error('No hand acquisition allowed');},getPose(){throw Error('No controller observation capture allowed');}});
+  }
+  return {nodes,xr,events,resets,requests,painted,frame,timers,intervals,setNow:t=>now=t,setFail:v=>fail=v,setReply:v=>body=v,finish:()=>finish?.(),get ended(){return ended;},get draws(){return draws;}};
+}
+const f=await fixture();
+assert.equal(f.nodes.entities.children.length,6);assert.match(f.nodes.connection.textContent,/Connected/);
+f.nodes.next.onclick();assert.equal(f.nodes.entityTitle.textContent,'entity-1');assert.equal(f.nodes.waiting.textContent,'consistency');
+await f.nodes.enter.onclick();f.frame(0);assert.ok(f.painted.includes('HYPOTHESISED · 2/6'));assert.equal(f.ended,0);
+const right={handedness:'right',profiles:['test-controller'],targetRayMode:'tracked-pointer'};f.xr.inputSources=[right];
+const direction=[0,-.35,-1.25],length=Math.hypot(...direction),unit=direction.map(v=>v/length),scale=Math.sqrt(2*(1-unit[2])),q=[unit[1]/scale,-unit[0]/scale,0,scale/2];
+for(let t=100;t<=1000;t+=100)f.frame(t,{q});f.events.select({inputSource:right});assert.equal(f.nodes.entityTitle.textContent,'entity-2');
+f.setNow(2000);f.events.select({inputSource:right});assert.equal(f.nodes.entityTitle.textContent,'entity-2');
+f.setFail(true);await f.timers.at(-1).f();assert.match(f.nodes.connection.textContent,/unavailable/);assert.match(f.nodes.belief.textContent,/Retained state: confirmed/);assert.equal(f.timers.at(-1).ms,2000);
+f.frame(2100);assert.ok(f.painted.includes('OBSERVER UNAVAILABLE · retained state'));assert.equal(f.ended,0);
+f.xr.visibilityState='hidden';f.events.visibilitychange();const drawn=f.draws;f.frame(2200);f.events.select({inputSource:right});assert.equal(f.draws,drawn);assert.equal(f.ended,0);
+f.xr.visibilityState='visible';f.events.visibilitychange();f.resets.reset();f.frame(2300);assert.equal(f.ended,0);assert.match(f.nodes.xrStatus.textContent,/Recorded beliefs unchanged/);
+f.setFail(false);const hostile=reply();hostile.snapshot.journal_events++;hostile.snapshot.journal_sha256='e'.repeat(64);hostile.snapshot.entities['entity-2'].reason='<img src=x onerror=alert(1)>';f.setReply(hostile);await f.timers.at(-1).f();assert.match(f.nodes.connection.textContent,/Connected/);assert.equal(f.timers.at(-1).ms,1000);
+assert.ok(f.nodes.entities.children[2].children.some(n=>n.textContent==='<img src=x onerror=alert(1)>'));
+f.setNow(9000);f.intervals[0].f();assert.match(f.nodes.connection.textContent,/unavailable/);
+await f.nodes.exit.onclick();assert.equal(f.ended,1);assert.equal(f.nodes.enter.disabled,false);
+assert.ok(f.requests.every(r=>r.path==='/state'&&r.options.method===undefined));
+const late=await fixture({late:true});const opening=late.nodes.enter.onclick();await pause();await late.nodes.exit.onclick();late.finish();await opening;assert.equal(late.ended,1);assert.equal(late.nodes.enter.disabled,false);
+const absent=await fixture({noXR:true});await absent.nodes.enter.onclick();assert.match(absent.nodes.xrStatus.textContent,/unavailable/);assert.equal(absent.nodes.enter.disabled,false);
+if(process.argv[2]){
+  const numeric=JSON.parse(await fs.readFile(process.argv[2],'utf8'));
+  const actual=await fixture({initial:numeric});
+  assert.match(actual.nodes.belief.textContent,/hypothesised/);assert.equal(actual.nodes.waiting.textContent,'consistency');
+  assert.match(actual.nodes.evidence.textContent,/new-141-0/);assert.match(actual.nodes.evidenceNote.textContent,/16 source IDs/);
+  await actual.nodes.enter.onclick();actual.frame(0);assert.ok(actual.painted.includes('HYPOTHESISED · 1/1'));
+  assert.ok(actual.painted.includes('Waiting: consistency'));await actual.nodes.exit.onclick();
+  console.log('New numerical gate -> Journal -> observer projection -> actual browser/renderer remains a hypothesis with original source IDs.');
+}
+console.log('Belief viewer: actual client and renderer, all six states, evidence/waiting, rollback refusal, outage/backoff/recovery, explicit XR, controller navigation, hidden/reset/exit and no acquisition/effects pass.');

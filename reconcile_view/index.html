@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Labspace · Beliefs</title><link rel="stylesheet" href="style.css"></head>
+<body><header><div class="eyebrow">LABSPACE / RECONCILIATION</div><h1>What the lab believes</h1>
+<p class="intro">Recorded interpretations, their evidence and what is still unresolved.</p>
+<div id="connection" class="connection" role="status" aria-live="polite">Connecting to journal…</div>
+<p id="reason" class="muted"></p><div class="metadata"><span id="source"></span><span id="revision"></span><span id="age"></span></div></header>
+<main><section class="toolbar" aria-label="View controls"><div><label for="xrMode">Immersive view</label>
+<select id="xrMode"><option value="immersive-ar">Passthrough AR</option><option value="immersive-vr">VR</option></select>
+<button id="enter">Open XR view</button><button id="exit" disabled>Exit XR</button></div>
+<p id="xrStatus" class="muted">Explicit entry · world-anchored panel · no object placement or acquisition.</p></section>
+<div id="counts" class="counts" aria-label="Recorded state counts"></div>
+<div class="layout"><section aria-label="Entities"><h2>Entities</h2><div id="entities" class="entities"></div>
+<p class="muted">State describes the last recorded interpretation. “Confirmed” means its declared gates passed; it is not physical identity or calibrated confidence.</p></section>
+<section class="detail" aria-label="Selected entity"><div class="detail-heading"><h2 id="entityTitle">No entity selected</h2><div><button id="previous" aria-label="Previous entity">←</button><button id="next" aria-label="Next entity">→</button></div></div>
+<p id="belief" class="belief"></p><p id="option"></p><div class="waiting"><span class="eyebrow">WAITING FOR</span><p id="waiting"></p></div>
+<details open><summary>Declared options and gates</summary><pre id="gates"></pre></details>
+<details><summary>Evidence references</summary><p id="evidenceNote" class="muted"></p><pre id="evidence"></pre></details>
+<details><summary>Decision proposals — not executed</summary><p id="proposalNote" class="muted"></p><pre id="proposals"></pre></details>
+<details><summary>Recorded source context</summary><pre id="context"></pre></details></section></div>
+<footer>This observer reads one local journal. It does not select claims, acquire measurements or control instruments.</footer></main>
+<canvas id="canvas" hidden></canvas><script type="module" src="app.mjs"></script></body></html>

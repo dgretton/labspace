@@ -45,6 +45,8 @@ local evidence history/resume, revisable belief states and decision proposals.
 Its import-boundary test keeps domain adapters outside the package. The first
 recorded-context and scripted scenarios exercise state handling. A
 [numerical placement plugin](reconcile_plugins/README.md) computes shape, stillness
-and site-assignment gates while holding estimator consistency unknown. The bounded
-shared demo renders arm/Vantage together; continuous input/estimate binding, belief
-display and the full VR app remain in development.
+and site-assignment gates while holding estimator consistency unknown. The
+[read-only belief viewer](reconcile_view/README.md) shows persisted state, missing
+gates and evidence in 2D and VR, retaining labelled history through connection loss.
+The bounded shared demo renders arm/Vantage together; continuous input/estimate
+binding, backend synchronization and the full VR app remain in development.

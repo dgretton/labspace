@@ -8,6 +8,35 @@ from pathlib import Path
 from .core import canonical
 
 
+def decode_journal(raw, *, max_bytes=8 * 1024 * 1024, max_events=10000):
+    """Decode a complete bounded snapshot without acquiring ownership or writing."""
+    if len(raw) > max_bytes:
+        raise ValueError("Journal byte budget exceeded")
+    if raw and not raw.endswith(b"\n"):
+        raise ValueError("Incomplete journal tail; preserve and inspect it")
+    lines = [json.loads(line) for line in raw.splitlines()]
+    if len(lines) > max_events + 1:
+        raise ValueError("Journal event budget exceeded")
+    if not lines:
+        return None, ()
+    header = lines[0]
+    if (
+        not isinstance(header, dict)
+        or set(header) != {"format", "declaration"}
+        or header["format"] != "reconcile-journal-v1"
+    ):
+        raise ValueError("Unknown journal header")
+    for sequence, line in enumerate(lines[1:], 1):
+        if (
+            not isinstance(line, dict)
+            or set(line) != {"sequence", "event"}
+            or type(line["sequence"]) is not int
+            or line["sequence"] != sequence
+        ):
+            raise ValueError("Journal sequence is not complete")
+    return header, tuple(line["event"] for line in lines[1:])
+
+
 class Journal:
     """Hold one OS writer lock; refuse incomplete tails instead of repairing silently."""
 
@@ -29,15 +58,10 @@ class Journal:
                 raise ValueError("Journal byte budget exceeded")
             self._file.seek(0)
             raw = self._file.read()
-            if raw and not raw.endswith(b"\n"):
-                raise ValueError("Incomplete journal tail; preserve and inspect it")
-            lines = [json.loads(line) for line in raw.splitlines()]
-            if len(lines) > max_events + 1:
-                raise ValueError("Journal event budget exceeded")
-            self._header = lines[0] if lines else None
-            self._events = [line["event"] for line in lines[1:]]
-            if any(line.get("sequence") != i for i, line in enumerate(lines[1:], 1)):
-                raise ValueError("Journal sequence is not complete")
+            self._header, events = decode_journal(
+                raw, max_bytes=max_bytes, max_events=max_events
+            )
+            self._events = list(events)
         except BaseException:
             self.close()
             raise

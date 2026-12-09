@@ -78,8 +78,10 @@ Budgets are serialized-content limits, not heap or latency guarantees.
 
 The source-session field is a boundary of this raw-window adapter and the current
 local core, not the lifetime of the future application domain. Continuous reference
-management, receipt ingestion, the Nestbox application API/backend connection and
-2D/VR belief display remain integration work. Existing acquisition pages are
+management, receipt ingestion and the Nestbox application API/backend connection
+remain integration work. The [2D/VR belief viewer](../reconcile_view/README.md) now
+shows the persisted hypotheses and unresolved gates without selecting claims or
+placing objects. Existing acquisition pages are
 unchanged. No Nestbox, provider, motion or hardware implementation is added here.
 
 Run the focused checks from the repository root:
