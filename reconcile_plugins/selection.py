@@ -174,6 +174,8 @@ class SelectionReconciler:
                     self._scope,
                 ):
                     raise ValueError("Configured application binding changed")
+                if getattr(policy, "scope", self._scope) != self._scope:
+                    raise ValueError("Configured policy domain differs")
                 if self._lease is None:
                     self._lease = self._client.claim_reconciler(
                         self._caps, self._standing

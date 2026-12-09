@@ -347,7 +347,10 @@ restart and stale-handle refusal. A separate new temporary authority checks mono
 TTL expiry. New synthetic inputs retain two references in one domain and remain pending
 for mapped time after selection. The test policy supplies explicit choices, not injected
 passing consistency gates or live perception. Exact estimate/input/frame binding, live
-uncertainty/time adapters, the domain decision policy and full continuous app remain work.
+uncertainty/time adapters and the full continuous app remain work. The opt-in
+[declared-site policy](#conservative-declared-site-selection) below now supplies a
+bounded policy for complete receipt-bound assignments; mixed-domain interpretation
+and estimate-based conflict resolution remain open.
 
 ## Durable proposal delivery
 
@@ -447,3 +450,92 @@ journal/observer as hypothesised, waiting for consistency. Separate labelled
 transport fixtures cover bounds, changed identities/evidence, corrupt payload/index,
 writer ownership, slow reads, backoff and explicit resume. No consistency pass,
 selection, hardware action or old-data replay is used.
+
+## Conservative declared-site selection
+
+`site_selection.DeclaredSiteSelection` is an opt-in domain policy for the existing
+`SelectionReconciler`. It selects provisional estimator inputs from complete,
+receipt-bound joint assignments. It supplies **no consistency pass or confirmed
+belief**. Native-clock-only observations still wait for supported time mapping in
+the generic join; an exact feature binding is a proposed reference, not evidence
+that a live definition or estimate exists.
+
+```python
+from reconcile_plugins.site_selection import DeclaredSiteSelection
+
+# Trusted application setup supplies the same config, gate policy and binding used
+# for preparation, and ALL competing SiteProposals (including pending delivery).
+# These may be reconstructed from the explicitly owned ProposalOutbox.
+policy = DeclaredSiteSelection(config, gate_policy, binding, tuple(preparations))
+status = reconciler.step(policy)  # existing configured SelectionReconciler
+# Optional detached diagnostics from a current authorized InputReader snapshot:
+inputs = reader.current_inputs()
+if inputs is not None:
+    choice, explanation = policy.evaluate(inputs)
+```
+
+The catalog is trusted local application material produced by `DeclaredSiteProposer`,
+not a report accepted from a remote claim's reason text. Shared prepared validation
+checks exact bytes, addresses, manifests and sibling bindings. This policy also
+checks configuration/policy/definition hashes, complete passing shape/stillness
+reports, all declared competitor outcomes, placement-to-observation coverage and
+every site/joint target. These are integrity checks on prepared work; they do not
+rerun the numerical gates or authenticate a forged local report. Raw receipt
+verification and numerical evaluation belong to preparation. Constructing the
+policy performs no network read, solve or write.
+
+Each decision requires the current addressed observation bytes and every sibling
+claim to match the preparation exactly. Partial sibling delivery withholds the
+whole joint assignment. Any original sample-source overlap between distinct catalog
+batches withholds **both entire assignments**, including when one batch is
+unpublished, partially delivered or geometrically ambiguous. Even agreeing labels
+do not justify counting those sources twice. Identical batch copies collapse to one;
+unrelated input hashes and copied receipt lists do not create new candidates.
+Disjoint assignments can be selected together, across distinct references in one
+domain. This does not imply independent noise: shared terms remain untouched and
+conflicting covariance under one shared ID refuses catalog construction.
+
+This profile owns the **complete selection of a site-only domain**. An unknown
+wire proposal, including a SOURCE claim, withholds the whole domain with a complete
+empty choice, withdrawing associations through the existing lease writer and
+preserving all logs. A selected proposal missing from the authorized snapshot
+instead returns `None` (hold): its unresolved register reference stays visible and
+blocks weaker fallback on subsequent steps. Erasing that reference with an empty
+write would incorrectly allow a weaker choice on the next step. Known changed
+claim bytes, duplicate IDs or wrong domains refuse. Catalogs must include all
+competing preparations; wire claims omitted from a catalog are never ignored.
+
+No timestamp/latest-wins rule or preference between overlapping interpretations is
+invented. The policy can wait indefinitely on such conflicts. Resolving those
+conflicts using the exact current estimate remains future work, as do mixed-modality
+domain policies and automatic catalog scheduling. Replacing this policy/catalog is
+an explicit application configuration action, not a new human approval gate. It is
+not the completed continuous app or a new default on the existing demo pages.
+
+The existing leased loop checks freshness, rereads the complete decision basis and
+renews before writing. It checks this policy's domain even on empty startup, before
+claiming responsibility. This remains non-atomic across logs/register and is not a
+global CAS. A direct `evaluate` call is pure and cannot establish current permission,
+reachability or input age. Its detached explanation is caller-owned; no reader cache,
+grant database, worker, journal write, acquisition or effect is added. Retained
+catalog bytes require continuing ordinary research retention permission; this is
+not managed private custody. No source payload appears in the selection reason.
+
+Bounds: at most 128 supplied batches and 64 MiB total prepared content, with the
+existing 16 MiB per-batch and three-claim limits. Diagnostics show all bounded batch
+outcomes and the first 32 unsupported/missing-selected IDs, with full counts/hashes.
+Existing reader and lease-loop bounds apply. These are serialized-content/count
+limits, not heap or blocking-latency guarantees. Policy/decision hashes avoid the
+retained selection bytes, so successful reads do not manufacture new revisions.
+
+```sh
+PYTHONPATH=. python -m pytest -q reconcile_plugins/test_site_selection.py
+```
+
+New synthetic tests exercise the actual numerical gates, receipt/outbox path, real
+HTTP authority and leased selector: one delivered sibling selects nothing, all
+three select together, restart reconstructs unchanged, and a second reference adds
+three disjoint claims in the same domain. Unsupported interpretations withdraw the
+whole set. The actual journal/observer remains hypothesised and the generic join
+still waits for mapped time. No scripted consistency pass, physical validation,
+hardware action or old-study replay is used.
