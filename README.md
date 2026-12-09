@@ -58,7 +58,10 @@ and separates retained history from a current authorized read. Its optional
 application API and shows availability, contexts and missing proposals separately
 from recorded beliefs. The [site proposer](reconcile_plugins/README.md#receipt-bound-site-proposals)
 matches verified windows to exact application inputs, records gate hypotheses and
-appends plain proposals through Nestbox. Estimator consistency remains unknown;
-the leased reconciler still owns selection.
+appends plain proposals through Nestbox. The
+[leased selection loop](reconcile_plugins/README.md#leased-selection-loop) re-derives
+complete decisions under the real responsibility, with restart/backoff and stale-input
+checks. A configured application policy still owns the choice; estimator consistency
+remains unknown and selection does not confirm beliefs.
 The bounded shared demo renders arm/Vantage together; live model/time adapters,
 current-estimate binding and the full continuous VR app remain in development.

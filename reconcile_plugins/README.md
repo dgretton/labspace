@@ -259,3 +259,91 @@ Checks cover lost reply, authority restart, identical repeat, read/write permiss
 loss, ambiguous assignment, changed evidence/model/shared terms, noncontiguous ranges
 and stale preparation. No consistency pass is injected. Live uncertainty/time adapters,
 automatic scheduling, current-estimate binding and the full continuous app remain work.
+
+## Leased selection loop
+
+`selection.SelectionReconciler` connects a configured application's decision policy
+with the existing Nestbox application's renewable reconciler responsibility. It
+serializes caller-scheduled `step(policy)` calls. No thread, sleep, service listener,
+background worker or default interpretation policy starts:
+
+```python
+from reconcile_plugins.selection import SelectionChoice, SelectionReconciler
+
+reconciler = SelectionReconciler(
+    client, capabilities=configured_capabilities, standing=configured_standing,
+)
+# Called by the application's scheduler. The trusted policy is synchronous and
+# read-only; it receives immutable addressed inputs and retained selection bytes.
+status = reconciler.step(configured_policy)
+# configured_policy(inputs) -> SelectionChoice(tuple_of_all_selected_ids, reason)
+# Return None to hold the register unchanged; SelectionChoice((), reason) withdraws all.
+```
+
+Nestbox setup supplies the existing configured `CorrespondenceClient`, capability
+advertisement and standing. Setup owns role eligibility and TTL. Run **one serialized
+writer per configured node/domain**; multiple objects/processes sharing a node's lease
+are not competing authorities with compare-and-set protection. Healthy steps default
+to one second, configurable from 0.1 to 10 seconds. The existing input reader still
+spaces healthy reads by one second. Configure the authority TTL and scheduling cadence
+together, allowing time for reads/policy/network operations. No local expiry prediction
+or automatic election/standby scheme is added.
+
+Every active step claims or renews through that client, reads inputs, and invokes the
+configured policy. A complete choice must name distinct delivered proposals in this
+domain. Missing chosen IDs refuse the whole choice; no weaker partial set is written.
+The policy owns all competitors, correlated sibling assignments, observation-source
+overlap and numerical admission decisions. There is no built-in "geometry passed,
+therefore select" rule. `None` holds, omission withdraws, a different chosen proposal
+relabels, and a later choice can reselect an old proposal. Original logs remain intact.
+Selection chooses inputs for estimation; it never confirms a journal belief or supplies
+a consistency gate. Native-clock-only inputs still wait for supported mapped time.
+
+Before a write the loop performs a **second actual authorized read** and compares the
+entire input/selection hash with the decision basis, then renews again. Input changes
+or lease loss discard the decision. A default five-second step age bound (configurable
+through `maximum_age`, up to 60 seconds) refuses slow policy/read/renewal work before
+writing; it does not interrupt blocking calls. Inputs can still arrive after this
+check: logs/register/read/write are not one atomic transaction. The backend checks the
+exact current lease/grant at the write. Only the single configured writer assumption
+serializes writes from one node. Decision bytes retain predecessor/revision, a stable
+ID and the exact domain-bound input hash plus policy reason. The reason is application
+content, not a provider-enforced admission proof.
+
+An unchanged set/reason by the same author produces no new register write, including
+after restart. This reports a retained value, not renewed endorsement. Availability
+failures back off 1–30 seconds; permission failures wait 30 seconds and discard owned
+input/attempt copies. Refused input history or unexpected/policy failures latch until
+explicit `reopen()` after inspection/correction. That operation discards the baseline;
+it is not journal repair. `reconnect(client)` requires the same node/domain and preserves
+a latched refusal. Losing the lease stops decision writes and retries claiming only
+on a later caller step, using the existing authority's configured eligibility.
+
+A lost write reply retains only a bounded last-attempt ID/revision marked `unknown`.
+The next eligible step reconstructs from the authority and runs policy again. It does
+not retry the saved decision. Seeing that exact ID in the register changes the marker
+to `observed-in-register`, distinct from an acknowledged write. A superseding register
+cannot resolve the old unknown outcome without history that this component does not
+have. Restart similarly re-derives; no private durable cache, selection outbox or effect
+replay exists. `status()` reports last-operation/reader delivery and unknown consistency,
+not a live lease guarantee, acquisition recency or a confirmation. It is not yet wired
+into the belief panel. Callers own retained copies and disposal duties.
+
+Bounds: existing reader 10,000 records/64 MiB serialized inputs; at most 10,000 chosen
+IDs, a 2,048-byte policy reason and the existing 2 MiB selection record bound. These do
+not bound Python heap, blocking latency or server threads. A trusted policy is part of
+application configuration, not a sandbox. Unsupported or exhausted input refuses and
+preserves authority history rather than resetting the domain.
+
+```sh
+python -m pytest -q reconcile_plugins/test_selection.py
+```
+
+Tests cover explicit complete-set changes, hold, lost acknowledgement, changed inputs,
+slow policy/renewal, concurrent calls, refusal/reopen and read/write permission loss.
+The actual SQLite/HTTP authority verifies two eligible nodes, lease revocation/transfer,
+restart and stale-handle refusal. A separate new temporary authority checks monotonic
+TTL expiry. New synthetic inputs retain two references in one domain and remain pending
+for mapped time after selection. The test policy supplies explicit choices, not injected
+passing consistency gates or live perception. Exact estimate/input/frame binding, live
+uncertainty/time adapters, the domain decision policy and full continuous app remain work.
