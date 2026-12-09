@@ -48,5 +48,8 @@ recorded-context and scripted scenarios exercise state handling. A
 and site-assignment gates while holding estimator consistency unknown. The
 [read-only belief viewer](reconcile_view/README.md) shows persisted state, missing
 gates and evidence in 2D and VR, retaining labelled history through connection loss.
-The bounded shared demo renders arm/Vantage together; continuous input/estimate
-binding, backend synchronization and the full VR app remain in development.
+The [observation delivery queue](observation_ingest/README.md) verifies saved hand
+packet receipts and delivers explicitly modelled observations through Nestbox's
+application API, preserving input identity across offline periods and restarts.
+The bounded shared demo renders arm/Vantage together; live model/time adapters,
+current-estimate binding and the full continuous VR app remain in development.
