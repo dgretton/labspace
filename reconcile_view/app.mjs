@@ -1,9 +1,10 @@
 import {BeliefView,STATES} from './model.mjs';
+import {InputsView} from './inputs.mjs';
 import {renderer} from './shared/view.mjs';
 import {pose} from './shared/point.mjs';
-const $=id=>document.getElementById(id),state=new BeliefView();
-const MAX_RESPONSE=2*1024*1024,controls=['previous','next','exit'];
-let xr=null,ref=null,gl=null,draw=null,attempt=0,lastFrame=null,aim=null,renderKey='',delay=1000;
+const $=id=>document.getElementById(id),state=new BeliefView(),inputs=new InputsView();
+const MAX_RESPONSE=2*1024*1024,controls=['previous','next','inputs','exit'];
+let xr=null,ref=null,gl=null,draw=null,attempt=0,lastFrame=null,aim=null,renderKey='',inputKey='',delay=1000,inputDelay=1000;
 function element(tag,text,className){const el=document.createElement(tag);el.textContent=text;if(className)el.className=className;return el;}
 function render(){
   const now=performance.now(),available=state.status(now)==='available';
@@ -37,6 +38,19 @@ function render(){
     $('proposalNote').textContent=e?'Showing '+e.proposals.length+' of '+e.proposal_count+' decision proposals. These are historical proposals; this viewer executes none.':'No proposal execution.';
   }
   $('age').textContent=state.received===null?'No observer reply':'Observer checked '+Math.max(0,Math.floor((now-state.received)/1000))+'s ago · observation recency unknown';
+  const inputStatus=inputs.status(now),v=inputs.value,s=v?.snapshot;
+  const nextInputKey=JSON.stringify([v,inputStatus,inputs.reason(now),inputs.panelOpen]);
+  if(nextInputKey!==inputKey){
+    inputKey=nextInputKey;
+    $('inputConnection').textContent='Nestbox inputs · '+inputStatus;
+    $('inputConnection').className='connection '+(inputStatus==='available'?'available':'unavailable');
+    $('inputReason').textContent=inputs.reason(now);
+    $('inputBinding').textContent=v?.scope?'Domain: '+v.scope+' · reader: '+v.reader_origin:v?.configured?'Waiting for authorized reader binding':'No Nestbox setup selected';
+    $('inputCounts').textContent=s?(inputStatus==='available'?'Read':'Retained')+': '+s.observations+' observations · '+s.claims+' proposals · '+s.reference_context_count+' reference contexts':'No readable input summary';
+    $('inputSelection').textContent=s?.selection?'Retained selection revision '+s.selection.revision+' by '+s.selection.origin+' · '+s.selection.selected_count+' selected · '+s.selection.missing_claim_count+' missing proposals':'No retained selection read';
+    $('inputDetails').textContent=s?JSON.stringify(s,null,2):'No retained input details';
+    $('inputs').textContent=inputs.panelOpen?'Show beliefs in XR':'Show inputs in XR';
+  }
 }
 async function responseBody(response){
   if(!response.ok)throw Error('Observer HTTP '+response.status);
@@ -53,11 +67,21 @@ async function poll(){
   catch(error){state.fail(error.message);delay=Math.min(delay*2,10000);}
   render();setTimeout(poll,delay);
 }
+async function pollInputs(){
+  let responded=false;
+  try{
+    const response=await fetch('/inputs',{cache:'no-store',signal:AbortSignal.timeout(3000)});responded=response.ok;
+    const value=await responseBody(response);
+    inputs.accept(value,performance.now());
+    inputDelay=!value.configured?10000:value.delivery==='available'?1000:Math.min(30000,Math.max(inputDelay*2,value.retry_after_seconds*1000,1000));
+  }catch(error){inputs.fail(error.message,responded);inputDelay=Math.min(inputDelay*2,30000);}
+  render();setTimeout(pollInputs,inputDelay);
+}
 function blank(){if(gl&&xr?.renderState.baseLayer){gl.bindFramebuffer(gl.FRAMEBUFFER,xr.renderState.baseLayer.framebuffer);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);}}
 function clearAim(){aim=null;lastFrame=null;draw?.clearAim();}
 function ended(session){if(xr!==session)return;xr=null;ref=null;draw=null;gl=null;clearAim();$('enter').disabled=false;$('exit').disabled=true;$('xrStatus').textContent='XR view closed; journal observation continues.';}
 async function exitXR(){attempt++;const session=xr;if(session){try{await session.end();}catch(error){$('xrStatus').textContent='Exit failed: '+error.message;}}else $('xrStatus').textContent='XR entry cancelled; journal observation continues.';}
-function navigate(action){if(action==='exit')void exitXR();else if(action==='previous'||action==='next'){state.step(action==='next'?1:-1);clearAim();render();}}
+function navigate(action){if(action==='exit')void exitXR();else if(action==='inputs'){inputs.panelOpen=!inputs.panelOpen;clearAim();render();}else if(action==='previous'||action==='next'){state.step(action==='next'?1:-1);clearAim();render();}}
 function frame(_t,f){
   if(f.session!==xr)return;
   try{
@@ -65,7 +89,9 @@ function frame(_t,f){
     const head=pose(f.getViewerPose(ref));
     if(!head){clearAim();blank();return;}
     const now=performance.now();lastFrame=now;aim=draw.aim(head,now,controls);
-    draw(f,ref,'',[],{...state.panel(now),control:aim.control,armed:aim.ready});
+    const panel=inputs.panelOpen?inputs.panel(now):state.panel(now);
+    if(!inputs.panelOpen){panel.controls=controls;panel.buttonLabels=['Previous','Next','Inputs','Exit view'];panel.warnings.push('Nestbox inputs: '+inputs.status(now)+' · consistency UNKNOWN');}
+    draw(f,ref,'',[],{...panel,control:aim.control,armed:aim.ready});
   }finally{if(f.session===xr)xr.requestAnimationFrame(frame);}
 }
 async function enterXR(){
@@ -94,4 +120,5 @@ async function enterXR(){
   finally{if(!xr){$('enter').disabled=false;$('exit').disabled=true;}}
 }
 $('previous').onclick=()=>navigate('previous');$('next').onclick=()=>navigate('next');$('enter').onclick=enterXR;$('exit').onclick=exitXR;
-render();void poll();setInterval(render,250);
+$('inputs').onclick=()=>navigate('inputs');
+render();void pollInputs();void poll();setInterval(render,250);

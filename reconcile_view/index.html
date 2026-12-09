@@ -7,8 +7,13 @@
 <p id="reason" class="muted"></p><div class="metadata"><span id="source"></span><span id="revision"></span><span id="age"></span></div></header>
 <main><section class="toolbar" aria-label="View controls"><div><label for="xrMode">Immersive view</label>
 <select id="xrMode"><option value="immersive-ar">Passthrough AR</option><option value="immersive-vr">VR</option></select>
-<button id="enter">Open XR view</button><button id="exit" disabled>Exit XR</button></div>
+<button id="enter">Open XR view</button><button id="exit" disabled>Exit XR</button><button id="inputs">Show inputs in XR</button></div>
 <p id="xrStatus" class="muted">Explicit entry · world-anchored panel · no object placement or acquisition.</p></section>
+<section class="input-feed" aria-label="Nestbox input delivery"><h2>Nestbox inputs</h2>
+<div id="inputConnection" class="connection" role="status" aria-live="polite">Waiting for input reader</div>
+<p id="inputReason" class="muted"></p><p id="inputBinding" class="muted"></p><p id="inputCounts"></p><p id="inputSelection"></p>
+<p class="muted">Observation recency and estimate consistency are unknown. This feed has not checked the recorded beliefs below. Counts are not independent evidence.</p>
+<details><summary>Input references and retained selection</summary><pre id="inputDetails"></pre></details></section>
 <div id="counts" class="counts" aria-label="Recorded state counts"></div>
 <div class="layout"><section aria-label="Entities"><h2>Entities</h2><div id="entities" class="entities"></div>
 <p class="muted">State describes the last recorded interpretation. “Confirmed” means its declared gates passed; it is not physical identity or calibrated confidence.</p></section>
@@ -18,5 +23,5 @@
 <details><summary>Evidence references</summary><p id="evidenceNote" class="muted"></p><pre id="evidence"></pre></details>
 <details><summary>Decision proposals — not executed</summary><p id="proposalNote" class="muted"></p><pre id="proposals"></pre></details>
 <details><summary>Recorded source context</summary><pre id="context"></pre></details></section></div>
-<footer>This observer reads one local journal. It does not select claims, acquire measurements or control instruments.</footer></main>
+<footer>This observer reads a local journal and, when configured, the Nestbox application API. It does not select claims, acquire measurements or control instruments.</footer></main>
 <canvas id="canvas" hidden></canvas><script type="module" src="app.mjs"></script></body></html>

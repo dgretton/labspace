@@ -151,8 +151,11 @@ A successful read reports permission/reachability checked during that read, not 
 current-holder endorsement of a retained selection or numerical validity of its
 claims. Observation recency and estimate consistency remain **unknown**. This
 reader does not select claims, solve, supply passing gates, write a belief journal
-or execute effects. Integration with the 2D/VR panel, live uncertainty/time adapters
-and an exactly bound estimate remains work.
+or execute effects. The [2D/VR observer](../reconcile_view/README.md#nestbox-input-delivery)
+now optionally displays this status through the actual application API. It stays
+separate from recorded belief validity. Live uncertainty/time adapters, proposal
+workflows and an exactly bound estimate remain work. `maximum_age_seconds` accompanies
+read age so a display can withhold a read that ages after the response arrives.
 
 ```sh
 python -m pytest -q reconcile_plugins/test_inputs.py

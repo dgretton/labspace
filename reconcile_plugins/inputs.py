@@ -92,6 +92,7 @@ class InputReader:
                 else self._state,
                 "reason": self._reason,
                 "read_age_seconds": age,
+                "maximum_age_seconds": self._maximum_age,
                 "retry_after_seconds": max(0.0, self._next - self._clock()),
                 "snapshot": copy.deepcopy(self._summary),
                 "snapshot_current": current,

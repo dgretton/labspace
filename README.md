@@ -53,7 +53,9 @@ packet receipts and delivers explicitly modelled observations through Nestbox's
 application API, preserving input identity across offline periods and restarts.
 The [application input reader](reconcile_plugins/README.md#application-input-reader)
 catches up through that API, exposes addressed inputs and read-status summaries,
-and separates retained history from a current authorized read. It is not yet wired
-to the belief panel or estimator-consistency gate.
+and separates retained history from a current authorized read. Its optional
+[2D/VR input panel](reconcile_view/README.md#nestbox-input-delivery) reads the actual
+application API and shows availability, contexts and missing proposals separately
+from recorded beliefs. Estimator consistency remains unknown.
 The bounded shared demo renders arm/Vantage together; live model/time adapters,
 current-estimate binding and the full continuous VR app remain in development.

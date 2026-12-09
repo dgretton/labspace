@@ -336,7 +336,7 @@ def test_backoff_lost_ack_permission_pause_and_explicit_resume(
 
 
 @contextmanager
-def authority(path):
+def authority(path, *, port=0):
     with subprocess.Popen(
         [
             sys.executable,
@@ -345,7 +345,7 @@ def authority(path):
             "--database",
             str(path),
             "--port",
-            "0",
+            str(port),
             "--trusted-lab-assertions",
         ],
         stdout=subprocess.PIPE,
