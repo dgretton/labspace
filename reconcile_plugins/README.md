@@ -167,3 +167,95 @@ then catches up after restart with a new acquisition/reference in the same domai
 It verifies grant loss/restoration and fresh-reader reconstruction. Separate
 scripted cases test stale reads and malformed history. No physical data, numerical
 replay, current-estimate assertion or hardware action is involved.
+
+## Receipt-bound site proposals
+
+`proposals.DeclaredSiteProposer` connects verified saved windows, the numerical gates,
+the application input reader and plain Nestbox proposals. Configuration explicitly
+supplies the domain, epoch ID, exact feature definition hash and all site/joint targets.
+These are proposed references; the aligner still checks its definition and supported
+acquisition times. No live definition, clock mapping or noise is guessed.
+
+```python
+from reconcile_plugins.proposals import DeclaredSiteProposer
+
+reader.poll()
+batch = DeclaredSiteProposer(config, policy, binding).prepare(
+    reader,
+    packets=[{"path": packet_path, "receipt_path": receipt_path,
+              "session": acquisition_id, "owner": acquisition_owner}],
+    windows=[{"id": placement_id, "session": acquisition_id,
+              "row_ids": explicitly_selected_original_row_ids}],
+    uncertainties=exact_per_row_admission_uncertainties,
+)
+# Existing Reconciler/Journal, declaring all configured competitors and GATES.
+batch.record_beliefs(core)
+for index in range(len(batch.claims)):
+    batch.publish_one(index, client=client, reader=reader)
+```
+
+`binding` has exactly `domain`, `epoch_id`, `definition_sha256` and
+`landmarks: {site: {joint: variable_id}}`. Every configured competitor and all 25
+joints need distinct explicit targets. The proposer may be a different enrolled
+node from the observation source. Nestbox setup supplies its existing configured
+`CorrespondenceClient`; application production code performs no channel/grant calls.
+
+Preparation verifies exact packet/receipt hashes, identities and counts, then matches
+each selected row's reconstructed observation **byte for byte** to a current authorized
+input address. Positions, original native frame/clock/reference, provenance, covariance
+and shared terms must match. Explicit raw-sensor uncertainty is separate from the gate
+scorer's fit-conditioned model; neither is inferred from the other. Conflicting shared
+covariance, missing observations/receipts, changed model/context, repeated sources and
+stale reads refuse. Receipt equality is integrity, not authentication or physical identity.
+The observation encoding binds numerical uncertainty and model ID; additional prose
+conditions are caller declarations retained and hashed in the proposal audit.
+
+Assigned geometry produces one PROPOSER claim per placement, with all 25 bindings and
+exact singleton log ranges so intervening records cannot enter a range. Ambiguous,
+unmatched, unavailable or incomplete geometry produces no wire claim. All competitor
+outcomes remain in the audit and journal. Every local hypothesis carries the whole
+assignment's original sample IDs: these are correlated interpretations. Each claim's
+application reason names all sibling proposals and hashes their joint evidence. The
+generic backend does not interpret that reason or enforce a joint selection policy.
+
+`SiteProposals` contains immutable claim bytes, events, addressed observations and
+`audit_json`: exact preparation input hash, configuration/policy/binding hashes,
+packet/receipt hashes, address/byte hashes and complete gate report. That input hash
+is not an atomic global revision or current estimate. Stable claim/event IDs depend
+on selected evidence/configuration, not unrelated inputs, receipt filenames or copies.
+A changed proposed site or feature binding makes a new proposal, never a withdrawal.
+
+`publish_one` makes one append after checking selected bytes against a current reader
+snapshot and matching writer/domain. Errors propagate; no automatic retry, worker,
+lease or selection write is added. Explicit identical repeats recover the original
+sequence on the real reference backend, which checks current write permission even
+on retries. No atomic cross-channel read/write guarantee is implied. New unrelated
+inputs or a changed selection do not rewrite a historical proposal. The leased
+reconciler determines the complete selected set.
+
+`record_beliefs` uses the existing journal and is idempotent on resume. Each event is
+validated before writing; failure can leave a prefix, not an atomic cross-store
+transaction. It never triggers delivery or effects. The existing view shows
+**hypothesised, waiting for consistency**, without rechecking those historical beliefs
+against live inputs. Native-clock-only observations remain pending in the generic
+join. Proposal delivery cannot invent mapped time or confirm alignment. A batch is
+caller-owned material, not a durable private cache or offline proposal queue;
+applicable retention/disposal duties remain with the caller.
+
+Bounds: 1–3 windows, at most 64 rows each; 192 packets with existing 2 MiB/4 KiB
+packet/receipt limits and 8 MiB combined; 8 MiB explicit uncertainty; 256 KiB binding;
+16 MiB prepared audit/events/claims/selected observation bytes. Existing gate limits
+(including 2 MiB selected rows) and reader limits remain. These are payload/count
+limits, not heap or blocking-latency guarantees. No automatic archive scanning,
+segmentation, acquisition, numerical policy retune or instrument control is added.
+
+```sh
+python -m pytest -q reconcile_plugins/test_proposals.py
+```
+
+New synthetic coordinates pass actual gates and receipt-backed outbox delivery through
+real HTTP to an independent proposer, persisted hypotheses and the existing observer.
+Checks cover lost reply, authority restart, identical repeat, read/write permission
+loss, ambiguous assignment, changed evidence/model/shared terms, noncontiguous ranges
+and stale preparation. No consistency pass is injected. Live uncertainty/time adapters,
+automatic scheduling, current-estimate binding and the full continuous app remain work.

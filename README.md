@@ -56,6 +56,9 @@ catches up through that API, exposes addressed inputs and read-status summaries,
 and separates retained history from a current authorized read. Its optional
 [2D/VR input panel](reconcile_view/README.md#nestbox-input-delivery) reads the actual
 application API and shows availability, contexts and missing proposals separately
-from recorded beliefs. Estimator consistency remains unknown.
+from recorded beliefs. The [site proposer](reconcile_plugins/README.md#receipt-bound-site-proposals)
+matches verified windows to exact application inputs, records gate hypotheses and
+appends plain proposals through Nestbox. Estimator consistency remains unknown;
+the leased reconciler still owns selection.
 The bounded shared demo renders arm/Vantage together; live model/time adapters,
 current-estimate binding and the full continuous VR app remain in development.
