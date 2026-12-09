@@ -51,5 +51,9 @@ gates and evidence in 2D and VR, retaining labelled history through connection l
 The [observation delivery queue](observation_ingest/README.md) verifies saved hand
 packet receipts and delivers explicitly modelled observations through Nestbox's
 application API, preserving input identity across offline periods and restarts.
+The [application input reader](reconcile_plugins/README.md#application-input-reader)
+catches up through that API, exposes addressed inputs and read-status summaries,
+and separates retained history from a current authorized read. It is not yet wired
+to the belief panel or estimator-consistency gate.
 The bounded shared demo renders arm/Vantage together; live model/time adapters,
 current-estimate binding and the full continuous VR app remain in development.

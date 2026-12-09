@@ -156,7 +156,7 @@ def test_receipt_native_context_shared_noise_and_same_domain_new_reference(
         assert queue.pump(client)["delivered"] == 2
         inputs = client.read_inputs()
         assert len(inputs.observations) == 2 and not inputs.claims
-        values = [pb.Observation.FromString(x) for x in inputs.observations]
+        values = [pb.Observation.FromString(x.data) for x in inputs.observations]
         assert values[0].reference != values[1].reference
         assert values[0].native_frame != values[1].native_frame
         assert values[0].clock == values[1].clock
@@ -442,7 +442,7 @@ with ObservationOutbox(path,origin=origin,scope=scope) as q:
             assert (
                 len(
                     {
-                        pb.Observation.FromString(x).native_frame
+                        pb.Observation.FromString(x.data).native_frame
                         for x in inputs.observations
                     }
                 )
@@ -474,7 +474,8 @@ def test_new_acquisition_and_changed_model_do_not_reset_or_reidentify(tmp_path, 
         assert q.status()["delivered"] == 1 and q.status()["pending"] == 1
         assert q.pump(client)["delivered"] == 2
         values = [
-            pb.Observation.FromString(raw) for raw in client.read_inputs().observations
+            pb.Observation.FromString(record.data)
+            for record in client.read_inputs().observations
         ]
         assert len({v.session for v in values}) == 2
         assert len({v.clock for v in values}) == 2

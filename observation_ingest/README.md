@@ -59,8 +59,11 @@ allows another attempt. No selections or commands can enter this queue.
 `not-contacted`, `disconnected`, `blocked` and `acknowledged` describe delivery.
 Acknowledged means a historical append succeeded, **not** that a connection is
 currently live, an observation is recent, or an estimate is current. Queue counts
-are not independent evidence. No app-wide read cache or background catch-up is
-introduced; consumers still use `client.read_inputs()` under current grants.
+are not independent evidence. The queue has no read cache or background catch-up.
+The separate [application input reader](../reconcile_plugins/README.md#application-input-reader)
+schedules `client.read_inputs()` under current grants. That API returns immutable
+addressed records (`origin`, `sequence`, `data`), allowing a proposer to refer to
+an observation without receiving this queue's append acknowledgement.
 
 ## Raw values, uncertainty and identity
 

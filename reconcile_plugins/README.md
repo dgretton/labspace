@@ -1,4 +1,6 @@
-# Numerical placement gates
+# Reconciliation application adapters
+
+## Numerical placement gates
 
 `DeclaredSiteGates` connects Labspace's hand-fiducial calculations to the generic
 [reconciler](../reconcile/README.md). It computes shape and stillness from explicitly
@@ -97,3 +99,68 @@ Tests use new synthetic coordinates, including distant origins, and the real
 browser gate for numerical parity. One empirical-model synthetic case refuses
 because a competitor reaches its bound; a separate explicitly isotropic synthetic
 model tests the supported path. Neither is physical validation or an old-data fit.
+
+## Application input reader
+
+`inputs.InputReader` schedules reads through the existing configured Nestbox
+`CorrespondenceClient`. An independent reconciler gets original observation/proposal
+addresses and exact bytes, without calling substrate channels or depending on the
+publisher's append acknowledgement. Setup supplies the client and domain:
+
+```python
+from reconcile_plugins.inputs import InputReader
+
+reader = InputReader(client)
+status = reader.poll()  # caller schedules bounded steps; no thread or sleep starts
+inputs = reader.current_inputs()  # None unless the last authorized read is current
+if inputs is not None:
+    for record in inputs.observations:
+        original_address = (record.origin, record.sequence)
+        exact_observation_bytes = record.data
+```
+
+Healthy steps are spaced one second apart. Availability failures back off 1–30
+seconds, retaining a labelled last-readable summary. Reads taking more than the
+configured reply-age bound (default five seconds, maximum 60) are unavailable;
+elapsed read age also withholds `current_inputs()`. These bounds do not cancel a
+blocking network call. Permission loss immediately clears copies owned by this
+reader and permits another authorized attempt after 30 seconds. Schema, rewritten
+history or unexpected failures clear copies and latch a visible refusal. After
+inspection/correction, explicit `reopen()` discards the old baseline and reads anew.
+Callers own any copies they retained and their applicable disposal duties.
+
+While a baseline is retained, missing/changed historical records, selection
+rollback, same-revision rewrites and a wrong immediate predecessor refuse. A fresh
+authorized register read may skip intervening revisions. A restarted reader
+reconstructs from the authority; there is no durable private cache or cross-process
+rollback detector. `reconnect(client)` permits a replacement configured connection
+only for the same reader/domain, preserves the baseline and does not clear a
+latched refusal. Acquisition/reference changes remain separate contexts within that
+domain, with no assumed transform between them.
+
+`status()` is a detached programmatic projection: waiting, available, stale,
+disconnected, not-permitted or refused; read age/backoff; exact input content hash;
+observation/sample/proposal counts; reference contexts; and retained selection
+attribution with missing-proposal counts. It exposes the first 32 contexts/missing
+proposal IDs and their full counts. Reads are bounded to at most 10,000 records and
+64 MiB of serialized inputs. These are count/payload limits, not heap or latency
+guarantees. Bind the snapshot hash with `scope` when recording derived work. Input
+logs and the register are not an atomic global snapshot.
+
+A successful read reports permission/reachability checked during that read, not recent acquisition,
+current-holder endorsement of a retained selection or numerical validity of its
+claims. Observation recency and estimate consistency remain **unknown**. This
+reader does not select claims, solve, supply passing gates, write a belief journal
+or execute effects. Integration with the 2D/VR panel, live uncertainty/time adapters
+and an exactly bound estimate remains work.
+
+```sh
+python -m pytest -q reconcile_plugins/test_inputs.py
+```
+
+The real HTTP case starts the reader before inputs, derives a proposal using only
+its read addresses, retains labelled history during an owned authority outage,
+then catches up after restart with a new acquisition/reference in the same domain.
+It verifies grant loss/restoration and fresh-reader reconstruction. Separate
+scripted cases test stale reads and malformed history. No physical data, numerical
+replay, current-estimate assertion or hardware action is involved.
