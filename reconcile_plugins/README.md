@@ -239,8 +239,9 @@ transaction. It never triggers delivery or effects. The existing view shows
 **hypothesised, waiting for consistency**, without rechecking those historical beliefs
 against live inputs. Native-clock-only observations remain pending in the generic
 join. Proposal delivery cannot invent mapped time or confirm alignment. A batch is
-caller-owned material, not a durable private cache or offline proposal queue;
-applicable retention/disposal duties remain with the caller.
+caller-owned material; the optional [ordinary research queue](#durable-proposal-delivery)
+below adds durable proposal delivery. Applicable retention/disposal duties remain
+with the caller; neither component implements managed private custody.
 
 Bounds: 1–3 windows, at most 64 rows each; 192 packets with existing 2 MiB/4 KiB
 packet/receipt limits and 8 MiB combined; 8 MiB explicit uncertainty; 256 KiB binding;
@@ -347,3 +348,102 @@ TTL expiry. New synthetic inputs retain two references in one domain and remain 
 for mapped time after selection. The test policy supplies explicit choices, not injected
 passing consistency gates or live perception. Exact estimate/input/frame binding, live
 uncertainty/time adapters, the domain decision policy and full continuous app remain work.
+
+## Durable proposal delivery
+
+`proposal_outbox.ProposalOutbox` persists already prepared `SiteProposals` and
+resumes their delivery through the existing configured `CorrespondenceClient`.
+It stores exact claim/event/audit bytes and the original addressed observation
+bytes in a single-writer SQLite application queue. `enqueue` commits with FULL
+synchronous durability before returning acceptance. It neither calculates new
+proposals nor changes their interpretation when delivery is delayed.
+
+```python
+from reconcile_plugins.proposal_outbox import ProposalOutbox
+
+with ProposalOutbox("own-proposals.sqlite", origin=client.origin, scope=client.scope) as queue:
+    queue.enqueue(batch)  # previously prepared by DeclaredSiteProposer
+    status = queue.pump(client, reader, limit=3)  # caller schedules later steps
+
+# On application restart, use the same configured origin/domain and own queue.
+with ProposalOutbox("own-proposals.sqlite", origin=client.origin, scope=client.scope) as queue:
+    for batch_id in queue.batch_ids():
+        retained = queue.load(batch_id)
+        # Explicit, separate Journal operation; idempotent, can leave a prefix.
+        retained.record_beliefs(core)
+    status = queue.pump(client, reader)
+```
+
+Before each append, the queue validates the retained checksum, wire records,
+address/evidence and sibling/claim bindings, then polls the existing input reader.
+`publish_one` checks all original observation bytes against that reader's current
+authorized snapshot. A current read may be reused within the reader's healthy
+one-second cadence and configured age bound. Read/write checks are not an atomic
+transaction: the authority checks current write permission at each append, including
+identical retries. A missing, changed, refused or unavailable input never causes a
+fallback to queue copies. These checks do not rerun or certify the numerical gates.
+
+If the server commits but its reply is lost, the exact claim stays pending locally.
+A later caller-scheduled pump repeats those bytes and the real reference backend
+returns the original sequence. Restart needs no original packet files or numerical
+recalculation: the prepared receipt audit and evidence remain in the queue. A
+pending count does not prove the server has not already appended a claim. An
+acknowledged count/sequence reports historical delivery only, not live reachability,
+recent observations, selected inputs, current-holder endorsement or consistency.
+
+Identical batch IDs/semantic content are no-ops. A preparation with additional
+unrelated inputs or duplicate receipt copies may have a different input hash/receipt
+list; the queue retains the **first** exact preparation audit and does not add a
+claim. Changed claim/event/evidence/other audit content under the same identity
+refuses. A different hypothesis must use its new prepared identity. A batch with
+no wire claims can still preserve its audit and journal events.
+
+Transient append availability/timeouts back off 1–30 seconds; unavailable inputs
+follow the reader's backoff, with at least one second before another queue step.
+Read/write permission, schema, stored-byte/index mismatch and unexpected failures
+latch delivery in `blocked`, including after reopening the queue. After correction,
+explicit `resume()` clears that latch. A refused reader still requires its own
+explicit `reopen()`; neither operation supplies permission or fixes corrupt data.
+Reopening resets transient scheduling, but never removes accepted work. No worker,
+listener, timer or sleep is started. One calling thread owns one POSIX writer lock;
+concurrent callers/processes must not bypass that ownership.
+
+This is the **ordinary same-owner research profile**, with continuing local
+retention permission supplied by setup/caller. Permission failure stops delivery
+and the reader clears its owned copies; the queue retains accepted work rather
+than implementing private revocation/removal. It is not a managed custody service,
+encrypted cache, second grant database or cross-owner/private delivery mechanism.
+Callers own loaded copies and their disposal duties. Open only an explicitly owned
+application queue; there is no default authority/database, schema migration or
+repair. Path replacement and incompatible binding/schema refuse.
+
+Limits: 1,000 batches (at most three claims each); existing 16 MiB prepared-content
+limit, 24 MiB encoded envelope per batch and 64 MiB total stored envelope payload;
+1–16 synchronous appends per pump (default three). Limits can be lowered at queue
+creation and form part of its reopen binding. Exhaustion rolls back the new enqueue
+and retains accepted history. These are payload/count limits, not SQLite metadata,
+disk, heap, thread or blocking-latency guarantees. Loading a batch returns retained
+history, never current authorized input or a passing gate.
+
+Journal recording remains explicit and separate from delivery. A prefix of sibling
+claims may arrive before an outage; this queue provides no atomic joint selection.
+The configured decision policy must handle correlated siblings and all competitors.
+The queue never writes observations, selections, leases, estimate state or effects.
+It does not confirm beliefs, invent time/noise, scan receipts or drive acquisition.
+Scheduling, live uncertainty/time adapters, exact estimate/input/frame binding and
+the full continuous app remain integration work.
+
+```sh
+python -m pytest -q reconcile_plugins/test_proposal_outbox.py reconcile/test_core.py
+```
+
+The real HTTP integration generates new synthetic coordinates, passes 63 verified
+rows through the actual gates and app API, and persists three sibling proposals.
+An owned sender exits after the server commits and before local acknowledgement;
+an owned authority also crashes. Reopening the queue and restarting the authority
+recovers sequences 1, 2 and 3 without duplication or numerical re-evaluation.
+Read/write grant loss stops delivery. The retained material resumes the actual
+journal/observer as hypothesised, waiting for consistency. Separate labelled
+transport fixtures cover bounds, changed identities/evidence, corrupt payload/index,
+writer ownership, slow reads, backoff and explicit resume. No consistency pass,
+selection, hardware action or old-data replay is used.

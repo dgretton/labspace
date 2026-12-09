@@ -59,6 +59,9 @@ application API and shows availability, contexts and missing proposals separatel
 from recorded beliefs. The [site proposer](reconcile_plugins/README.md#receipt-bound-site-proposals)
 matches verified windows to exact application inputs, records gate hypotheses and
 appends plain proposals through Nestbox. The
+[proposal delivery queue](reconcile_plugins/README.md#durable-proposal-delivery)
+retains prepared hypotheses and resumes exact appends after an outage or restart,
+rechecking current authorized evidence before delivery. The
 [leased selection loop](reconcile_plugins/README.md#leased-selection-loop) re-derives
 complete decisions under the real responsibility, with restart/backoff and stale-input
 checks. A configured application policy still owns the choice; estimator consistency
