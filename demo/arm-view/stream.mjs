@@ -5,10 +5,10 @@ export async function request(path,body){
   if(!r.ok)throw Error(`${r.status}: ${await r.text()}`);return r.json();
 }
 export class ReceiptStream {
-  constructor(session,owner,onFailure){Object.assign(this,{session,owner,onFailure,packets:[],acknowledged:0,bytes:0,waitingBytes:0,upload:null,failure:null,pending:[]});}
+  constructor(session,owner,onFailure,startSequence=0){if(!Number.isSafeInteger(startSequence)||startSequence<0)throw Error("Invalid starting packet sequence");Object.assign(this,{session,owner,onFailure,startSequence,packets:[],acknowledged:0,bytes:0,waitingBytes:0,upload:null,failure:null,pending:[]});}
   send(records){
     this.pending.push(...records);if(this.failure)return;
-    const raw=JSON.stringify({session:this.session,owner:this.owner,seq:this.packets.length,records:this.pending}),bytes=new TextEncoder().encode(raw).byteLength;
+    const raw=JSON.stringify({session:this.session,owner:this.owner,seq:this.startSequence+this.packets.length,records:this.pending}),bytes=new TextEncoder().encode(raw).byteLength;
     if(bytes>2*1024*1024||this.bytes+bytes>32*1024*1024||this.waitingBytes+bytes>2*1024*1024){this.fail('Journal or upload byte budget; export fallback');return;}
     this.packets.push({raw,ack:null,bytes});this.bytes+=bytes;this.waitingBytes+=bytes;this.pending=[];this.pump();
   }
@@ -16,7 +16,7 @@ export class ReceiptStream {
   pump(){
     if(this.upload||this.failure||this.acknowledged===this.packets.length)return;
     const seq=this.acknowledged,item=this.packets[seq];
-    this.upload=(async()=>{const ack=await request('/ingest',item.raw);if(ack.session!==this.session||ack.owner!==this.owner||ack.seq!==seq||ack.sha256!==await sha(item.raw)||ack.records!==JSON.parse(item.raw).records.length)throw Error('Packet receipt mismatch');item.ack=ack;this.acknowledged++;this.waitingBytes-=item.bytes;})().catch(e=>this.fail(e)).finally(()=>{this.upload=null;this.pump();});
+    this.upload=(async()=>{const ack=await request('/ingest',item.raw);if(ack.session!==this.session||ack.owner!==this.owner||ack.seq!==this.startSequence+seq||ack.sha256!==await sha(item.raw)||ack.records!==JSON.parse(item.raw).records.length)throw Error('Packet receipt mismatch');item.ack=ack;this.acknowledged++;this.waitingBytes-=item.bytes;})().catch(e=>this.fail(e)).finally(()=>{this.upload=null;this.pump();});
   }
   async drain(){while(this.upload&&!this.failure)await this.upload;}
 }

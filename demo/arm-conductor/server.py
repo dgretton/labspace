@@ -91,9 +91,16 @@ def watch_rows(run_dir: Path, c: conductor.Conductor, stop: threading.Event):
 class Arm:
     """Sends one move per call. Dry run unless live."""
 
-    def __init__(self, live: bool, speed: float = 0.1, grip_angle: float = 3.14):
+    def __init__(
+        self,
+        live: bool,
+        speed: float = 0.1,
+        grip_angle: float = 3.14,
+        ssh_host: str = "roarm",
+    ):
         self.live, self.speed, self.grip = live, speed, grip_angle
         self.bridge = None
+        self.ssh_host = ssh_host
 
     def send(self, xyz):
         """One move per Move press. Each call owns one event loop: connect, move, close.
@@ -106,7 +113,7 @@ class Arm:
         from roarm import RoArmAPI
 
         if self.bridge is None:
-            self.bridge = RoArmBridge()
+            self.bridge = RoArmBridge(ssh_host=self.ssh_host)
             self.bridge.open()
 
         async def once():
@@ -129,6 +136,11 @@ def main():
     ap.add_argument("--port", type=int, default=18777)
     ap.add_argument("--live", action="store_true")
     ap.add_argument(
+        "--roarm-ssh-host",
+        default="roarm",
+        help="Configured local SSH alias for the live bridge",
+    )
+    ap.add_argument(
         "--reach",
         type=Path,
         help="JSON with A, b (arm command frame, metres); default: model's box",
@@ -142,7 +154,7 @@ def main():
         lo, hi = np.asarray(config["command_bounds_m"])
         reach = conductor.Reach.box(lo, hi)
     c = conductor.Conductor(model, template, noise, reach)
-    arm = Arm(a.live)
+    arm = Arm(a.live, ssh_host=a.roarm_ssh_host)
     stop = threading.Event()
     threading.Thread(
         target=watch_rows, args=(a.arm_view_run, c, stop), daemon=True

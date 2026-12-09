@@ -7,13 +7,13 @@
 <p><button id="start" disabled>Enter and Start</button><button id="exit" disabled>Exit XR</button></p>
 <pre id="status">Loading resource…</pre>
 <div><button id="view" disabled>New hand view</button><button id="site" disabled>Next site</button><button id="mode" disabled>Deck hand / probe</button><button id="capture" disabled>Capture point</button><button id="feature" disabled>Arm</button><button id="done" disabled>Done</button></div>
-<p><small>Right pinch or right trigger operates the world panel. Left hand is measured. Move sends the displayed proposal once; check LIVE / DRY RUN above. After completion, press Ready. Done closes recording and XR; it is not a physical stop.</small></p>
+<p><small>While waiting for New view or Ready, right pinch or right trigger accepts anywhere without aiming. Left hand is measured. Move and other controls stay on the world panel. Move sends the displayed proposal once; check LIVE / DRY RUN above. After completion, press Ready. Done closes recording and XR; it is not a physical stop.</small></p>
 <pre id="armUncertainty">Arm fit unavailable</pre><pre id="alignment">No deck observation in this run.</pre><pre id="assignment" class="warn">Sites: operator declared</pre>
 <details><summary>Handoff and capture guidance</summary>
 <p>Seat one printed LEFT hand fiducial at the declared site. Move your real left hand behind it until tracking snaps onto the print, then withdraw your hand tilted so your fingers leave view. Check the joint crosses remain on the print before New view. Stay within reach; repeat the handoff after losing the hand fiducial. Your real left hand re-entering view can reclaim tracking.</p>
 <p>Infer: New view samples a placement. Next placement advances to the next distinct site; one placement stays ambiguous. No automatic movement segmentation.</p>
 <p>Probe mode uses the selected left controller and supplied tip. Feature selection advances after each touch, or use <button id="nextPoint">Next probe point</button>.</p>
-<p>Explicit Start, finite run and byte budgets, no automatic retry or rejoin. Reference reset ends this recording. Conductor loss or a tracking interruption keeps XR open with stale/paused state.</p>
+<p>Explicit Start and finite run/byte budgets. Reload offers Continue with a new reference and the same deadline. Reference reset interrupts tracking and opens a fresh context; prior alignment stays archived, without assumed alignment to the new frame. Conductor loss keeps XR open. Arm Ready waits for one full still window; shape is reported, with a provisional 30 mm coarse refusal.</p>
 <button id="export">Export fallback journal</button></details>
 <details><summary>Vantage geometry and source details</summary>
 <p>Idealized enclosure and deck · metres, x right / y up / z front.</p>

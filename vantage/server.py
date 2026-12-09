@@ -295,13 +295,19 @@ class Session(base.Session):
                     ]
                 )
                 revision = self.revision
+                reference = deepcopy(self.reference)
+                owner = self.owner
+                assignment_mode = self.assignment_mode
+                predecessor = (
+                    self.assignment["input_revision"] if self.assignment else None
+                )
                 if not groups and len(probes) < 3:
                     continue
                 self.busy = True
             started = time.monotonic()
             try:
                 assignment = None
-                if self.assignment_mode == "infer" and groups:
+                if assignment_mode == "infer" and groups:
                     # Multiple explicit views of a placement replace its current
                     # scoring window; all earlier rows/claims remain in the archive.
                     latest = {}
@@ -327,12 +333,10 @@ class Session(base.Session):
                     assignment.update(
                         input_revision=revision,
                         session=self.id,
-                        requested_by=self.owner,
-                        reference=self.reference,
+                        requested_by=owner,
+                        reference=reference,
                         resource_sha256=self.config_hash,
-                        supersedes=self.assignment["input_revision"]
-                        if self.assignment
-                        else None,
+                        supersedes=predecessor,
                     )
                     groups = (
                         [
@@ -431,8 +435,9 @@ class Session(base.Session):
                             self.solve_error = None
             except Exception as exc:  # noqa: BLE001 - worker boundary records failure and clears delivery
                 with self.lock:
-                    self.solve_error = f"{type(exc).__name__}: {exc}"
-                    self.result = None
+                    if revision == self.revision:
+                        self.solve_error = f"{type(exc).__name__}: {exc}"
+                        self.result = None
             finally:
                 with self.lock:
                     self.busy = False

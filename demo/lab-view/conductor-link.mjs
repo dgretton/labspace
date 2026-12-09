@@ -1,6 +1,6 @@
 // Browser-side human actions only. No queued move, retry, replay or arrival claim.
 export class ConductorLink {
- constructor({fetcher=fetch,now=()=>performance.now(),wall=()=>Date.now(),url='http://localhost:18777'}={}){Object.assign(this,{fetcher,now,wall,url,state:null,received:-Infinity,polling:false,busy:false,error:null,uncertain:false,lastCommand:null,used:new Set()});}
+ constructor({fetcher=(...args)=>fetch(...args),now=()=>performance.now(),wall=()=>Date.now(),url='http://localhost:18777'}={}){Object.assign(this,{fetcher,now,wall,url,state:null,received:-Infinity,polling:false,busy:false,error:null,uncertain:false,lastCommand:null,used:new Set()});}
  fresh(){return this.state!==null&&this.now()-this.received<2000&&!this.error;}
  async call(path,body){
   const r=await this.fetcher(this.url+path,{method:body===undefined?'GET':'POST',headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),cache:'no-store',signal:AbortSignal.timeout(body===undefined?1500:30000)});

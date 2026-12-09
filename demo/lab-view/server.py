@@ -8,6 +8,8 @@ import importlib.util
 import json
 import math
 import sys
+import time
+from copy import deepcopy
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -27,18 +29,155 @@ class Session(vantage.Session):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        raw = (ARM / "hand_fiducial-policy.json").read_bytes()
+        model = json.loads((ARM / "hand_fiducial-policy.json").read_bytes())
+        model["arm_policy"] = json.loads((WEB / "arm-policy.json").read_bytes())
+        raw = vantage.base.encoded(model)
+        self.contexts = []
+        self.context_bytes = 0
+        self.command_unresolved = None
+        self.historical_alignment = None
+        (self.output / "contexts").mkdir()
         self.models = {
             "hand_fiducial": json.loads(raw),
             "hand_fiducial_sha256": hashlib.sha256(raw).hexdigest(),
         }
         (self.output / "hand_fiducial-policy.json").write_bytes(raw)
 
+    def info(self):
+        with self.lock:
+            return {
+                **super().info(),
+                "owner": self.owner,
+                "command_unresolved": self.command_unresolved,
+                "context_revision": len(self.contexts),
+                "next_sequence": len(self.receipts),
+                "next_event_sequence": len(self.event_receipts),
+            }
+
     def start(self, value):
-        c = value.get("configuration") or {}
-        if c.get("hand_fiducial_policy_sha256") != self.models["hand_fiducial_sha256"]:
-            raise ValueError("Start must bind hand fiducial admission policy")
-        return super().start(value)
+        # Explicit page takeover / reference transition. Compare the last owner
+        # and context revision under the same lock used by ingestion. No motion
+        # requests are recovered, queued or replayed by this operation.
+        with self.lock:
+            self.expire()
+            c = value.get("configuration") or {}
+            r = c.get("reference")
+            owner = value.get("owner")
+            if (
+                value.get("session") != self.id
+                or self.reason
+                or not isinstance(owner, str)
+                or not 1 <= len(owner) <= 100
+                or len(vantage.base.encoded(c)) > 65536
+                or c.get("hand_fiducial_policy_sha256")
+                != self.models["hand_fiducial_sha256"]
+                or c.get("resource_sha256") != self.config_hash
+                or not isinstance(r, dict)
+                or r.get("type") != "local-floor"
+                or not isinstance(r.get("id"), str)
+                or not 1 <= len(r["id"]) <= 100
+                or type(r.get("generation")) is not int
+                or r["generation"] != 0
+                or c.get("site_mode", "declared") not in ("declared", "infer")
+            ):
+                raise ValueError(
+                    "Invalid active run/resource/policy/fresh reference binding"
+                )
+            if (
+                self.contexts
+                and owner == self.owner
+                and c == self.contexts[-1]["configuration"]
+            ):
+                return deepcopy(self.contexts[-1])
+            if self.owner and (
+                value.get("previous_owner") != self.owner
+                or type(value.get("previous_context_revision")) is not int
+                or value["previous_context_revision"] != len(self.contexts)
+            ):
+                raise ValueError("Explicit current owner/context continuation required")
+            if len(self.contexts) >= 128 or any(
+                x["configuration"]["reference"]["id"] == r["id"] for x in self.contexts
+            ):
+                raise ValueError("Context budget or reused reference")
+            receipt = {
+                "session": self.id,
+                "owner": owner,
+                "configuration": deepcopy(c),
+                "context_revision": len(self.contexts) + 1,
+                "next_sequence": len(self.receipts),
+                "next_event_sequence": len(self.event_receipts),
+                "duration_s": self.duration,
+                "remaining_s": max(0, self.deadline - self.clock())
+                if self.deadline is not None
+                else self.duration,
+                "wallclock_ns": time.time_ns(),
+                "previous_owner": self.owner,
+                "previous_reference": deepcopy(self.reference),
+                "command_unresolved": self.command_unresolved,
+            }
+            archived = {
+                **receipt,
+                "historical_alignment": self.result,
+                "historical_assignment": self.assignment,
+                "historical_view_ids": list(self.groups),
+                "historical_probe_ids": [x["id"] for x in self.probes.values()],
+            }
+            raw = vantage.base.encoded(archived)
+            if (
+                len(raw) > 2 * 1024 * 1024
+                or self.context_bytes + len(raw) > 16 * 1024 * 1024
+            ):
+                raise ValueError("Context archive byte budget exhausted")
+            (self.output / "contexts" / f"{len(self.contexts):06d}.json").write_bytes(
+                raw
+            )
+            if self.owner is None:
+                super().start(value)
+            self.owner = owner
+            self.reference = deepcopy(r)
+            self.assignment_mode = c.get("site_mode", "declared")
+            self.contexts.append(receipt)
+            self.context_bytes += len(raw)
+            self.groups.clear()
+            self.windows.clear()
+            self.probes.clear()
+            if self.result is not None:
+                self.historical_alignment = {
+                    key: deepcopy(self.result[key])
+                    for key in ("reference", "solver_status", "rms_m", "input_revision")
+                    if key in self.result
+                }
+            self.result = self.assignment = self.solve_error = None
+            self.revision += 1  # Old in-flight solver results cannot publish here.
+            return deepcopy(receipt)
+
+    def estimate(self):
+        with self.lock:
+            return {
+                **super().estimate(),
+                "historical_alignment": deepcopy(self.historical_alignment),
+                "context_count": len(self.contexts),
+            }
+
+    def ingest(self, raw):
+        with self.lock:
+            value = json.loads(raw)
+            old_count = len(self.receipts)
+            receipt = super().ingest(raw)
+            if len(self.receipts) != old_count:
+                for row in value["records"]:
+                    if row.get("kind") != "event":
+                        continue
+                    if row.get("type") == "conductor-request":
+                        self.command_unresolved = row.get("request_id") or "unknown"
+                    elif (
+                        row.get("type") == "conductor-reply"
+                        and row.get("request_id") == self.command_unresolved
+                        and isinstance(row.get("reply"), dict)
+                        and not row["reply"].get("error")
+                    ):
+                        self.command_unresolved = None
+            return receipt
 
     def estimation_rows(self, rows):
         return [r for r in rows if r.get("role") != "arm"]
@@ -105,12 +244,21 @@ class Handler(vantage.Handler):
         name = urlsplit(self.path).path.removeprefix("/") or "index.html"
         if name == "models":
             return self.reply(200, vantage.base.encoded(self.server.state.models))
-        local = {"index.html", "client.mjs", "display.mjs", "conductor-link.mjs"}
-        arm = {"geometry.mjs", "hand_fiducial.mjs"}
+        local = {
+            "index.html",
+            "client.mjs",
+            "display.mjs",
+            "conductor-link.mjs",
+            "arm-window.mjs",
+            "measurement-accept.mjs",
+        }
+        arm = {"geometry.mjs", "hand_fiducial.mjs", "arm-view/geometry.mjs"}
         if name in local | arm:
             return self.reply(
                 200,
-                ((WEB if name in local else ARM) / name).read_bytes(),
+                (
+                    (WEB if name in local else ARM) / (name.removeprefix("arm-view/"))
+                ).read_bytes(),
                 "text/html" if name.endswith("html") else "text/javascript",
             )
         return super().do_GET()

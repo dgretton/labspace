@@ -7,3 +7,12 @@ const moving=link.act('move');assert.ok(link.busy);assert.deepEqual(await link.a
 await link.poll();assert.ok(!link.canAct(),'same proposal cannot replay even after successful poll');state.proposal.id='p2';await link.poll();assert.ok(link.canAct());now=2001;assert.ok(!link.canAct());now=2100;await link.poll();fail=true;await link.act('move');assert.ok(link.uncertain);fail=false;state.proposal.id='p3';await link.poll();assert.ok(!link.canAct(),'poll cannot resolve an unknown request outcome');
 assert.match(link.lines()[0],/DRY RUN/);assert.match(link.lines()[3],/UNKNOWN REQUEST OUTCOME/);
 console.log('Conductor link: no pre-poll action, clock stamps, one request, no overlap/replay, stale refusal and unknown outcome latch pass');
+// Real default global fetch path, with an owned loopback listener and no robot.
+const {createServer}=await import('node:http');
+const http=createServer((req,res)=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify(state));});
+await new Promise((resolve,reject)=>{http.once('error',reject);http.listen(0,'127.0.0.1',resolve);});
+try{const real=new ConductorLink({url:`http://127.0.0.1:${http.address().port}`});await real.poll();assert.equal(real.error,null);assert.ok(real.fresh());assert.equal(real.state.format,state.format);}finally{await new Promise(resolve=>http.close(resolve));}
+// Browser fetch additionally checks its receiver; exercise the default lexical wrapper.
+const original=globalThis.fetch;let receiver;
+try{globalThis.fetch=function(){receiver=this;return Promise.resolve({ok:true,json:async()=>state});};const browserLike=new ConductorLink();await browserLike.poll();assert.notEqual(receiver,browserLike);assert.equal(browserLike.error,null);}finally{globalThis.fetch=original;}
+console.log('Real global default fetch and browser receiver binding pass');

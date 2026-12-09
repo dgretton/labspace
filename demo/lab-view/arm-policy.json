@@ -1,0 +1,12 @@
+{
+  "shape_report_rms_m": 0.010,
+  "coarse_shape_rms_m": 0.030,
+  "window_ms": 2000,
+  "minimum_samples": 15,
+  "minimum_span_ms": 1900,
+  "maximum_gap_ms": 250,
+  "spread90_m": 0.004,
+  "latest_displacement_m": 0.004,
+  "maximum_rows": 64,
+  "scope": "Combined lab-view arm only: first still window per Ready; no timeout. 30 mm is Dana's provisional coarse suggestion, not a calibrated real-hand/print discriminator. 10 mm shape is report-only. Tracking interruption cancels Ready."
+}

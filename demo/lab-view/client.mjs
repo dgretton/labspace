@@ -4,11 +4,13 @@ import {PanelPinch,INPUT_POLICY,PANEL_POLICY} from './shared/interaction.mjs';
 import {request,ReceiptStream} from './stream.mjs';
 import {ControllerView} from './shared/controllers.mjs';
 import {overview,wireGeometry,describe,current,describeAssignment} from './resource-view.mjs';
-import {HandFiducialGate} from './hand_fiducial.mjs';
+import {ArmWindow} from './arm-window.mjs';
+import {MeasurementAccept} from './measurement-accept.mjs';
 import {ConductorLink} from './conductor-link.mjs';
 import {Drift,armGeometry,priorMarker,boundEstimate,finite3,point,uncertaintyAt,crosses,rigid} from './display.mjs';
 const conductor=new ConductorLink(),deckDrift=new Drift(),armDrift=new Drift();
-let models,armGate,conductorTimer,armMissing=false,lastGateReason=null,commandRequest=null;
+let models,armGate,conductorTimer,armMissing=false,lastGateReason=null,commandRequest=null,dispatching=false,contextChanging=false,resetPending=false,contextRevision=0,audioContext=null,confirmation=null,measurementPose=null,measurementAt=-Infinity;
+const acceptGesture=new MeasurementAccept();
 const controllers=new ControllerView();
 const $=id=>document.getElementById(id),owner=crypto.randomUUID(),reference={id:crypto.randomUUID(),type:'local-floor',generation:0};
 const controls=['view','site','mode','capture','feature','done'],pinch=new PanelPinch();
@@ -39,12 +41,12 @@ function waitingFor(now,ready,head,leftJoints){
 function source(s){if(!sources.has(s))sources.set(s,++sourceCount);return {runtime_id:sources.get(s),handedness:s.handedness,profiles:[...s.profiles],target_ray_mode:s.targetRayMode};}
 function flush(){if(rows.length){const b=rows;rows=[];stream.send(b);}}
 function event(type,extra={}){const r={kind:'event',type,monotonic_ms:performance.now(),wallclock_ms:Date.now(),reference:{...reference},...extra};events.push(r);if(active)stream.send([r]);}
-function clearView(reason){armGate?.reset();armMissing=false;if(viewId)event('view-ended',{view_id:viewId,reason});viewId=null;lastSource=null;lastPositions=null;captureRequested=false;missingSince=null;viewRows=0;pinch.reset();draw?.clearAim();aim={control:null,ready:false};aimAt=-Infinity;}
+function clearView(reason){armGate?.reset();armMissing=false;if(viewId)event('view-ended',{view_id:viewId,reason});viewId=null;lastSource=null;lastPositions=null;captureRequested=false;missingSince=null;viewRows=0;pinch.reset();acceptGesture.reset();confirmation=null;measurementPose=null;draw?.clearAim();aim={control:null,ready:false};aimAt=-Infinity;}
 function warnings(now){
  return interruptionCount?[`TRACKING INTERRUPTION x${interruptionCount} (${interruption?'ongoing':`last ${Math.round((now-lastInterruptionEnd)/1000)} s ago`})`,'Done = abort and restart if thorough']:[];
 }
 function visibility(){
- if(!active||ended)return false;
+ if(!active||ended||contextChanging)return false;
  const now=performance.now(),state=xr.visibilityState;
  if(now-began>=info.duration_s*1000){stop('Capture deadline');return false;}
  if(state!=='visible'&&!interruption){
@@ -67,12 +69,18 @@ function action(name){
  pinch.reset();draw.clearAim();
  if(mode==='arm'&&['view','site','capture','feature'].includes(name)){
   if(name==='view'){
-   if(conductor.busy||conductor.state?.in_flight||conductor.uncertain){notice='Move unresolved; inspect locally before Ready';return;}
+   if(armGate.armedAt!==null){notice=armGate.accepted?'One window already saved; Move / Deck next':'Already waiting for the first still window';return;}
+   if(dispatching||conductor.busy||conductor.state?.in_flight||conductor.uncertain){notice='Move unresolved; inspect locally before Ready';return;}
    clearView('Explicit Ready');armGate.arm(performance.now());event('arm-ready',{meaning:'Operator confirms move/seating completion; not measured arrival',command_id:conductor.lastCommand?.id??null});notice='Ready: wait for fresh stationary hand window';
   }else if(name==='site'||name==='capture'){
-   if(!conductor.canAct()){notice='Move/Skip ignored: poll first, or inspect stale/busy/unknown state';return;}
-   clearView('Move/Skip pressed');flush();const kind=name==='site'?'move':'skip';event('conductor-request',{action:kind,proposal_id:conductor.state.proposal.id});
-   commandRequest=conductor.act(kind).then(reply=>{event('conductor-reply',{action:kind,reply});notice=reply.error?'Request outcome unknown; inspect locally':kind==='move'?'After confirmed completion, press Ready':'Proposal skipped; fresh Ready required';});
+   if(dispatching||!conductor.canAct()){notice='Move/Skip ignored: poll first, or inspect stale/busy/unknown state';return;}
+   clearView('Move/Skip pressed');flush();const kind=name==='site'?'move':'skip',request_id=crypto.randomUUID(),decisionReference=reference.id;dispatching=true;
+   event('conductor-request',{request_id,action:kind,proposal_id:conductor.state.proposal.id});
+   commandRequest=(async()=>{await stream.drain();
+    // Archive the unresolved request before dispatch, so reload cannot erase it.
+    if(stream.failure||!active||contextChanging||reference.id!==decisionReference){conductor.uncertain=true;return;}
+    const reply=await conductor.act(kind);event('conductor-reply',{request_id,action:kind,reply});notice=reply.error?'Request outcome unknown; inspect locally':kind==='move'?'After confirmed completion, press Ready':'Proposal skipped; fresh Ready required';
+   })().finally(()=>{dispatching=false;});
   }else notice=conductor.lines().join(' · ');
   return;
  }
@@ -92,7 +100,7 @@ function action(name){
 $('nextPoint').onclick=()=>{if(active&&visibility()&&mode==='probe'){captureRequested=false;featureIndex=(featureIndex+1)%resource.guide.length;}};
 const site=()=>Object.keys(resource.sites)[siteIndex],feature=()=>resource.guide[featureIndex];
 const placement=()=>`placement-${siteIndex+1}`,siteLabel=()=>siteMode==='infer'?`Placement ${siteIndex+1}/${Object.keys(resource.sites).length} (infer site)`:site();
-function raw(frame,t,s,extra){return {format:'labspace-vantage-acquisition-v1',id:crypto.randomUUID(),session:info.session,reference:{...reference},visibility:xr.visibilityState,tracking_interruption_count:interruptionCount,clocks:{time_origin_ms:performance.timeOrigin,callback_timestamp_ms:t,performance_now_ms:performance.now(),wallclock_ms:Date.now()},source:source(s),viewer:pose(frame.getViewerPose(ref)),...extra};}
+function raw(frame,t,s,extra){return {format:'labspace-vantage-acquisition-v1',id:crypto.randomUUID(),session:info.session,acquisition_id:owner,reference:{...reference},visibility:xr.visibilityState,tracking_interruption_count:interruptionCount,clocks:{time_origin_ms:performance.timeOrigin,callback_timestamp_ms:t,performance_now_ms:performance.now(),wallclock_ms:Date.now()},source:source(s),viewer:pose(frame.getViewerPose(ref)),...extra};}
 function hand(frame,s){const out=[];for(const [name,space] of s.hand){const p=frame.getJointPose(space,ref),v=pose(p);if(!v||!Number.isFinite(p.radius)||p.radius<=0)return null;out.push({name,...v,radius_m:p.radius});}if(out.length!==25||new Set(out.map(j=>j.name)).size!==25||out.every(j=>j.position_m.every((x,i)=>x===out[0].position_m[i])))return null;return out;}
 async function exitXR(){if(!xr||xrEnded)return;if(exitPromise)return exitPromise;exitPromise=(async()=>{try{await xr.end();xrEnded=true;exitFailure=null;}catch(e){exitFailure=String(e);status(`Exit failed: ${e}. Use Exit XR again.`);}finally{exitPromise=null;$('exit').disabled=xrEnded;}})();return exitPromise;}
 async function stop(reason){
@@ -100,13 +108,13 @@ async function stop(reason){
  const exiting=exitXR();if(stream){flush();await stream.drain();}await exiting;await commandRequest;
  try{await request('/stop',{session:info.session,owner,reason});}catch(e){notice=String(e);}
  const final={type:'final-state',reason,packets:stream?.packets.length??0,acknowledged:stream?.acknowledged??0,failure:stream?.failure??null,exitFailure,events};
- try{await request('/events',{session:info.session,owner,seq:0,event:final});}catch(e){notice=`Final delivery failed: ${e}`;}
+ try{await request('/events',{session:info.session,owner,seq:startReceipt?.next_event_sequence??0,event:final});}catch(e){notice=`Final delivery failed: ${e}`;}
  $('alignment').textContent='Session ended; prior estimates are historical in the run archive.';status(`Stopped: ${reason}. Packets ${stream?.acknowledged??0}/${stream?.packets.length??0}. ${notice}`);
 }
 async function poll(){
  if(ended)return;
  try{const e=await request('/estimate');if(e.session!==info.session)throw Error('Run replaced');if(e.phase==='closed'){if(active)throw Error('Run closed');$('alignment').textContent='Session closed; estimates are historical in its archive.';return;}
-  if(!ended){estimateBusy=!!e.busy;estimateError=e.error??null;assignment=e.assignment??null;$('assignment').textContent=[...(resource?.site_warnings??[]),describeAssignment(assignment)].join('\n');result=current(e.result,info.session,reference)?e.result:null;$('alignment').textContent=(e.result?`${e.result.solver_status} · ${(e.result.rms_m*1000).toFixed(1)} mm RMS · conditional model; physical accuracy unavailable`:describe(null))+`\n${e.busy?'Solving latest observations…':''} ${e.error??''}`;
+  if(!ended){estimateBusy=!!e.busy;estimateError=e.error??null;assignment=e.assignment??null;$('assignment').textContent=[...(resource?.site_warnings??[]),describeAssignment(assignment)].join('\n');result=current(e.result,info.session,reference)?e.result:null;$('alignment').textContent=(e.result?`${e.result.solver_status} · ${(e.result.rms_m*1000).toFixed(1)} mm RMS · conditional model; physical accuracy unavailable`:e.historical_alignment?'Previous deck alignment retained in archive; new reference is unaligned':describe(null))+`\n${e.busy?'Solving latest observations…':''} ${e.error??''}`;
   $('details').textContent=JSON.stringify({assignment,...(e.result?{reference:e.result.reference,conditional_covariance:e.result.conditional_covariance,residuals:e.result.residuals,source_groups:e.result.source_groups,route_comparison:e.result.route_comparison,route_estimates:e.result.route_estimates}:{status:e.error??'Waiting for a two-second hand window or three noncollinear probe points'})},null,2);}
  }catch(e){result=null;estimateError=String(e);deckDrift.clear();if(!ended)status(`Deck estimate unreachable / stale: ${e}`);}
  if(!ended)pollTimer=setTimeout(poll,1000);
@@ -141,7 +149,7 @@ function overlays(now){
 function tick(t,frame){
  if(ended||frame.session!==xr)return;
  try{
-  const now=performance.now();if(!active){draw(frame,ref,'Preparing explicit Start…');xr.requestAnimationFrame(tick);return;}
+  const now=performance.now();if(!active||contextChanging){draw(frame,ref,contextChanging?'Reference interrupted; opening fresh context…':'Preparing explicit Start…');xr.requestAnimationFrame(tick);return;}
   if(now-began>=info.duration_s*1000){stop('Capture deadline');return;}
   if(!visibility()){
    if(ended)return;
@@ -152,11 +160,19 @@ function tick(t,frame){
   if(lastFrame!==null&&now-lastFrame>250)clearView('Frame gap');lastFrame=now;
   const head=pose(frame.getViewerPose(ref)),ready=now>=settled+3000;
   if(!head)clearView('Viewer missing');
-  const leftSource=selected(xr.inputSources,'finger','left'),leftJoints=head&&leftSource&&hand(frame,leftSource);
+  const leftSource=([...xr.inputSources].filter(s=>s.handedness==='left').length===1?selected(xr.inputSources,'finger','left'):null),leftJoints=head&&leftSource&&hand(frame,leftSource);
   aim=head&&ready?draw.aim(head,now,controls):{control:null,ready:false};aimAt=now;
-  const right=selected(xr.inputSources,'finger','right'),rj=right&&head&&hand(frame,right),rm=rj&&Object.fromEntries(rj.map(j=>[j.name,j.position_m]));
-  const gate=pinch.update({now,left:rm?{wrist:rm.wrist,thumb:rm['thumb-tip'],index:rm['index-finger-tip']}:null,head,id:right?source(right).runtime_id:null,aim});
-  if(gate.action)action(gate.action);if(ended)return;
+  const right=([...xr.inputSources].filter(s=>s.handedness==='right').length===1?selected(xr.inputSources,'finger','right'):null),rj=right&&head&&hand(frame,right),rm=rj&&Object.fromEntries(rj.map(j=>[j.name,j.position_m]));
+  measurementPose=leftJoints?.find(j=>j.name==='wrist')?.position_m??null;measurementAt=now;
+  const waiting=ready&&!!head&&!!measurementPose&&waitingAccept();
+  const aimed=aim.ready&&aim.control;
+  const handInput=rm?{wrist:rm.wrist,thumb:rm['thumb-tip'],index:rm['index-finger-tip']}:null;
+  // A currently aimed non-accept control wins (especially Move). Otherwise a
+  // right-only measurement edge has no gaze/volume requirement.
+  const free=waiting&&(!aimed||aim.control==='view');
+  const accepted=acceptGesture.update(now,handInput,right?source(right).runtime_id:null,free);
+  const gate=pinch.update({now,left:free?null:handInput,head,id:right?source(right).runtime_id:null,aim});
+  if(accepted)acceptMeasurement(right);else if(gate.action)action(gate.action);if(ended)return;
   if(head&&ready&&mode==='hand'&&viewId){
    const s=leftSource,js=leftJoints;
    if(!js){
@@ -182,7 +198,9 @@ function tick(t,frame){
      const row=raw(frame,t,leftSource,{format:'labspace-arm-joints-v1',kind:'hand',role:'arm',monotonic_ms:now,t_ms:performance.timeOrigin+t,joints:leftJoints});
      const admission=armGate.step(row);
      if(lastGateReason!==admission.reason){lastGateReason=admission.reason;event('hand_fiducial-gate',{...admission,counts:{...armGate.counts}});}
-     if(admission.accepted){row.admission={...admission,policy_sha256:models.hand_fiducial_sha256};row.conductor_command=conductor.lastCommand?{id:conductor.lastCommand.id,proposal_id:conductor.lastCommand.proposal,requested_ms:conductor.lastCommand.sent_ms}:null;rows.push(row);if(rows.length>=5)flush();}
+     const window=armGate.takeWindow();
+     if(window){for(const original of window){rows.push({...original,admission:{...admission,shape:original.shape_status,window_shape:admission.shape,policy_sha256:models.hand_fiducial_sha256},conductor_command:conductor.lastCommand?{id:conductor.lastCommand.id,proposal_id:conductor.lastCommand.proposal,requested_ms:conductor.lastCommand.sent_ms}:null});}flush();feedback('Window saved');}
+
     }
    }
   }
@@ -197,36 +215,59 @@ function tick(t,frame){
   const guidance=result?'':waitingFor(now,ready,head,leftJoints);
   let message=`${tracking}\n${mode.toUpperCase()} · ${mode==='hand'?siteLabel():feature()}\n${viewId?`Hand view active · ${viewRows} rows`:'Hand view stopped · estimate is last observation'} · ${notice}\n${siteMode==='infer'?describeAssignment(assignment).split('\n')[0]:result?`${result.solver_status}: ${(result.rms_m*1000).toFixed(1)} mm residual RMS`:''}${guidance?`\n${guidance}`:''}\n${ready?'Dwell then right pinch / right trigger':'Reference settling · three seconds'}\nPackets ${stream.acknowledged}/${stream.packets.length} · conditional model`;
   const extra=head&&ready?overlays(now):{geometry:[],markers:[],armStatus:'Tracking/reference settling'};
-  if(mode==='arm')message=[conductor.lines()[0],conductor.lines()[1],conductor.lines()[2],conductor.lines()[3],`${armGate.state} · ${notice}`,extra.armStatus].join('\n');
+  if(mode==='arm'){const lines=conductor.lines();message=[`${lines[0]} · ${lines[2]}`,lines[1],lines[3],...armGate.lines()].join('\n');}
   const visual=head?controllers.update(frame,ref,resource.tip?.tip_in_grip_m):{geometry:[],warnings:[]},warning=[...warnings(now),...visual.warnings];
-  status([message,...warning].join('\n'));draw(frame,ref,message,leftJoints&&ready&&mode!=='arm'?leftJoints.map(j=>j.position_m):[],{warnings:warning,controls,buttonLabels:labels(),control:aim.control,armed:aim.ready,markers:extra.markers,geometry:[...extra.geometry,...visual.geometry,...(mode==='arm'&&leftJoints&&ready?[crosses(leftJoints.map(j=>j.position_m),armGate.accepted&&!armMissing?[.3,1,.5,1]:[1,.68,.13,1])]:[])]});xr.requestAnimationFrame(tick);
+  status([message,...warning].join('\n'));draw(frame,ref,message,leftJoints&&ready&&mode!=='arm'?leftJoints.map(j=>j.position_m):[],{warnings:warning,controls,buttonLabels:labels(),control:aim.control,armed:aim.ready,markers:[...extra.markers,...(confirmation&&now<confirmation.until?[confirmation.marker]:[])],geometry:[...extra.geometry,...visual.geometry,...(mode==='arm'&&leftJoints&&ready?[crosses(leftJoints.map(j=>j.position_m),armGate.accepted&&!armMissing?[.3,1,.5,1]:[1,.68,.13,1])]:[])]});xr.requestAnimationFrame(tick);
  }catch(e){stop(String(e));}
+}
+function waitingAccept(){return mode==='hand'?!viewId:mode==='arm'&&armGate.armedAt===null&&!dispatching&&!conductor.busy&&!conductor.state?.in_flight&&!conductor.uncertain;}
+function feedback(label,inputSource=null){
+ if(measurementPose)confirmation={until:performance.now()+1200,marker:{point_m:[...measurementPose],label}};
+ try{const actuator=inputSource?.gamepad?.hapticActuators?.[0];if(actuator)void actuator.pulse(.5,100).catch(()=>{});}catch{}
+ try{if(audioContext?.state==='running'){const tone=audioContext.createOscillator(),gain=audioContext.createGain();tone.frequency.value=880;gain.gain.value=.06;tone.connect(gain);gain.connect(audioContext.destination);tone.start();tone.stop(audioContext.currentTime+.09);}}catch{}
+}
+function acceptMeasurement(inputSource){const position=measurementPose&&[...measurementPose];action('view');if(position){measurementPose=position;feedback(mode==='arm'?'Ready — waiting':'View started',inputSource);}}
+function configuration(){return {format:'labspace-deck-arm-view-v1',acquisition_id:owner,hand_fiducial_policy_sha256:models.hand_fiducial_sha256,reference:{...reference},resource_sha256:resource.config_sha256,axes:'Native WebXR Y-up metres xyzw',input_policy:INPUT_POLICY,panel_policy:PANEL_POLICY,measurement_accept:'right-only-open200-close100-no-aim; aimed non-accept panel controls take precedence',tracking_interruption_policy:'fresh-reference-continue-v2',hand_fiducial_dropout_ms:1000,site_mode:siteMode,tip_sha256:resource.tip_sha256,tip_needs_review_accepted:resource.tip_accepted};}
+async function changeReference(){
+ if(contextChanging||!active||ended)return;contextChanging=true;
+ try{while(resetPending&&!ended){resetPending=false;const previous={...reference};
+  flush();event('tracking-reference-interruption',{previous_reference:previous});clearView('Reference reset');controllers.reset();result=null;deckDrift.clear();armDrift.clear();await stream.drain();if(stream.failure||ended)return;
+  reference.id=crypto.randomUUID();reference.generation=0;draw?.reset();interruptionCount++;lastInterruptionEnd=performance.now();
+  const receipt=await request('/start',{session:info.session,owner,previous_owner:owner,previous_context_revision:contextRevision,configuration:configuration()});
+  if(receipt.session!==info.session||receipt.owner!==owner||receipt.next_sequence!==stream.startSequence+stream.packets.length)throw Error('Reference continuation receipt mismatch');
+  contextRevision=receipt.context_revision;viewCount=0;lastFrame=null;lastSample=-Infinity;settled=performance.now();
+  event('reference-context-begin',{previous_reference:previous,context_revision:contextRevision});notice='Reference reset: old alignment archived; new observations required. Ready / New view after settling';
+ }}catch(e){stop(`Context delivery failed: ${e}`);}finally{contextChanging=false;}
 }
 $('start').onclick=async()=>{
  if(starting||ended||$('start').disabled)return;starting=true;$('start').disabled=true;
  try{
   const sessionMode=$('sessionMode').value;if(!['immersive-ar','immersive-vr'].includes(sessionMode))throw Error('Choose AR or VR');
+  try{const Audio=globalThis.AudioContext??globalThis.webkitAudioContext;if(Audio){audioContext=new Audio();void audioContext.resume();}}catch{}
   xr=await navigator.xr.requestSession(sessionMode,{requiredFeatures:['local-floor','hand-tracking']});
   xr.addEventListener('end',()=>{xrEnded=true;stop('XR ended');});xr.addEventListener('visibilitychange',()=>visibility());
-  ref=await xr.requestReferenceSpace('local-floor');ref.addEventListener('reset',()=>{result=null;controllers.reset();clearView('Reference reset');stop('Reference reset; use a fresh run');});
+  ref=await xr.requestReferenceSpace('local-floor');ref.addEventListener('reset',()=>{resetPending=true;if(active)void changeReference();});
   xr.addEventListener('inputsourceschange',()=>{controllers.reset();clearView('Sources changed');event('sources-changed');});
-  xr.addEventListener('select',e=>{const right=[...xr.inputSources].filter(s=>s.handedness==='right'&&!s.hand);if(active&&visibility()&&performance.now()-aimAt<=250&&right.length===1&&right[0]===e.inputSource&&aim.ready)action(aim.control);});
+  xr.addEventListener('select',e=>{const right=[...xr.inputSources].filter(s=>s.handedness==='right'&&!s.hand);if(!active||!visibility()||right.length!==1||right[0]!==e.inputSource||[...xr.inputSources].filter(s=>s.handedness==='right').length!==1)return;const now=performance.now();if(now-aimAt<=250&&aim.ready&&aim.control!=='view')action(aim.control);else if(now>=settled+3000&&now-measurementAt<=250&&measurementPose&&waitingAccept())acceptMeasurement(e.inputSource);else if(now-aimAt<=250&&aim.ready)action(aim.control);});
   const gl=$('canvas').getContext('webgl',{xrCompatible:true,alpha:true});if(!gl)throw Error('WebGL unavailable');await gl.makeXRCompatible();xr.updateRenderState({baseLayer:new XRWebGLLayer(xr,gl)});draw=renderer(gl);
-  if(ended){await exitXR();return;}xr.requestAnimationFrame(tick);stream=new ReceiptStream(info.session,owner,r=>stop(r));began=performance.now();timer=setTimeout(()=>stop('Capture deadline'),info.duration_s*1000);
+  if(ended){await exitXR();return;}xr.requestAnimationFrame(tick);began=performance.now();
   siteMode=$('siteMode').value;if(!['declared','infer'].includes(siteMode))throw Error('Choose declared or inferred sites');$('site').textContent=siteMode==='infer'?'Next placement':'Next site';
-  startReceipt=await request('/start',{session:info.session,owner,configuration:{format:'labspace-deck-arm-view-v1',hand_fiducial_policy_sha256:models.hand_fiducial_sha256,reference:{...reference},resource_sha256:resource.config_sha256,axes:'Native WebXR Y-up metres xyzw',input_policy:INPUT_POLICY,panel_policy:PANEL_POLICY,tracking_interruption_policy:'warn-and-continue-v1',hand_fiducial_dropout_ms:1000,site_mode:siteMode,tip_sha256:resource.tip_sha256,tip_needs_review_accepted:resource.tip_accepted}});
+  startReceipt=await request('/start',{session:info.session,owner,previous_owner:info.owner,previous_context_revision:info.context_revision,configuration:configuration()});
   if(startReceipt.session!==info.session||startReceipt.owner!==owner)throw Error('Start receipt mismatch');
   if(ended){await request('/stop',{session:info.session,owner,reason:stopReason});await exitXR();return;}
-  active=true;pollConductor();buttons();settled=performance.now();visibility();if(ended)return;for(const c of [...controls,'exit'])$(c).disabled=false;$('sessionMode').disabled=true;$('siteMode').disabled=true;
+  contextRevision=startReceipt.context_revision;stream=new ReceiptStream(info.session,owner,r=>stop(r),startReceipt.next_sequence??0);conductor.uncertain=!!startReceipt.command_unresolved;
+  info.duration_s=Math.max(0,(startReceipt.remaining_s??info.duration_s)-(performance.now()-began)/1000);began=performance.now();timer=setTimeout(()=>stop('Capture deadline'),info.duration_s*1000);
+  active=true;if(resetPending)await changeReference();pollConductor();buttons();settled=performance.now();visibility();if(ended)return;for(const c of [...controls,'exit'])$(c).disabled=false;$('sessionMode').disabled=true;$('siteMode').disabled=true;
  }catch(e){stop(String(e));}
 };
 for(const name of controls)$(name).onclick=()=>action(name);
 $('exit').onclick=()=>ended?exitXR():stop('Operator Exit XR');
 $('export').onclick=()=>{const data={format:'labspace-deck-arm-journal-v1',info,owner,reference,startReceipt,packets:stream?.packets??[],pending:[...(stream?.pending??[]),...rows],acknowledged:stream?.acknowledged??0,failure:stream?.failure??null,stopReason,exitFailure,events,resource_sha256:resource?.config_sha256};const u=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'})),a=document.createElement('a');a.href=u;a.download=`deck-arm-${info?.session??'unstarted'}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);};
 try{
- [info,resource,models]=await Promise.all([request('/session'),request('/resource'),request('/models')]);armGate=new HandFiducialGate(models.hand_fiducial);overview($('overview'),resource.wire);
+ [info,resource,models]=await Promise.all([request('/session'),request('/resource'),request('/models')]);armGate=new ArmWindow(models.hand_fiducial);overview($('overview'),resource.wire);
  $('provenance').textContent=`Geometry revision SHA256 ${resource.wire_sha256}. Source: ${resource.wire.run}. Configuration ${resource.config_sha256}.`;$('circularity').textContent=resource.circularity;
  for(const [name,value] of Object.entries(resource.wire.residual_mm)){const tr=document.createElement('tr');for(const s of [name,value.toFixed(1),name==='deck_BR'?'Excluded by supplied authoring decision':'Retained']){const td=document.createElement('td');td.textContent=s;tr.appendChild(td);}$('residuals').appendChild(tr);}
- poll();if(info.phase!=='preparing')throw Error('Read-only alignment view. Use a fresh server/run for acquisition; no rejoin');
- if(!navigator.xr){status('2D resource inspection available. WebXR unavailable in this browser.');}else{$('start').disabled=false;status('Ready. Choose AR or VR, then explicit Start.');}
+ poll();if(!['preparing','active'].includes(info.phase))throw Error('Run closed; archive remains readable');
+ if(info.phase==='active')$('start').textContent='Enter and Continue run';
+ if(!navigator.xr){status('2D resource inspection available. WebXR unavailable in this browser.');}else{$('start').disabled=false;status(info.phase==='active'?'Continue opens a new reference context; previous alignment stays in the archive, original deadline remains.':'Ready. Choose AR or VR, then explicit Start.');}
 }catch(e){status(String(e));}

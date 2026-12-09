@@ -46,3 +46,18 @@ server/driver is started by these tests. The live event-loop correction was revi
 as source only; Dana/Claude's local verification remains pending.
 
 `python3 test_conductor.py` runs the closed loop against `sim.py`: synthetic truth with view bias, a 3.456 s headset clock offset, stale and mismatched presses.
+
+## December 9 bridge host and combined-view admission
+
+The live wrapper accepts `--roarm-ssh-host`, default `roarm`, and passes it to
+`RoArmBridge(ssh_host=...)`. This is a configured alias, not endpoint discovery or
+motion authorization. The host wiring was verified as source only; no bridge or
+robot connection was made during this change.
+
+The [combined page](../lab-view/README.md) now saves one whole rolling still window
+per Ready, preserving raw scatter and per-row shape diagnostics. Its 10 mm shape
+threshold is report-only, with a provisional 30 mm coarse refusal, not identity
+proof. The conductor's numerical model and admission consumer are unchanged.
+Reload/reset opens a distinct reference in the same archive; existing context
+selection prevents mixing the old and new frames. A reload does not restore
+acknowledged command attribution or replay commands.
