@@ -407,6 +407,7 @@ class Session(base.Session):
                         ],
                         probe_record_ids=[p["id"] for p in probes],
                     )
+                    result.update(self.result_metadata(groups, probes))
                 with self.lock:
                     self.expire()
                     if not self.reason and not self.shutdown.is_set():
@@ -444,6 +445,10 @@ class Session(base.Session):
                 done = revision
             # One active solve, latest bounded state only; no detached queue.
             self.shutdown.wait(0.5)
+
+    def result_metadata(self, groups, probes):
+        """Application audit metadata, bound to the worker's frozen inputs."""
+        return {}
 
     def close(self):
         self.shutdown.set()

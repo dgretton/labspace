@@ -362,3 +362,417 @@ def test_bridge_host_wiring_as_source_only():
         and k.value.value == "roarm"
         for k in flag[0].keywords
     )
+
+
+def deck_rows(s, arm, *, tag, site, shift=(0.0, 0.0, 0.0)):
+    import numpy as np
+
+    template = s.config["wire"]["hand_fiducial"]["joints_local_m"]
+    rows = []
+    for i in range(21):
+        row = deepcopy(arm)
+        for key in ("role", "admission"):
+            row.pop(key)
+        row.update(
+            id=f"{tag}-{i}",
+            reference=deepcopy(s.reference),
+            format="labspace-vantage-acquisition-v1",
+            mode="hand_fiducial",
+            view_id=tag,
+            site_id=site,
+            placement_id=f"placement-{list(s.config['sites']).index(site) + 1}",
+        )
+        row["clocks"]["performance_now_ms"] = i * 100
+        row["clocks"]["callback_timestamp_ms"] = i * 100
+        for joint in row["joints"]:
+            joint["position_m"] = (
+                np.asarray(template[joint["name"]])
+                + s.config["sites"][site]
+                + np.asarray([0.25, 0.8, -0.7])
+                + shift
+                + np.sin(i) * 0.00002
+            ).tolist()
+        rows.append(row)
+    return rows
+
+
+def current_packet(s, rows):
+    return json.dumps(
+        {"session": s.id, "owner": s.owner, "seq": len(s.receipts), "records": rows}
+    ).encode()
+
+
+def context_action(s, action="restore-deck", op="restore-157"):
+    return {
+        "session": s.id,
+        "owner": s.owner,
+        "reference": deepcopy(s.reference),
+        "context_revision": len(s.contexts),
+        "context_action": action,
+        "operation_id": op,
+    }
+
+
+def wait_result(s):
+    import time
+
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        with s.lock:
+            if s.result and s.result["input_revision"] == s.revision:
+                return deepcopy(s.result)
+            assert s.solve_error is None, s.solve_error
+        threading.Event().wait(0.01)
+    raise AssertionError("Owned numerical worker did not finish")
+
+
+def test_actual_restoration_fresh_shift_supersession_and_unchanged_originals(tmp_path):
+    import numpy as np
+
+    s, arm, _ = setup(tmp_path)
+    try:
+        sites = list(s.config["sites"])[:3]
+        original = current_packet(
+            s,
+            [
+                r
+                for i, site in enumerate(sites)
+                for r in deck_rows(s, arm, tag=f"original-157-{i}", site=site)
+            ],
+        )
+        s.ingest(original)
+        s.thread = threading.Thread(target=s.work)
+        s.thread.start()
+        before = wait_result(s)
+        assert before["solver_status"] == "STATIONARY"
+        old_reference = deepcopy(s.reference)
+        old_ids = {i for g in s.groups.values() for i in g["record_ids"]}
+        notice = s.start(continuation(s))["reference_notice"]
+        assert notice and s.estimate()["reference_notice"] == notice
+        assert s.result is None and not s.groups  # No automatic restoration.
+        request = context_action(s)
+        restored = s.context_action(request)
+        assert restored["scope"].startswith("deck only") and "source" not in restored
+        assert s.context_action(request) == restored
+        assert s.context_action(context_action(s, op="another-click")) == restored
+        assert len(s.context_actions) == 1
+        assert s.reference_notice is None
+        after = wait_result(s)
+        assert (
+            after["frame_continuity"]["label"]
+            == "restored from pre-reset frame (assumed same)"
+        )
+        np.testing.assert_allclose(
+            after["T_quest_vantage"], before["T_quest_vantage"], atol=1e-9
+        )
+        assert after["reference"] == s.reference and after["reference"] != old_reference
+        assert {i for g in s.groups.values() for i in g["record_ids"]} == old_ids
+        assert all(
+            g["frame_continuity"]["original_reference"] == old_reference
+            for g in s.groups.values()
+        )
+        assert (s.output / "packets/000000.json").read_bytes() == original
+        archived = json.loads((s.output / "context-actions/000000.json").read_text())
+        assert (
+            archived["actor"]["page_owner"] == s.owner
+            and archived["actor"]["authenticated_person"] is False
+        )
+        assert archived["source"]["reference"] == old_reference
+        baseline = deepcopy(s.restore_baseline)
+        # One fresh 40 mm-shifted view reports that displacement BEFORE its refit.
+        s.ingest(
+            current_packet(
+                s,
+                deck_rows(s, arm, tag="fresh-157-a", site=sites[0], shift=(0.04, 0, 0)),
+            )
+        )
+        report = s.estimate()["fresh_comparisons"][0]
+        assert abs(report["rms_m"] - 0.04) < 0.0001
+        assert report["restored_T_quest_vantage"] == before["T_quest_vantage"]
+        assert report["baseline_reference"] == old_reference
+        assert "original-157-0" not in s.groups and len(s.groups) == 3
+        assert s.restore_baseline == baseline
+        mixed = wait_result(s)
+        assert len(mixed["frame_continuity"]["sources"]) == 2
+        # Further complete current views supersede the remaining restored units.
+        for i, site in enumerate(sites[1:], 1):
+            s.ingest(
+                current_packet(
+                    s,
+                    deck_rows(
+                        s, arm, tag=f"fresh-157-{i}", site=site, shift=(0.04, 0, 0)
+                    ),
+                )
+            )
+        fresh = wait_result(s)
+        assert "frame_continuity" not in fresh
+        assert len(s.fresh_comparisons) == 3
+        np.testing.assert_allclose(
+            np.asarray(fresh["T_quest_vantage"])[:3, 3],
+            np.asarray(before["T_quest_vantage"])[:3, 3] + [0.04, 0, 0],
+            atol=0.0001,
+        )
+        assert len(list((s.output / "context-actions").glob("*.json"))) == 4
+        assert (s.output / "packets/000000.json").read_bytes() == original
+    finally:
+        s.close()
+
+
+def test_restore_only_explicit_current_context_and_unresolved_blocks(tmp_path):
+    s, arm, _ = setup(tmp_path)
+    try:
+        s.ingest(
+            current_packet(
+                s,
+                deck_rows(s, arm, tag="157-scope", site=next(iter(s.config["sites"]))),
+            )
+        )
+        s.ingest(current_packet(s, [arm]))
+        s.start(continuation(s))
+        request = context_action(s)
+        for field, bad in [
+            ("session", "wrong"),
+            ("owner", "old"),
+            ("context_revision", 1),
+            ("reference", arm["reference"]),
+        ]:
+            with pytest.raises(ValueError, match="current owner/context"):
+                s.context_action({**request, field: bad})
+        s.command_unresolved = "unresolved-move"
+        with pytest.raises(ValueError, match="unresolved"):
+            s.context_action(request)
+        assert not s.groups and not s.context_actions and s.reference_notice
+        # Acknowledge the warning without restoring, even with an unresolved move.
+        s.context_action(context_action(s, "acknowledge-reset", "ack-157"))
+        assert s.reference_notice is None and not s.groups
+        s.command_unresolved = None  # Test setup, never a production recovery action.
+        s.context_action(request)
+        assert all("role" not in g for g in s.groups.values())
+        with pytest.raises(ValueError, match="Changed context action"):
+            s.context_action({**request, "context_action": "acknowledge-reset"})
+        s.start(continuation(s, reference_id="third-frame"))
+        with pytest.raises(ValueError, match="current owner/context"):
+            s.context_action(
+                request
+            )  # An identical historical action is not current authority.
+    finally:
+        s.close()
+
+
+def test_repeated_reset_preserves_source_and_original_lineage(tmp_path):
+    s, arm, _ = setup(tmp_path)
+    try:
+        s.ingest(
+            current_packet(
+                s,
+                deck_rows(s, arm, tag="157-chain", site=next(iter(s.config["sites"]))),
+            )
+        )
+        original = deepcopy(s.reference)
+        s.start(continuation(s))
+        s.start(continuation(s, reference_id="third-empty-frame"))
+        s.context_action(context_action(s))
+        assert (
+            next(iter(s.groups.values()))["frame_continuity"]["original_reference"]
+            == original
+        )
+        s.start(continuation(s, reference_id="fourth-frame"))
+        s.context_action(context_action(s, op="second-restore"))
+        ancestry = next(iter(s.groups.values()))["frame_continuity"]
+        assert ancestry["original_reference"] == original
+        assert ancestry["prior_operation_id"] == "restore-157"
+        assert len(s.groups) == 1
+    finally:
+        s.close()
+
+
+def test_fresh_current_window_wins_and_archive_failure_leaves_selection(
+    tmp_path, monkeypatch
+):
+    s, arm, _ = setup(tmp_path)
+    try:
+        site = next(iter(s.config["sites"]))
+        s.ingest(current_packet(s, deck_rows(s, arm, tag="157-old", site=site)))
+        s.start(continuation(s))
+        s.ingest(current_packet(s, deck_rows(s, arm, tag="157-current", site=site)))
+        revision = s.revision
+        s.action_bytes = 16 * 1024 * 1024
+        with pytest.raises(ValueError, match="budget"):
+            s.context_action(context_action(s))
+        assert (
+            list(s.groups) == ["157-current"]
+            and s.revision == revision
+            and s.reference_notice
+        )
+        s.action_bytes = 0
+        s.context_action(context_action(s))
+        assert (
+            list(s.groups) == ["157-current"]
+            and "frame_continuity" not in s.groups["157-current"]
+        )
+    finally:
+        s.close()
+
+
+def test_restore_context_action_http_and_readable_audit(tmp_path):
+    s, arm, _ = setup(tmp_path)
+    http = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+    http.state = s
+    thread = threading.Thread(target=http.serve_forever)
+    thread.start()
+    try:
+        s.ingest(
+            current_packet(
+                s, deck_rows(s, arm, tag="157-http", site=next(iter(s.config["sites"])))
+            )
+        )
+        s.start(continuation(s))
+        body = json.dumps(context_action(s)).encode()
+        url = f"http://127.0.0.1:{http.server_port}/context-action"
+        with urllib.request.urlopen(
+            urllib.request.Request(
+                url, data=body, headers={"Content-Type": "application/json"}
+            )
+        ) as reply:
+            receipt = json.load(reply)
+        assert receipt["type"] == "restore-deck" and receipt["context_revision"] == 2
+        assert not receipt.get("source") and len(s.groups) == 1
+        with urllib.request.urlopen(urllib.request.Request(url, data=body)) as reply:
+            assert json.load(reply) == receipt
+        assert len(list((s.output / "context-actions").glob("*.json"))) == 1
+        with pytest.raises(urllib.error.HTTPError):
+            urllib.request.urlopen(urllib.request.Request(url, data=b"x" * 16385))
+    finally:
+        http.shutdown()
+        thread.join()
+        http.server_close()
+        s.close()
+
+
+def test_probe_restore_then_new_touch_supersedes_without_copying_raw(tmp_path):
+    s, arm, _ = setup(tmp_path)
+    try:
+        row = {
+            k: deepcopy(arm[k])
+            for k in ("id", "session", "reference", "visibility", "clocks")
+        }
+        row.update(
+            kind="point",
+            mode="stylus",
+            feature=server.vantage.GUIDE[0],
+            source={"handedness": "left", "profiles": s.config["tip"]["profiles"]},
+            tip_sha256=s.config["tip_sha256"],
+            raw={
+                "grip": {
+                    "position_m": [0.1, 0.2, 0.3],
+                    "quaternion_xyzw": [0, 0, 0, 1],
+                    "emulated_position": False,
+                }
+            },
+        )
+        original = current_packet(s, [row])
+        s.ingest(original)
+        s.start(continuation(s))
+        s.context_action(context_action(s))
+        probe = next(iter(s.probes.values()))
+        assert probe["frame_continuity"]["original_reference"] == row["reference"]
+        row.update(id="fresh-probe-157", reference=deepcopy(s.reference))
+        s.ingest(current_packet(s, [row]))
+        assert len(s.probes) == 1
+        assert next(iter(s.probes.values()))["id"] == "fresh-probe-157"
+        assert "frame_continuity" not in next(iter(s.probes.values()))
+        assert (s.output / "packets/000000.json").read_bytes() == original
+    finally:
+        s.close()
+
+
+@pytest.mark.parametrize("value", [None, [], {}, {"context_revision": True}])
+def test_context_action_malformed_refuses_without_effect(tmp_path, value):
+    s, _, _ = setup(tmp_path)
+    try:
+        with pytest.raises(ValueError):
+            s.context_action(value)
+        assert not s.context_actions and not s.groups
+    finally:
+        s.close()
+
+
+def test_inferred_restore_comparison_uses_previous_assignment_not_nearest_site(
+    tmp_path,
+):
+    s, arm, _ = setup(tmp_path)
+    try:
+        s.assignment_mode = "infer"
+        s.contexts[-1]["configuration"]["site_mode"] = "infer"
+        sites = list(s.config["sites"])[:3]
+        rows = []
+        for i, site in enumerate(sites):
+            batch = deck_rows(s, arm, tag=f"157-infer-{i}", site=site)
+            for row in batch:
+                row["site_id"] = sites[0]  # Deliberately wrong operator hint.
+            rows.extend(batch)
+        s.ingest(current_packet(s, rows))
+        s.thread = threading.Thread(target=s.work)
+        s.thread.start()
+        before = wait_result(s)
+        assert {g["id"]: g["site"] for g in before["source_groups"]} == {
+            f"157-infer-{i}": site for i, site in enumerate(sites)
+        }
+        s.start(continuation(s))
+        s.context_action(context_action(s))
+        wait_result(s)
+        batch = deck_rows(
+            s, arm, tag="157-infer-fresh", site=sites[2], shift=(0.04, 0, 0)
+        )
+        for row in batch:
+            row["site_id"] = sites[0]
+        s.ingest(current_packet(s, batch))
+        comparison = s.estimate()["fresh_comparisons"][0]
+        assert comparison["site"] == sites[2]
+        assert abs(comparison["rms_m"] - 0.04) < 0.0001
+        assert "157-infer-2" not in s.groups
+    finally:
+        s.close()
+
+
+def test_restore_preserves_all_windows_then_fresh_replaces_whole_site(tmp_path):
+    s, arm, _ = setup(tmp_path)
+    try:
+        site = next(iter(s.config["sites"]))
+        s.ingest(
+            current_packet(
+                s,
+                deck_rows(s, arm, tag="157-window-one", site=site)
+                + deck_rows(s, arm, tag="157-window-two", site=site),
+            )
+        )
+        s.start(continuation(s))
+        s.context_action(context_action(s))
+        assert set(s.groups) == {"157-window-one", "157-window-two"}
+        s.ingest(current_packet(s, deck_rows(s, arm, tag="157-fresh-one", site=site)))
+        assert list(s.groups) == ["157-fresh-one"]
+    finally:
+        s.close()
+
+
+def test_comparison_archive_failure_closes_run_after_raw_commit(tmp_path):
+    s, arm, _ = setup(tmp_path)
+    try:
+        site = next(iter(s.config["sites"]))
+        s.ingest(
+            current_packet(s, deck_rows(s, arm, tag="157-audit-original", site=site))
+        )
+        s.thread = threading.Thread(target=s.work)
+        s.thread.start()
+        wait_result(s)
+        s.start(continuation(s))
+        s.context_action(context_action(s))
+        s.action_bytes = 16 * 1024 * 1024
+        raw = current_packet(s, deck_rows(s, arm, tag="157-audit-fresh", site=site))
+        with pytest.raises(ValueError, match="budget"):
+            s.ingest(raw)
+        assert s.reason and s.estimate()["result"] is None
+        assert (s.output / "packets/000001.json").read_bytes() == raw
+        assert list(s.groups) == ["157-audit-fresh"]
+    finally:
+        s.close()

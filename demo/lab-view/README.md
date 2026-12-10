@@ -139,15 +139,68 @@ rows and interruption warnings/events, and keeps the deadline. Resume needs
 A reference reset now records a tracking interruption, drains the old context,
 opens a fresh reference, re-anchors the panel and resumes after reference settling.
 Reset during Start is handled too. Old raw packets and deck alignment/assignment
-remain in the archive with their original binding. They are never silently
-retagged or displayed as aligned to the new frame; fresh deck observations are
-needed there. Late solver completion/failure cannot publish into a new context.
+remain in the archive with their original binding. A persistent timestamped warning
+appears on reset (including during Start) and after explicit reload continuation.
+**Keep fresh** acknowledges it; **Restore deck** makes the explicit continuity
+assumption described below. Late solver completion/failure cannot publish into a
+new context.
 
 The new `contexts/` archive permits 128 contexts, 64 KiB configuration, 2 MiB per
 context snapshot and 16 MiB total context bytes; these are not heap/disk/latency
 guarantees or server-process recovery. Context budget/receipt/network failure,
 existing byte/deadline exhaustion and actual XR end remain terminal. This is the
 Thursday shared viewer, not the completed continuous-domain application.
+
+## Explicit restoration after reset
+
+**Restore previous deck measurements** is available on the desktop and world panel.
+It never runs automatically. It selects the latest nonempty preceding deck context's
+hand windows and probe observations under an operator-asserted identity transform
+between references. Original packets, IDs, clocks, coordinates and earlier estimates
+stay unchanged. This implementation restores **deck only**: arm windows retain their
+original command/frame binding, and no command is sent, recovered or replayed.
+
+Each action records its source and destination contexts, exact selected derived
+observations, original frame lineage, timestamp, reason and requesting page owner.
+The optional operator label is recorded as supplied; it is not authenticated identity.
+The server checks the current owner/context under its ingestion lock. An unresolved
+Move/Skip refuses restore; the client also checks in-flight requests. Tracking quality
+and residuals do not veto the operator's continuity decision. Ordinary ownership,
+closed-run, malformed-request and archive bounds still apply.
+
+The existing numerical worker solves the explicitly reinterpreted deck selection.
+Its result and archive carry **restored from pre-reset frame (assumed same)** while
+any selected source remains restored. The conditional covariance does not account
+for this unmeasured frame-continuity assumption. A complete fresh window replaces
+restored windows for its declared site (or explicit placement in infer mode); a fresh
+probe touch replaces the corresponding restored feature. Fresh current inputs already
+present at restore take precedence. Repeated clicks do not add copies. Repeated resets
+retain original frame IDs and the preceding restore event in their lineage.
+
+The first complete fresh window at each new view reports 25-joint RMS, maximum joint
+residual and mean displacement against the **frozen last pre-reset calculated
+alignment**, without refitting that baseline. Its original input revision and reference
+are archived with the comparison. This may be the last completed calculation while
+later old-frame rows were still being processed. Infer mode uses the previously
+assigned site for that placement, never a closest-site choice for this comparison.
+If no preceding fit exists, the initial restored-only calculation can supply the
+baseline; if it was superseded before completion, comparison remains unavailable.
+The panel and archive say so. A fresh fit is never substituted as its own comparison.
+The residual includes placement, shape and tracking error; it is not pure reset motion,
+independent validation or a confidence test. No manual nudge is implemented.
+
+`contexts/` now includes selected derived deck inputs and the last calculated
+alignment. `context-actions/` records explicit decisions and fresh comparisons:
+at most 2,048 entries, 2 MiB per entry and 16 MiB total, in addition to the existing
+context/raw/derived limits. `/context-action` accepts at most 16 KiB; its compact
+receipt does not send old observations back into the browser journal. Audit writing
+precedes selection. Exact retries require current ownership and an unchanged action;
+an action ID reused with changed content refuses. These are ordinary research files,
+not a server-restart recovery mechanism or heap/disk/latency guarantee.
+
+Dana's December 10 clarification treats latched `Servo ID ... status: failed` text
+as informational. The client retains it in the command reply and does not interpret
+it as a failed command or stop. Transport/unknown-outcome handling is unchanged.
 
 ## Checks
 
@@ -160,8 +213,12 @@ construction, display prior and covariance invariance under a distant origin.
 an owned loopback server, plus a browser receiver check. `arm-window.test.mjs`
 covers indefinite rolling wait, weak/coarse shape, interruptions and one window. Python storage and
 loopback-route checks are in `test_lab_view_server.py`; they include reload/reset ownership, retained history, unresolved requests, budget
-refusal and late solver publication (stubbed concurrency boundary). They run no
-conductor, kinematics, numerical solve or hardware.
+refusal and late solver publication (stubbed concurrency boundary). New restore checks
+use generated synthetic deck windows and the actual numerical worker: a fresh 40 mm
+shift stays about 40 mm against the frozen baseline, with original packets unchanged,
+declared/inferred site handling and eventual fresh replacement of all restored inputs.
+They run no conductor, kinematics or hardware. The actual client/shared renderer checks
+explicit actions, persistent warning/labels, receipt failure and unresolved commands.
 
 `python -m pytest demo/arm-conductor/test_integration.py` adds the shared archive →
 simulated conductor → real generic Nestbox solve → `boundEstimate`/arm geometry

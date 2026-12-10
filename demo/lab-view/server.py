@@ -14,6 +14,8 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import numpy as np
+
 WEB = Path(__file__).resolve().parent
 ROOT = WEB.parents[1]
 VANTAGE = ROOT / "vantage"
@@ -36,7 +38,16 @@ class Session(vantage.Session):
         self.context_bytes = 0
         self.command_unresolved = None
         self.historical_alignment = None
+        self.restore_source = None
+        self.reference_notice = None
+        self.restore_receipt = None
+        self.restore_baseline = None
+        self.restore_revision = None
+        self.fresh_comparisons = {}
+        self.context_actions = {}
+        self.action_bytes = 0
         (self.output / "contexts").mkdir()
+        (self.output / "context-actions").mkdir()
         self.models = {
             "hand_fiducial": json.loads(raw),
             "hand_fiducial_sha256": hashlib.sha256(raw).hexdigest(),
@@ -52,6 +63,7 @@ class Session(vantage.Session):
                 "context_revision": len(self.contexts),
                 "next_sequence": len(self.receipts),
                 "next_event_sequence": len(self.event_receipts),
+                "reference_notice": deepcopy(self.reference_notice),
             }
 
     def start(self, value):
@@ -121,6 +133,9 @@ class Session(vantage.Session):
                 "historical_assignment": self.assignment,
                 "historical_view_ids": list(self.groups),
                 "historical_probe_ids": [x["id"] for x in self.probes.values()],
+                # Selected derived observations retain their original source IDs,
+                # clocks and frame provenance. Raw receipt packets never change.
+                "deck_selection": self.deck_snapshot(),
             }
             raw = vantage.base.encoded(archived)
             if (
@@ -138,6 +153,22 @@ class Session(vantage.Session):
             self.assignment_mode = c.get("site_mode", "declared")
             self.contexts.append(receipt)
             self.context_bytes += len(raw)
+            if self.groups or self.probes:
+                self.restore_source = archived["deck_selection"]
+            self.reference_notice = (
+                {
+                    "wallclock_ns": receipt["wallclock_ns"],
+                    "previous_reference": receipt["previous_reference"],
+                    "reference": deepcopy(r),
+                    "context_revision": len(self.contexts),
+                }
+                if receipt["previous_reference"] is not None
+                else None
+            )
+            self.restore_receipt = self.restore_baseline = None
+            self.restore_revision = None
+            self.fresh_comparisons = {}
+            receipt["reference_notice"] = deepcopy(self.reference_notice)
             self.groups.clear()
             self.windows.clear()
             self.probes.clear()
@@ -151,20 +182,256 @@ class Session(vantage.Session):
             self.revision += 1  # Old in-flight solver results cannot publish here.
             return deepcopy(receipt)
 
+    def deck_snapshot(self):
+        def plain(value):
+            if isinstance(value, np.ndarray):
+                return value.tolist()
+            if isinstance(value, dict):
+                return {k: plain(v) for k, v in value.items()}
+            if isinstance(value, (list, tuple)):
+                return [plain(v) for v in value]
+            return value
+
+        return plain(
+            {
+                "context_revision": len(self.contexts),
+                "reference": deepcopy(self.reference),
+                "groups": deepcopy(self.groups),
+                "probes": deepcopy(self.probes),
+                "last_alignment": deepcopy(self.result),
+            }
+        )
+
+    def save_context_action(self, event):
+        if event["operation_id"] in self.context_actions:
+            raise ValueError("Context action ID already recorded")
+        raw = vantage.base.encoded(event)
+        if (
+            len(self.context_actions) >= 2048
+            or len(raw) > 2 * 1024 * 1024
+            or self.action_bytes + len(raw) > 16 * 1024 * 1024
+        ):
+            raise ValueError("Context action archive budget exhausted")
+        path = self.output / "context-actions" / f"{len(self.context_actions):06d}.json"
+        path.write_bytes(raw)
+        self.action_bytes += len(raw)
+        self.context_actions[event["operation_id"]] = deepcopy(event)
+        return deepcopy(event)
+
+    def context_action(self, value):
+        with self.lock:
+            event = self._context_action(value)
+            # The complete source selection stays in the bounded server archive.
+            # Browser acknowledgement events need only this attributed receipt.
+            return {
+                k: deepcopy(v)
+                for k, v in event.items()
+                if k not in ("source", "request")
+            }
+
+    def _context_action(self, value):
+        self.expire()
+        if not isinstance(value, dict):
+            raise ValueError("Context action must be an object")  # noqa: TRY004
+        action, op = value.get("context_action"), value.get("operation_id")
+        operator = value.get("operator_label", "unnamed local operator")
+        if (
+            self.reason
+            or self.owner is None
+            or value.get("session") != self.id
+            or value.get("owner") != self.owner
+            or type(value.get("context_revision")) is not int
+            or value.get("context_revision") != len(self.contexts)
+            or value.get("reference") != self.reference
+            or action not in ("restore-deck", "acknowledge-reset")
+            or not isinstance(op, str)
+            or not 1 <= len(op) <= 100
+            or not isinstance(operator, str)
+            or not 1 <= len(operator) <= 100
+        ):
+            raise ValueError("Explicit current owner/context action required")
+        request = deepcopy(value)
+        if op in self.context_actions:
+            old = self.context_actions[op]
+            if old.get("request") != request:
+                raise ValueError("Changed context action ID reuse")
+            return deepcopy(old)
+        if action == "restore-deck" and self.restore_receipt:
+            return deepcopy(self.restore_receipt)
+        if action == "acknowledge-reset" and self.reference_notice is None:
+            return {
+                "session": self.id,
+                "context_revision": len(self.contexts),
+                "acknowledged": True,
+            }
+        if action == "restore-deck" and self.command_unresolved:
+            raise ValueError("Move/Skip unresolved; restore is withheld")
+        event = {
+            "type": action,
+            "operation_id": op,
+            "request": request,
+            "session": self.id,
+            "context_revision": len(self.contexts),
+            "reference": deepcopy(self.reference),
+            "wallclock_ns": time.time_ns(),
+            "actor": {
+                "page_owner": self.owner,
+                "kind": "local operator",
+                "label": operator,
+                "authenticated_person": False,
+            },
+        }
+        groups, probes = deepcopy(self.groups), deepcopy(self.probes)
+        if action == "restore-deck":
+            source = self.restore_source
+            if source is None:
+                raise ValueError("No previous deck measurements to restore")
+            event.update(
+                reason="operator asserted continuity after reset",
+                assumption="identity transform between references; not measured",
+                scope="deck only; arm windows retain original command/frame binding",
+                source=deepcopy(source),
+            )
+            unit = "placement_id" if self.assignment_mode == "infer" else "site"
+            fresh_units = {g.get(unit) for g in groups.values()}
+            for name, old in source["groups"].items():
+                if old.get(unit) in fresh_units:
+                    continue  # A fresh current-context window already supersedes this unit.
+                groups[name] = self.project_restored(old, source, op)
+                groups[name]["mean"] = np.asarray(groups[name]["mean"])
+            for name, old in source["probes"].items():
+                if name not in probes:
+                    probes[name] = self.project_restored(old, source, op)
+                    for k in ("local", "observed", "tip_loading"):
+                        probes[name][k] = np.asarray(probes[name][k])
+            event["selected_group_ids"] = list(groups)
+            event["selected_probe_ids"] = [p["id"] for p in probes.values()]
+        receipt = self.save_context_action(
+            event
+        )  # Audit precedes the active selection.
+        self.reference_notice = None
+        if action == "restore-deck":
+            self.restore_receipt = receipt
+            self.groups, self.probes = groups, probes
+            self.restore_baseline = deepcopy(source.get("last_alignment"))
+            if self.restore_baseline:
+                self.restore_baseline["frame_continuity"] = self.result_metadata(
+                    [
+                        self.project_restored(g, source, op)
+                        for g in source["groups"].values()
+                    ],
+                    [
+                        self.project_restored(p, source, op)
+                        for p in source["probes"].values()
+                    ],
+                )["frame_continuity"]
+            self.result = self.assignment = self.solve_error = None
+            self.revision += 1
+            self.restore_revision = self.revision
+            self.changed.set()
+        return receipt
+
+    def project_restored(self, old, source, operation_id):
+        projected = deepcopy(old)
+        projected["reference"] = deepcopy(self.reference)
+        projected["frame_continuity"] = {
+            "operation_id": operation_id,
+            "source_context_revision": source["context_revision"],
+            "source_reference": deepcopy(source["reference"]),
+            "original_reference": deepcopy(
+                old.get("frame_continuity", {}).get(
+                    "original_reference", old["reference"]
+                )
+            ),
+            "prior_operation_id": old.get("frame_continuity", {}).get("operation_id"),
+        }
+        return projected
+
+    def result_metadata(self, groups, probes):
+        restored = [
+            {"id": g["id"], **deepcopy(g["frame_continuity"])}
+            for g in [*groups, *probes]
+            if "frame_continuity" in g
+        ]
+        metadata = (
+            {
+                "frame_continuity": {
+                    "label": "restored from pre-reset frame (assumed same)",
+                    "sources": restored,
+                    "uncertainty": "Frame continuity is operator asserted, not measured or represented by the conditional covariance",
+                }
+            }
+            if restored
+            else {}
+        )
+        metadata["placement_sites"] = {
+            g["placement_id"]: g["site"] for g in groups if g.get("placement_id")
+        }
+        return metadata
+
     def estimate(self):
         with self.lock:
             return {
                 **super().estimate(),
                 "historical_alignment": deepcopy(self.historical_alignment),
                 "context_count": len(self.contexts),
+                "reference_notice": deepcopy(self.reference_notice),
+                "restore_available": self.restore_source is not None
+                and self.restore_receipt is None,
+                "restore_receipt": deepcopy(
+                    self.restore_receipt
+                    and {
+                        k: self.restore_receipt[k]
+                        for k in ("operation_id", "context_revision", "scope")
+                    }
+                ),
+                "fresh_comparisons": deepcopy(list(self.fresh_comparisons.values())),
+                "comparison_status": (
+                    "First complete fresh view versus the frozen last pre-reset alignment (no refit)"
+                    if self.restore_baseline
+                    else "No calculated restored baseline available yet; fresh fit is not a comparison"
+                )
+                if self.restore_receipt
+                else None,
             }
 
     def ingest(self, raw):
         with self.lock:
             value = json.loads(raw)
+            if (
+                self.restore_baseline is None
+                and self.result
+                and self.result.get("frame_continuity")
+                and self.result.get("input_revision") == self.restore_revision
+            ):
+                self.restore_baseline = deepcopy(self.result)
+            old_groups = deepcopy(self.groups)
             old_count = len(self.receipts)
             receipt = super().ingest(raw)
             if len(self.receipts) != old_count:
+                # A new full window replaces restored windows for that site/placement.
+                # It is compared with the frozen restored fit before a fresh refit.
+                for key, group in list(self.groups.items()):
+                    if "frame_continuity" in group or (
+                        key in old_groups
+                        and group["record_ids"] == old_groups[key]["record_ids"]
+                    ):
+                        continue
+                    unit = "placement_id" if self.assignment_mode == "infer" else "site"
+                    for old_key, old in list(self.groups.items()):
+                        if "frame_continuity" in old and old.get(unit) == group.get(
+                            unit
+                        ):
+                            del self.groups[old_key]
+                    try:
+                        self.compare_fresh(group)
+                    except (ValueError, OSError):
+                        # Raw append already committed. Do not allow an unaudited
+                        # derived transition to continue after archive failure.
+                        self.stop(
+                            "Fresh comparison archive failed; raw packet retained"
+                        )
+                        raise
                 for row in value["records"]:
                     if row.get("kind") != "event":
                         continue
@@ -178,6 +445,52 @@ class Session(vantage.Session):
                     ):
                         self.command_unresolved = None
             return receipt
+
+    def compare_fresh(self, group):
+        baseline = self.restore_baseline
+        if baseline is None or group["id"] in self.fresh_comparisons:
+            return
+        site = group["site"]
+        if self.assignment_mode == "infer":
+            # Freeze the old assigned label for this explicit placement. Never
+            # choose the closest site to make this comparison look good.
+            site = baseline["placement_sites"].get(group.get("placement_id"))
+            if site is None:
+                return
+        local = (
+            np.array(
+                [
+                    self.config["wire"]["hand_fiducial"]["joints_local_m"][n]
+                    for n in vantage.JOINTS
+                ]
+            )
+            + self.config["sites"][site]
+        )
+        T = np.asarray(baseline["T_quest_vantage"])
+        residuals = np.asarray(group["mean"]) - (local @ T[:3, :3].T + T[:3, 3])
+        norms = np.linalg.norm(residuals, axis=1)
+        event = {
+            "type": "fresh-versus-restored",
+            "operation_id": f"comparison-{len(self.contexts)}-{len(self.fresh_comparisons)}",
+            "session": self.id,
+            "context_revision": len(self.contexts),
+            "reference": deepcopy(self.reference),
+            "wallclock_ns": time.time_ns(),
+            "view_id": group["id"],
+            "site": site,
+            "record_ids": list(group["record_ids"]),
+            "clocks": deepcopy(group["clocks"]),
+            "restored_input_revision": baseline["input_revision"],
+            "baseline_reference": baseline["reference"],
+            "restored_T_quest_vantage": baseline["T_quest_vantage"],
+            "frame_continuity": baseline["frame_continuity"],
+            "rms_m": float(np.sqrt(np.mean(norms**2))),
+            "max_joint_m": float(norms.max()),
+            "mean_residual_m": residuals.mean(0).tolist(),
+            "meaning": "First complete fresh view minus frozen restored prediction, without refit. Includes tracking, shape and placement errors; not pure reset motion or independent validation.",
+        }
+        self.save_context_action(event)
+        self.fresh_comparisons[group["id"]] = event
 
     def estimation_rows(self, rows):
         return [r for r in rows if r.get("role") != "arm"]
@@ -240,6 +553,27 @@ class Session(vantage.Session):
 
 
 class Handler(vantage.Handler):
+    def do_POST(self):
+        if urlsplit(self.path).path != "/context-action":
+            return super().do_POST()
+        try:
+            if (
+                self.headers.get("Transfer-Encoding")
+                or self.headers.get("Content-Encoding", "identity") != "identity"
+            ):
+                raise ValueError("Only bounded identity bodies supported")
+            size = int(self.headers.get("Content-Length", "-1"))
+            if not 0 < size <= 16384:
+                raise ValueError("Context action request limit")
+            self.connection.settimeout(5)
+            raw = self.rfile.read(size)
+            if len(raw) != size:
+                raise ValueError("Incomplete context action")
+            result = self.server.state.context_action(json.loads(raw))
+            self.reply(200, vantage.base.encoded(result))
+        except (ValueError, TypeError, OSError) as exc:
+            self.reply(409, vantage.base.encoded({"error": str(exc)}))
+
     def do_GET(self):
         name = urlsplit(self.path).path.removeprefix("/") or "index.html"
         if name == "models":
