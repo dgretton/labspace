@@ -8,9 +8,23 @@ then counted as known. Rotations/correspondences are finite declared conditions.
 import json
 
 import numpy as np
-from scipy.linalg import block_diag, cholesky, solve_triangular
+from scipy.linalg import block_diag, cholesky, qr, solve_triangular
 
 from reconcile.core import canonical, identifier
+
+MAX_POINTS = 10000
+MAX_LATENTS = 128
+DENSE_POINTS = 128
+QR_POINTS = 64
+
+
+def _root(cov):
+    """PSD square root; remove only exactly zero eigenvalues, not small modes."""
+    values, axes = np.linalg.eigh(cov)
+    if values.min() < 0:
+        raise ValueError("Negative shared covariance eigenvalue")
+    nonzero = values > 0
+    return axes[:, nonzero] * np.sqrt(values[nonzero])
 
 
 def vector(value):
@@ -201,10 +215,12 @@ class PointSceneModel:
         return np.asarray(pose["rotation"]) @ point + vector(pose["translation_mean"])
 
     def evaluate(self, records):
-        if len(records) > 128:
+        if len(records) > MAX_POINTS:
             raise ValueError(
-                "Dense scene likelihood supports at most 128 point observations"
+                "Scene likelihood supports at most 10000 point observations"
             )
+        # Public direct calls have the same reduction order as the reusable core.
+        records = tuple(sorted(records, key=lambda r: r["id"]))
         for record in records:
             self.validate(record)
         waiting = tuple(
@@ -215,40 +231,98 @@ class PointSceneModel:
         used = tuple(r["id"] for r in rows)
         if not rows:
             return dict.fromkeys(self._d["conditions"], 0.0), used, waiting
-        observed = np.concatenate([vector(r["point"]) for r in rows])
-        noise = block_diag(*[np.asarray(r["covariance"]) for r in rows])
-        # The same latent ID contributes one joint block across ALL measurements.
-        for key, cov in sorted(self._d["shared"].items()):
-            loading = np.vstack(
-                [r["shared"].get(key, np.zeros((3, len(cov)))) for r in rows]
-            )
-            noise += loading @ np.asarray(cov) @ loading.T
+        independent = tuple(cholesky(r["covariance"], lower=True) for r in rows)
+        logdet = sum(2 * np.log(np.diag(c)).sum() for c in independent)
+        shared_ids = sorted({k for r in rows for k in r["shared"]})
+        shared = {k: _root(self._d["shared"][k]) for k in shared_ids}
+        frames = sorted({r["frame"] for r in rows})
         result = {}
         for key, condition in sorted(self._d["conditions"].items()):
-            joint = noise.copy()
-            for frame, pose in sorted(condition["frames"].items()):
-                loading = np.vstack(
-                    [
-                        np.eye(3) if r["frame"] == frame else np.zeros((3, 3))
-                        for r in rows
-                    ]
-                )
-                joint += (
-                    loading @ np.asarray(pose["translation_covariance"]) @ loading.T
-                )
-            delta = observed - np.concatenate([self.prediction(key, r) for r in rows])
-            chol = cholesky(joint, lower=True)
-            whitened = solve_triangular(chol, delta, lower=True)
-            # Includes the normalizer; an optimized residual alone is not evidence.
+            translations = {
+                f: _root(condition["frames"][f]["translation_covariance"])
+                for f in frames
+            }
+            width = sum(r.shape[1] for r in (*shared.values(), *translations.values()))
+            if width > MAX_LATENTS:
+                if len(rows) > DENSE_POINTS:
+                    raise ValueError(
+                        "More than 128 active Gaussian latent dimensions requires "
+                        "at most 128 supported points; history is not truncated"
+                    )
+                # Preserve the earlier small, high-dimensional supported profile.
+                result[key] = self._dense_likelihood(key, rows)
+                continue
+            # Integral over standardized z with prior N(0,I): whiten [B, delta],
+            # append [I,0], and QR. The final residual is ||delta-Bz||²+||z||².
+            # This avoids subtracting nearly equal Woodbury quadratic forms.
+            # Each chunk reduces to the same small triangular sufficient statistic;
+            # it is recomputed from originals, never persisted as a new prior.
+            triangular = np.zeros((width + 1, width + 1))
+            triangular[:width, :width] = np.eye(width)
+            for start in range(0, len(rows), QR_POINTS):
+                batch = rows[start : start + QR_POINTS]
+                augmented = np.zeros((3 * len(batch), width + 1))
+                for i, row in enumerate(batch):
+                    loading = np.zeros((3, width))
+                    at = 0
+                    for name, root in shared.items():
+                        n = root.shape[1]
+                        if name in row["shared"]:
+                            loading[:, at : at + n] = (
+                                np.asarray(row["shared"][name]) @ root
+                            )
+                        at += n
+                    for frame, root in translations.items():
+                        n = root.shape[1]
+                        if row["frame"] == frame:
+                            loading[:, at : at + n] = root
+                        at += n
+                    delta = vector(row["point"]) - self.prediction(key, row)
+                    augmented[3 * i : 3 * i + 3] = solve_triangular(
+                        independent[start + i],
+                        np.column_stack((loading, delta)),
+                        lower=True,
+                    )
+                triangular = qr(
+                    np.vstack((triangular, augmented)), mode="r", check_finite=True
+                )[0][: width + 1]
             result[key] = float(
                 -0.5
                 * (
-                    whitened @ whitened
-                    + 2 * np.log(np.diag(chol)).sum()
-                    + len(delta) * np.log(2 * np.pi)
+                    triangular[-1, -1] ** 2
+                    + 2 * np.log(np.abs(np.diag(triangular)[:width])).sum()
+                    + logdet
+                    + 3 * len(rows) * np.log(2 * np.pi)
                 )
             )
         return result, used, waiting
+
+    def _dense_likelihood(self, key, rows):
+        """Bounded exact fallback for the original high-latent/small-data profile."""
+        observed = np.concatenate([vector(r["point"]) for r in rows])
+        noise = block_diag(*[np.asarray(r["covariance"]) for r in rows])
+        # The same latent ID contributes one joint block across ALL measurements.
+        for shared_id, cov in sorted(self._d["shared"].items()):
+            loading = np.vstack(
+                [r["shared"].get(shared_id, np.zeros((3, len(cov)))) for r in rows]
+            )
+            noise += loading @ np.asarray(cov) @ loading.T
+        for frame, pose in sorted(self._d["conditions"][key]["frames"].items()):
+            loading = np.vstack(
+                [np.eye(3) if r["frame"] == frame else np.zeros((3, 3)) for r in rows]
+            )
+            noise += loading @ np.asarray(pose["translation_covariance"]) @ loading.T
+        delta = observed - np.concatenate([self.prediction(key, r) for r in rows])
+        chol = cholesky(noise, lower=True)
+        whitened = solve_triangular(chol, delta, lower=True)
+        return float(
+            -0.5
+            * (
+                whitened @ whitened
+                + 2 * np.log(np.diag(chol)).sum()
+                + len(delta) * np.log(2 * np.pi)
+            )
+        )
 
     def interpretation(self, posterior):
         """Provisional joint MAP bindings, with marginal alternatives per entity/slot."""

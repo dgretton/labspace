@@ -16,6 +16,7 @@ from nestbox.solver.spatial import SpatialGraph
 
 from reconcile import PosteriorReconciler
 from reconcile.core import canonical, identifier
+from reconcile_plugins.point_scene import MAX_POINTS
 from reconcile_plugins.selection import SelectionChoice
 
 
@@ -73,7 +74,9 @@ class PointSceneSelection:
         self._definition = hashlib.sha256(definition).hexdigest()
 
     def prepare(self, inputs, *, local_observations=()):
-        core = PosteriorReconciler(self.model, max_records=128)
+        core = PosteriorReconciler(
+            self.model, max_records=MAX_POINTS, max_bytes=64 * 1024 * 1024
+        )
         observations, unsupported = [], []
         originals = {}
         for record in inputs.observations:

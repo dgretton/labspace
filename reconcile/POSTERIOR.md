@@ -39,7 +39,14 @@ The initial engine enumerates finite conditions and normalizes log probabilities
 The point model analytically integrates shared Gaussian errors and Gaussian frame
 translations. This avoids Monte Carlo noise and particle extinction for the small
 supported spaces. It includes the covariance determinant/normalization, not just
-the best fitted residual. Softmax of the old heuristic site scores would **not** be
+the best fitted residual. A block square-root QR reduction integrates standardized
+Gaussian latents without constructing a covariance matrix quadratic in point count.
+It computes the residual plus latent-prior penalty directly, avoiding subtraction
+of nearly equal Woodbury quadratic terms. The determinant comes from the same
+triangular factor and the original independent-noise blocks. All original evidence
+is reconsidered in canonical ID order on every inference; the temporary reduction
+is neither a persisted summary nor an updated prior. No small positive covariance
+modes are dropped and no diagonal jitter is added. Softmax of the old heuristic site scores would **not** be
 a justified posterior.
 
 The supported measurement model is:
@@ -141,16 +148,34 @@ a later agreeing claim. It remains a gate-event component, not the posterior eng
 ## Bounds and checks
 
 Core defaults: 1,024 records/8 MiB, configurable up to 10,000/64 MiB; model 2 MiB and
-4,096 conditions. Point model: 256 conditions, 1,024 features, 128 point observations,
-32 shared variables of dimension up to32. Dense joint likelihood cost grows cubically
-with point count; these are content/expansion limits, not latency/heap guarantees.
+4,096 conditions. Point model: 256 conditions, 1,024 features, **10,000 point
+observations**, 32 shared variables of dimension up to32. The application adapter
+configures the core for 10,000 records/64 MiB; standalone core defaults remain
+1,024/8 MiB unless explicitly raised. Points are sample slots, not wire packets.
+
+The square-root path permits up to128 Gaussian latent dimensions per condition: the
+nonzero covariance modes of referenced shared variables plus used frame translations.
+Zero-loading columns still count; no approximate rank compression occurs. Reduction
+uses batches of64 points and a triangular matrix of at most129 by129. For fixed
+latent dimension its arithmetic grows linearly with retained point count (roughly
+quadratically in latent dimension), in addition to validation and canonical ordering.
+The original dense calculation remains available for at most128 supported points
+when more latent dimensions are needed. Larger combinations refuse explicitly;
+no history is thinned, silently truncated, or treated as independent. These are
+content/expansion limits, not latency/heap guarantees. Blocking inference still
+delays the single owning application loop.
 One caller owns the reasoner; no worker, scheduler, automatic collection or durable
 posterior cache. Ordinary research retention/caller-copy duties remain.
 
 Checks exercise analytic posteriors, covariance normalizers/shared dependence,
 ambiguous prefixes, wrong-then-corrected interpretations, all three-record delivery
 permutations, observation-time motion, journal restart, reference mismatch and actual
-HTTP observation→proposal→leased selection→solver recovery. Both orders yield the
+HTTP observation→proposal→leased selection→solver recovery. The capacity checks
+compare against independently assembled dense Gaussian likelihoods across two
+frames, anisotropic/shared and rank-deficient covariances, motion and batch edges;
+10,000-point analytic cases retain shared-uncertainty floors. The real application
+retains164 points across partial delivery, revised labels, authority outage and
+restart, with identical eventual inference after reverse arrival. Both orders yield the
 same final posterior/alignment while every prefix produces a result. The live
 collector, richer lab conditions, model calibration and continuous VR UI integration
 remain application work; no wearer or physical accuracy claim follows.
