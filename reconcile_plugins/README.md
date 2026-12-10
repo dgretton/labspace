@@ -539,3 +539,124 @@ three disjoint claims in the same domain. Unsupported interpretations withdraw t
 whole set. The actual journal/observer remains hypothesised and the generic join
 still waits for mapped time. No scripted consistency pass, physical validation,
 hardware action or old-study replay is used.
+
+## Site application runtime
+
+`reconcile_plugins.runtime.SiteRuntime` connects the delivered components in one
+explicitly configured, caller-scheduled application workflow. Setup supplies the
+existing `CorrespondenceClient`, two distinct **owned application queue paths**, the
+exact generic spatial definition, site configuration, gate policy, feature binding,
+capabilities and standing. There is no default endpoint/database, provisioning,
+second client or substrate access in this application code. The definition hash,
+domain and epoch must match the proposed feature binding before any queue opens.
+The same configured node publishes its own observations/proposals and participates
+in the existing reconciler role; setup owns all grants, eligibility and TTL.
+
+```python
+from reconcile_plugins.runtime import SiteRuntime
+
+with SiteRuntime(
+    configured_client,
+    observation_path=owned_observation_queue,
+    proposal_path=owned_proposal_queue,
+    config=config, gate_policy=gate_policy, binding=feature_binding,
+    definition=exact_definition_bytes, capabilities=capabilities,
+    standing="always_on",
+) as app:
+    # Explicit new receipt admission; uncertainty includes every selected row/joint.
+    app.ingest_packet(packet_path, receipt_path, session=acquisition_id,
+                      owner=browser_owner, uncertainties=uncertainties)
+    status = app.step()  # Caller schedules subsequent bounded steps.
+    # Once addressed observation delivery/read catch-up is available:
+    app.prepare(packets=packet_specs, windows=explicit_windows,
+                uncertainties=uncertainties)
+    # Further steps deliver proposals, select complete assignments and inspect
+    # the actual current selected inputs through CorrespondenceClient.estimate_current.
+    status = app.step()
+    estimate = app.current_estimate()  # May be None, empty, pending or invalid.
+```
+
+`prepare` verifies receipts/addresses and runs the actual existing numerical gates;
+it is explicit, not scanning, segmentation or an offline recipe queue. Acceptance
+persists the immutable preparation in `ProposalOutbox` before return. A crash before
+that acceptance may require explicit preparation again. `enqueue` accepts an
+already prepared batch under the same validation. Both return whether new work was
+accepted; `batch_ids()` lists retained work. Duplicate semantic preparations keep
+the first audit as before. No gate recomputation occurs merely to reopen a queue.
+
+Every step validates **all** retained proposal batches as the complete site-only
+catalog before delivering anything. Restart reconstructs that catalog from the
+actual durable proposal queue, including partial and empty-claim preparations; no
+subset is silently dropped. Changed configuration, checksum, evidence or catalog
+binding refuses. All competing preparations must still be admitted by the caller.
+The conservative policy's unknown-wire-claim, whole-sibling, source-overlap and
+missing-selected HOLD rules remain. This is a site-only workflow; it does not
+supply mixed-modality conflict resolution or invent a latest-wins preference.
+
+Steps perform observation delivery, authorized input catch-up, proposal delivery,
+leased selection and actual application estimation. Own delivery or a selection
+transition withholds an estimate until a subsequent catch-up. Two independent input
+readers retain their history checks. A new estimate must match the runtime reader's
+exact domain, definition and addressed input/selection bytes. A cached calculation
+can be exposed again after an identical fresh authorized read, without repeating
+its solve. Changed or unavailable inputs withhold it; permission/history/schema or
+other unexpected refusal clears both readers' copies and the calculation, and
+latches the runtime. Current access is bounded by the configured read-age policy,
+not continuous authorization or an atomic global snapshot. An estimate can be based
+on retained selection when this node is not the role holder; it is never a statement
+that the current holder endorses it or that this site's policy accepts the result.
+
+`status()` returns detached component states, queue counts/backoff, the exact current
+input/definition hashes, estimate state, computation age and bounded waiting reasons.
+`available` means the selected-input calculation was inspected; queues can still
+have pending work and the estimate itself can be empty/pending/invalid. A calculation
+age is not an observation age. `current_estimate()` returns an immutable caller-owned
+result only while its basis matches the reader's last permitted, age-limited read.
+It is not an accepted transform, calibrated accuracy or a passing consistency gate.
+Native-only observations from the current receipt adapter remain **pending for
+mapped acquisition time**. Supported live time and raw-sensor uncertainty adapters
+are still required; no default conversion from fitted template noise is supplied.
+
+`record_beliefs(batch_id, core)` explicitly submits the retained hypotheses to an
+existing journal. It is idempotent and may leave a prefix. Steps do not write journal
+confirmation, couple the belief/input viewer, capture measurements, command hardware
+or execute effects. Estimate consistency and observation recency remain unknown.
+
+One calling thread owns the runtime and both queues; step/preparation/journal work
+refuses reentry. One serialized writer per node/domain is still required outside
+this object. Healthy steps are spaced at least one second; underlying delivery/read
+backoff is respected. Estimation availability failures back off 1–30 seconds.
+`reconnect(client)` requires the same node/domain and preserves refusal.
+`resume()` is explicit after inspection/correction: validates the complete catalog,
+resumes both queues, clears read/history baselines and re-derives the lease/decision.
+There is no permission provisioning or retry of a saved selection. Durable queue
+latches survive reopen; runtime/read baselines are process-local and reconstruct
+from the authority on restart. Accepted queue history retains its ordinary-research
+retention permission requirement, even when delivery permission is lost. Caller-held
+copies retain disposal duties. This is not managed private custody.
+
+Defaults: at most 16 observation and 3 proposal appends per step, configurable to
+128 and 16; 5-second read/estimate age, positive up to 60; 100 solver iterations,
+configurable 0–1000. The complete catalog has at most 128 batches/64 MiB prepared
+content, and the proposal queue at most 64 MiB encoded content (encoding may reach
+its bound first); each batch has the existing 16 MiB prepared/24 MiB encoded/three
+claim bounds. Observation queue, receipt/window, input/selection and estimate/factor
+limits remain as documented by their components. These are count/serialized-content
+bounds, not heap, SQLite metadata/disk, thread or blocking-call latency guarantees.
+No worker, listener, timer or sleep starts. Closing clears local read/result copies
+and releases owned queue locks; it does not revoke a role, whose configured TTL
+expires normally. Never open historical authority databases as application queues.
+
+```sh
+PYTHONPATH=. python -m pytest -q reconcile_plugins/test_runtime.py
+```
+
+New synthetic receipt-backed rows exercise actual gates, queues, HTTP authority,
+lease selection, application estimate and journal inspection. Partial siblings,
+lost reply after real commit, owned authority crash/restart, complete catalog
+recovery, two acquisitions/references in one domain, unknown wire claims, permission
+loss between components, corrupt/configuration-changed catalogs, age expiry and
+reentry are covered. They remain hypothesised/waiting for consistency, with no solve
+from unmapped times and no scripted passing gate. This delivered scheduler component
+is not deployment, automatic collector/model migration, a unified continuous VR app
+or a standalone chaos-runner tool. Existing demo pages are unchanged.

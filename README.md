@@ -66,5 +66,10 @@ rechecking current authorized evidence before delivery. The
 complete decisions under the real responsibility, with restart/backoff and stale-input
 checks. A configured application policy still owns the choice; estimator consistency
 remains unknown and selection does not confirm beliefs.
+The [site application runtime](reconcile_plugins/README.md#site-application-runtime)
+connects durable observation/proposal delivery, recovery of the complete preparation
+catalog, conservative leased selection and exact-input Nestbox estimates in one
+caller-scheduled step. Native-clock-only inputs still wait for mapped time; it does
+not confirm journal beliefs or supply live sensor models.
 The bounded shared demo renders arm/Vantage together; live model/time adapters,
-current-estimate binding and the full continuous VR app remain in development.
+estimate-based belief consistency and the full continuous VR app remain in development.
