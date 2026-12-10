@@ -167,78 +167,85 @@ class Session(base.Session):
             receipt = super().ingest(raw)
             if old:
                 return receipt
-            dirty = False
-            for r in self.estimation_rows(rows):
-                if r["kind"] == "hand":
-                    key = r["view_id"]
-                    if key not in self.windows and len(self.windows) >= 12:
-                        self.solve_error = "12 view budget reached; raw data retained, start a fresh run"
-                        continue
-                    window = self.windows.setdefault(key, deque(maxlen=21))
-                    if window and (
-                        r["site_id"] != window[-1]["site_id"]
-                        or r.get("placement_id") != window[-1].get("placement_id")
-                        or r.get("tracking_interruption_count")
-                        != window[-1].get("tracking_interruption_count")
-                        or r["source"] != window[-1]["source"]
-                        or r["clocks"]["performance_now_ms"]
-                        - window[-1]["clocks"]["performance_now_ms"]
-                        > 250
-                    ):
-                        window.clear()
-                    if (
-                        window
-                        and r["clocks"]["performance_now_ms"]
-                        <= window[-1]["clocks"]["performance_now_ms"]
-                    ):
-                        self.solve_error = (
-                            "Nonmonotonic view; row retained but not admitted"
-                        )
-                        continue
-                    window.append(deepcopy(r))
-                    while (
-                        window
-                        and r["clocks"]["performance_now_ms"]
-                        - window[0]["clocks"]["performance_now_ms"]
-                        > 2100
-                    ):
-                        window.popleft()
-                    if (
-                        len(window) >= 15
-                        and r["clocks"]["performance_now_ms"]
-                        - window[0]["clocks"]["performance_now_ms"]
-                        >= 1900
-                    ):
-                        points = np.array([hand_points(x) for x in window])
-                        self.groups[key] = {
-                            "id": key,
-                            "site": r["site_id"],
-                            "session": self.id,
-                            "reference": self.reference,
-                            "mean": points.mean(0),
-                            "record_ids": [x["id"] for x in window],
-                            "clocks": [x["clocks"] for x in window],
-                            "placement_id": r.get("placement_id"),
-                        }
-                        dirty = True
-                elif r["kind"] == "point":
-                    old = deepcopy(r)
-                    i = GUIDE.index(r["feature"])
-                    old["feature"] = fit.DIVOTS[i] if i < 4 else f"plane-{i - 3}"
-                    p = probe_rows(
-                        {},
-                        [old],
-                        self.config["tip"],
-                        self.config["wire"],
-                        accept_needs_review_tip=self.config["accept_needs_review_tip"],
-                    )[0]
-                    # Explicit new touch replaces this active selection; raw old rows remain.
-                    self.probes[p["name"]] = p
-                    dirty = True
+            dirty = self.collect_observations(rows)
             if dirty:
                 self.revision += 1
                 self.changed.set()
             return receipt
+
+    def collect_observations(self, rows):
+        """Update the bounded derived deck selection; no storage or solver work."""
+        dirty = False
+        for r in self.estimation_rows(rows):
+            if r["kind"] == "hand":
+                key = r["view_id"]
+                if key not in self.windows and len(self.windows) >= 12:
+                    self.solve_error = (
+                        "12 view budget reached; raw data retained, start a fresh run"
+                    )
+                    continue
+                window = self.windows.setdefault(key, deque(maxlen=21))
+                if window and (
+                    r["site_id"] != window[-1]["site_id"]
+                    or r.get("placement_id") != window[-1].get("placement_id")
+                    or r.get("tracking_interruption_count")
+                    != window[-1].get("tracking_interruption_count")
+                    or r["source"] != window[-1]["source"]
+                    or r["clocks"]["performance_now_ms"]
+                    - window[-1]["clocks"]["performance_now_ms"]
+                    > 250
+                ):
+                    window.clear()
+                if (
+                    window
+                    and r["clocks"]["performance_now_ms"]
+                    <= window[-1]["clocks"]["performance_now_ms"]
+                ):
+                    self.solve_error = (
+                        "Nonmonotonic view; row retained but not admitted"
+                    )
+                    continue
+                window.append(deepcopy(r))
+                while (
+                    window
+                    and r["clocks"]["performance_now_ms"]
+                    - window[0]["clocks"]["performance_now_ms"]
+                    > 2100
+                ):
+                    window.popleft()
+                if (
+                    len(window) >= 15
+                    and r["clocks"]["performance_now_ms"]
+                    - window[0]["clocks"]["performance_now_ms"]
+                    >= 1900
+                ):
+                    points = np.array([hand_points(x) for x in window])
+                    self.groups[key] = {
+                        "id": key,
+                        "site": r["site_id"],
+                        "session": self.id,
+                        "reference": self.reference,
+                        "mean": points.mean(0),
+                        "record_ids": [x["id"] for x in window],
+                        "clocks": [x["clocks"] for x in window],
+                        "placement_id": r.get("placement_id"),
+                    }
+                    dirty = True
+            elif r["kind"] == "point":
+                old = deepcopy(r)
+                i = GUIDE.index(r["feature"])
+                old["feature"] = fit.DIVOTS[i] if i < 4 else f"plane-{i - 3}"
+                p = probe_rows(
+                    {},
+                    [old],
+                    self.config["tip"],
+                    self.config["wire"],
+                    accept_needs_review_tip=self.config["accept_needs_review_tip"],
+                )[0]
+                # Explicit new touch replaces this active selection; raw old rows remain.
+                self.probes[p["name"]] = p
+                dirty = True
+        return dirty
 
     def estimation_rows(self, rows):
         """Select rows for this resource; storage retains the complete exact packet."""

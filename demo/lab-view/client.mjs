@@ -44,7 +44,7 @@ function source(s){if(!sources.has(s))sources.set(s,++sourceCount);return {runti
 function flush(){if(rows.length){const b=rows;rows=[];stream.send(b);}}
 function event(type,extra={}){const r={kind:'event',type,monotonic_ms:performance.now(),wallclock_ms:Date.now(),reference:{...reference},...extra};events.push(r);if(active)stream.send([r]);}
 function clearView(reason){armGate?.reset();armMissing=false;if(viewId)event('view-ended',{view_id:viewId,reason});viewId=null;lastSource=null;lastPositions=null;captureRequested=false;missingSince=null;viewRows=0;pinch.reset();acceptGesture.reset();confirmation=null;measurementPose=null;draw?.clearAim();aim={control:null,ready:false};aimAt=-Infinity;}
-function resetWarning(){return referenceNotice?`Tracking reset at ${new Date(referenceNotice.wallclock_ns/1e6).toLocaleTimeString()}. Earlier deck/arm measurements are in the previous frame.`:'';}
+function resetWarning(){if(referenceNotice?.source_run)return `Previous run ${referenceNotice.source_run.path}: verified deck measurements are available. Restore deck assumes the same frame; Keep fresh starts without them.`;return referenceNotice?`Tracking reset at ${new Date(referenceNotice.wallclock_ns/1e6).toLocaleTimeString()}. Earlier deck/arm measurements are in the previous frame.`:'';}
 function resetButtons(){
  $('resetWarning').textContent=resetWarning();$('restore').disabled=!active||ended||restoring||contextChanging||!restoreAvailable||dispatching||conductor.busy||conductor.uncertain||!!conductor.state?.in_flight;$('fresh').disabled=!active||ended||restoring||contextChanging||!referenceNotice;
 }
@@ -291,7 +291,7 @@ for(const name of [...controls,...resetControls])$(name).onclick=()=>action(name
 $('exit').onclick=()=>ended?exitXR():stop('Operator Exit XR');
 $('export').onclick=()=>{const data={format:'labspace-deck-arm-journal-v1',info,owner,reference,startReceipt,packets:stream?.packets??[],pending:[...(stream?.pending??[]),...rows],acknowledged:stream?.acknowledged??0,failure:stream?.failure??null,stopReason,exitFailure,events,resource_sha256:resource?.config_sha256};const u=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'})),a=document.createElement('a');a.href=u;a.download=`deck-arm-${info?.session??'unstarted'}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);};
 try{
- [info,resource,models]=await Promise.all([request('/session'),request('/resource'),request('/models')]);armGate=new ArmWindow(models.hand_fiducial);overview($('overview'),resource.wire);
+ [info,resource,models]=await Promise.all([request('/session'),request('/resource'),request('/models')]);armGate=new ArmWindow(models.hand_fiducial);referenceNotice=info.reference_notice??null;resetButtons();if(info.restore_site_mode){$('siteMode').value=info.restore_site_mode;$('siteMode').disabled=true;}overview($('overview'),resource.wire);
  $('provenance').textContent=`Geometry revision SHA256 ${resource.wire_sha256}. Source: ${resource.wire.run}. Configuration ${resource.config_sha256}.`;$('circularity').textContent=resource.circularity;
  for(const [name,value] of Object.entries(resource.wire.residual_mm)){const tr=document.createElement('tr');for(const s of [name,value.toFixed(1),name==='deck_BR'?'Excluded by supplied authoring decision':'Retained']){const td=document.createElement('td');td.textContent=s;tr.appendChild(td);}$('residuals').appendChild(tr);}
  poll();if(!['preparing','active'].includes(info.phase))throw Error('Run closed; archive remains readable');

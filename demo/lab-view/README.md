@@ -14,6 +14,56 @@ python demo/lab-view/server.py \
   --output NEW-RUN --port 18778
 ```
 
+To offer deck measurements from a previous run after restarting the page server:
+
+```sh
+python demo/lab-view/server.py --config vantage/resources/vantage-20261207-conditional.json --output NEW-RUN --restore-from PREVIOUS-RUN --port 18778
+```
+
+`--restore-from` accepts **one** previous run directory. Use a stopped or copied
+run and a new output directory. The source is read only. Missing, corrupt,
+incomplete or incompatible sources stop startup with `Restore/start refused:` and
+the reason, before creating the output or starting a worker/listener. There is no
+silent partial restore or fresh-run fallback. Omit the option to start fresh.
+
+The page opens with a previous-run warning naming that source. After **Enter and
+Start**, choose **Restore deck** or **Keep fresh**. Nothing is restored automatically.
+The latest nonempty deck context is offered, even if later contexts contain no
+complete deck windows/touches. The source's declared/inferred site mode is selected
+and retained so its labels keep their meaning. This restores deck windows/probes
+only; restart the conductor against **NEW-RUN** as usual. No arm windows, commands,
+command outcomes, ownership, sequence or recording deadline are resumed.
+
+Verification checks every source acquisition packet's exact bytes against its
+receipt hash, run/owner/sequence/count and context, with no packet/receipt gaps.
+The resource-config bytes must match exactly. Deck windows/touches are reconstructed
+using the existing collector, without solving or writing the source. Context snapshots
+and explicit restore actions must agree with that history. Saved baseline estimates
+are checked for resource/frame/source/clock binding and valid rigid transforms.
+They remain trusted local historical calculations: receipt hashes are not signatures
+and do not authenticate a forged archive or validate its numerical/physical accuracy.
+The original run's arm policy may differ; it is checked against its own start binding
+and no arm measurements are imported.
+
+The existing restore audit records the source run path/session, verified-file digest,
+selected observations, original run/frame lineage, new run/context and operator.
+Only the explicitly derived selection adopts the new run/frame. Its estimate says
+**restored from previous run / pre-reset frame (assumed same)** until fresh inputs
+supersede it site by site (placement by placement in infer mode). The same frozen
+baseline comparison below applies. No new storage system or process recovery service
+is introduced; this is the demo's explicit import, separate from the continuous app.
+
+A run that previously imported another run is verified through the source path
+recorded in its restore audit. Keep those source directories accessible and unchanged;
+missing/changed ancestry refuses. Cycles or more than eight runs refuse. Loading is
+bounded to 256 MiB across that ancestry (plus one verification reread), 164 MiB and
+30,000 inspected files per run, 10,000 packet/receipt pairs, the existing 64 MiB raw,
+16 MiB contexts, 16 MiB actions and 64 MiB saved-estimate limits, and 1 MiB for the
+offered selection. Individual packets/contexts/actions/estimates/config are at most
+2 MiB, receipts 4 KiB, start 64 KiB. File/byte limits are not heap or latency guarantees.
+Observed changes during loading refuse; there is no atomic filesystem snapshot.
+The verified selection is held in memory and its audit is saved only in the new run.
+
 Open `http://localhost:18778` on the headset using the operator's selected USB
 HTTP routing. The conductor is separately operated at `http://localhost:18777`.
 The operator supplies its HTTP routing too. This server never starts it, opens a

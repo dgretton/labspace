@@ -21,6 +21,7 @@ ROOT = WEB.parents[1]
 VANTAGE = ROOT / "vantage"
 ARM = WEB.parent / "arm-view"
 sys.path.insert(0, str(VANTAGE))
+sys.path.insert(0, str(WEB))
 spec = importlib.util.spec_from_file_location("vantage_server", VANTAGE / "server.py")
 vantage = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(vantage)
@@ -29,7 +30,16 @@ spec.loader.exec_module(vantage)
 class Session(vantage.Session):
     MAX_DURATION = 43200  # New combined page only; original viewers keep their limits.
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, restore_from=None, **kwargs):
+        # Verification precedes output creation and worker startup. The source is
+        # never opened as a writable Session or as a command history.
+        from restore_source import load_source
+
+        source = (
+            load_source(restore_from, kwargs["config"], Session, vantage)
+            if restore_from is not None
+            else None
+        )
         super().__init__(*args, **kwargs)
         model = json.loads((ARM / "hand_fiducial-policy.json").read_bytes())
         model["arm_policy"] = json.loads((WEB / "arm-policy.json").read_bytes())
@@ -38,8 +48,12 @@ class Session(vantage.Session):
         self.context_bytes = 0
         self.command_unresolved = None
         self.historical_alignment = None
-        self.restore_source = None
-        self.reference_notice = None
+        self.restore_source = source
+        self.reference_notice = (
+            {"wallclock_ns": time.time_ns(), "source_run": source["source_run"]}
+            if source
+            else None
+        )
         self.restore_receipt = None
         self.restore_baseline = None
         self.restore_revision = None
@@ -64,6 +78,9 @@ class Session(vantage.Session):
                 "next_sequence": len(self.receipts),
                 "next_event_sequence": len(self.event_receipts),
                 "reference_notice": deepcopy(self.reference_notice),
+                "restore_site_mode": self.restore_source.get("site_mode")
+                if self.restore_source
+                else None,
             }
 
     def start(self, value):
@@ -95,6 +112,10 @@ class Session(vantage.Session):
                 raise ValueError(
                     "Invalid active run/resource/policy/fresh reference binding"
                 )
+            if self.restore_source and c.get(
+                "site_mode", "declared"
+            ) != self.restore_source.get("site_mode", self.assignment_mode):
+                raise ValueError("Use the source run's declared/infer site mode")
             if (
                 self.contexts
                 and owner == self.owner
@@ -163,7 +184,7 @@ class Session(vantage.Session):
                     "context_revision": len(self.contexts),
                 }
                 if receipt["previous_reference"] is not None
-                else None
+                else deepcopy(self.reference_notice)
             )
             self.restore_receipt = self.restore_baseline = None
             self.restore_revision = None
@@ -196,6 +217,8 @@ class Session(vantage.Session):
             {
                 "context_revision": len(self.contexts),
                 "reference": deepcopy(self.reference),
+                "site_mode": self.assignment_mode,
+                "session": self.id,
                 "groups": deepcopy(self.groups),
                 "probes": deepcopy(self.probes),
                 "last_alignment": deepcopy(self.result),
@@ -290,6 +313,7 @@ class Session(vantage.Session):
                 reason="operator asserted continuity after reset",
                 assumption="identity transform between references; not measured",
                 scope="deck only; arm windows retain original command/frame binding",
+                projection_version=2,
                 source=deepcopy(source),
             )
             unit = "placement_id" if self.assignment_mode == "infer" else "site"
@@ -297,6 +321,8 @@ class Session(vantage.Session):
             for name, old in source["groups"].items():
                 if old.get(unit) in fresh_units:
                     continue  # A fresh current-context window already supersedes this unit.
+                if name in groups:
+                    raise ValueError("Restored/fresh view ID conflict")
                 groups[name] = self.project_restored(old, source, op)
                 groups[name]["mean"] = np.asarray(groups[name]["mean"])
             for name, old in source["probes"].items():
@@ -333,11 +359,20 @@ class Session(vantage.Session):
 
     def project_restored(self, old, source, operation_id):
         projected = deepcopy(old)
+        projected["session"] = self.id
         projected["reference"] = deepcopy(self.reference)
         projected["frame_continuity"] = {
             "operation_id": operation_id,
             "source_context_revision": source["context_revision"],
             "source_reference": deepcopy(source["reference"]),
+            "source_session": old["session"],
+            "original_session": old.get("frame_continuity", {}).get(
+                "original_session", old["session"]
+            ),
+            "source_run": deepcopy(
+                source.get("source_run")
+                or old.get("frame_continuity", {}).get("source_run")
+            ),
             "original_reference": deepcopy(
                 old.get("frame_continuity", {}).get(
                     "original_reference", old["reference"]
@@ -356,7 +391,9 @@ class Session(vantage.Session):
         metadata = (
             {
                 "frame_continuity": {
-                    "label": "restored from pre-reset frame (assumed same)",
+                    "label": "restored from previous run / pre-reset frame (assumed same)"
+                    if any(g.get("source_run") for g in restored)
+                    else "restored from pre-reset frame (assumed same)",
                     "sources": restored,
                     "uncertainty": "Frame continuity is operator asserted, not measured or represented by the conditional covariance",
                 }
@@ -602,12 +639,33 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--config", type=Path, required=True)
     p.add_argument("--output", type=Path, required=True)
+    p.add_argument(
+        "--restore-from",
+        type=Path,
+        action="append",
+        help="Offer explicit deck restoration from one verified previous run (read only)",
+    )
     p.add_argument("--seconds", type=int, default=43200)
     p.add_argument("--prepare-seconds", type=int, default=600)
     p.add_argument("--port", type=int, default=18778)
     a = p.parse_args()
-    state = Session(a.output, a.seconds, a.prepare_seconds, config=a.config)
-    server = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
+    if a.restore_from and len(a.restore_from) != 1:
+        p.error("Specify --restore-from once, with one previous run directory")
+    try:
+        state = Session(
+            a.output,
+            a.seconds,
+            a.prepare_seconds,
+            config=a.config,
+            restore_from=a.restore_from[0] if a.restore_from else None,
+        )
+    except (ValueError, OSError) as exc:
+        p.error(f"Restore/start refused: {exc}")
+    try:
+        server = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
+    except BaseException:
+        state.close()
+        raise
     server.state = state
     print(
         json.dumps({"url": f"http://localhost:{server.server_port}", **state.info()}),
