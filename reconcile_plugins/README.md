@@ -682,3 +682,13 @@ can now inspect the existing API's exact-input estimate with an explicit definit
 It shows pending/invalid reasons or actual solver status after current read/basis
 checks. It does not execute SiteRuntime, select claims, confirm journal beliefs or
 supply live sensor uncertainty/time bindings.
+
+### Independent scene application
+
+The [continuous scene application](../scene_app/README.md) uses `PointSceneSelection`
+as an explicit alternative to the conservative site profile. It merges exact owned
+pending observation bytes with current authorized originals for independent reasoning,
+then projects only actually addressed observations. `prepare`, `publish` and `choose`
+accept explicit `local_observations`; these have no fabricated remote addresses.
+Selection/estimate output never becomes evidence. The application supplies durable
+ingress, restart reconstruction, current state and desktop/WebXR presentation.

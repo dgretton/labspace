@@ -154,3 +154,13 @@ HTTP observation→proposal→leased selection→solver recovery. Both orders yi
 same final posterior/alignment while every prefix produces a result. The live
 collector, richer lab conditions, model calibration and continuous VR UI integration
 remain application work; no wearer or physical accuracy claim follows.
+
+## Continuous application
+
+[Scene application](../scene_app/README.md) now connects this independent profile to
+explicit durable ingress, original-evidence reconstruction, revisable claims, leased
+selection and continuous desktop/WebXR state. Owned measurements can inform the
+posterior before delivery; only actual addressed observations form downstream claims.
+No Nestbox estimate enters inference. The conservative `SiteRuntime` and old gate
+journal observer remain separate profiles. The explicit point model's capacity and
+uncertainty/time assumptions remain; no live scene is guessed.

@@ -72,9 +72,10 @@ class PointSceneSelection:
         self.scope, self.author, self.model = domain, author, model
         self._definition = hashlib.sha256(definition).hexdigest()
 
-    def prepare(self, inputs):
+    def prepare(self, inputs, *, local_observations=()):
         core = PosteriorReconciler(self.model, max_records=128)
         observations, unsupported = [], []
+        originals = {}
         for record in inputs.observations:
             observation = pb.Observation.FromString(record.data)
             if (
@@ -83,6 +84,23 @@ class PointSceneSelection:
             ):
                 raise ValueError("Observation bytes/origin differ")
             observations.append((record, observation))
+            if observation.id in originals and originals[observation.id] != record.data:
+                raise ValueError("Observation identity changed")
+            originals[observation.id] = record.data
+        # Owned unsent measurements can inform interpretation before delivery.
+        # They have no fabricated remote address and cannot themselves form claims.
+        for raw in local_observations:
+            observation = pb.Observation.FromString(raw)
+            if (
+                validation.observation(observation) != raw
+                or observation.origin != self.author
+            ):
+                raise ValueError("Invalid owned observation")
+            if observation.id in originals and originals[observation.id] != raw:
+                raise ValueError("Local and remote observation identity differ")
+            originals[observation.id] = raw
+        for raw in originals.values():
+            observation = pb.Observation.FromString(raw)
             for sample in observation.samples:
                 key = validation.sample_identity(observation.id, sample.slot)
                 if sample.kind != pb.ObservationSample.POINT:
@@ -185,7 +203,7 @@ class PointSceneSelection:
             claims.append(validation.claim(claim))
         return posterior, tuple(claims), tuple(sorted(unsupported))
 
-    def publish(self, client, inputs, *, limit=16):
+    def publish(self, client, inputs, *, limit=16, local_observations=()):
         """Bounded append through the existing client; no private retry/cache.
 
         Caller supplies a current authorized InputReader snapshot. The client
@@ -196,7 +214,7 @@ class PointSceneSelection:
             raise ValueError("Client binding differs")
         if type(limit) is not int or not 1 <= limit <= 16:
             raise ValueError("Bounded proposal append limit required")
-        _, claims, _ = self.prepare(inputs)
+        _, claims, _ = self.prepare(inputs, local_observations=local_observations)
         known = {
             pb.CorrespondenceClaim.FromString(r.data).id: r.data for r in inputs.claims
         }
@@ -214,7 +232,12 @@ class PointSceneSelection:
         return count
 
     def __call__(self, inputs):
-        posterior, desired, unsupported = self.prepare(inputs)
+        return self.choose(inputs)
+
+    def choose(self, inputs, *, local_observations=()):
+        posterior, desired, unsupported = self.prepare(
+            inputs, local_observations=local_observations
+        )
         known = {
             pb.CorrespondenceClaim.FromString(r.data).id: r.data for r in inputs.claims
         }

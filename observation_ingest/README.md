@@ -163,3 +163,16 @@ acquisition, numerical study, hardware, wearer or motion check runs.
 Full continuous-app collector migration, concrete live uncertainty/time bindings,
 read-side catch-up/state UI, claim workflows and exact current-estimate consistency
 remain integration work. This is an implemented delivery component, not that app.
+
+## Explicit wire observation ingress
+
+`ObservationOutbox.ingest_observation(raw)` additionally accepts a canonical existing
+Nestbox Observation message from a trusted collector. It validates the configured
+origin, complete original provenance/noise, duplicate identities/source reuse and
+shared covariance; exact repeats of a stored observation deduplicate. No sensor
+receipt is invented for this ingress. `observations()` returns validated immutable
+owned bytes including pending delivery; this enables independent local reasoning in
+the [scene application](../scene_app/README.md). Actual provided mapped acquisition
+time, when present, is copied into the append context. The receipt-backed Vantage
+path continues to preserve its original native clocks and invents no mapped time.
+An optional injected monotonic clock controls outbox backoff; the default is unchanged.

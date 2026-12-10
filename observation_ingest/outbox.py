@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 
 from nestbox.net.substrate import NoServer, RecordContext, Timeout, Unreachable
+from nestbox.schema import correspondence as validation
 from nestbox.schema import model_pb2 as pb
 
 from .receipts import (
@@ -31,7 +32,14 @@ class ObservationOutbox:
     """
 
     def __init__(
-        self, path, *, origin, scope, max_bytes=MAX_BYTES, max_records=MAX_RECORDS
+        self,
+        path,
+        *,
+        origin,
+        scope,
+        max_bytes=MAX_BYTES,
+        max_records=MAX_RECORDS,
+        clock=time.monotonic,
     ):
         text(origin)
         text(scope)
@@ -44,6 +52,7 @@ class ObservationOutbox:
             raise ValueError("Bounded positive queue limits required")
         self.path = Path(path).resolve()
         self._origin, self._scope = origin, scope
+        self._clock = clock
         self.max_bytes, self.max_records = max_bytes, max_records
         self._lock = self.path.with_suffix(self.path.suffix + ".lock").open("a+b")
         self._db = None
@@ -233,8 +242,85 @@ class ObservationOutbox:
             "queued": total,
             "delivered": delivered,
             "pending": total - delivered,
-            "retry_after_seconds": max(0.0, self._next - time.monotonic()),
+            "retry_after_seconds": max(0.0, self._next - self._clock()),
         }
+
+    def observations(self):
+        """Exact owned measurement bytes, including pending delivery, after validation.
+
+        This is application-owned research history, not a cache of remote reads.
+        No frame, time or uncertainty conversion is performed.
+        """
+        self._ready()
+        self._check_budget()
+        rows = self._db.execute(
+            "SELECT id,raw,audit,sha FROM observations ORDER BY local"
+        ).fetchall()
+        for key, raw, audit, sha in rows:
+            value = pb.Observation.FromString(raw)
+            if (
+                value.id != key
+                or value.origin != self.origin
+                or validation.observation(value) != raw
+                or digest([raw.hex(), audit.hex()]) != sha
+            ):
+                raise ValueError("Stored observation identity/checksum changed")
+        return tuple(raw for _, raw, _, _ in rows)
+
+    def ingest_observation(self, raw):
+        """Accept an explicit existing wire observation, with no inferred sensor model.
+
+        Trusted collectors supply original identities, coordinates, clocks and full
+        uncertainty. This does not claim a packet receipt or sensor authentication.
+        Exact duplicates deduplicate across ingress methods; changed reuse refuses.
+        """
+        self._ready()
+        if type(raw) is not bytes or not 0 < len(raw) <= PACKET_BYTES:
+            raise ValueError("Explicit observation bytes, at most 2 MiB, required")
+        value = pb.Observation.FromString(raw)
+        if validation.observation(value) != raw or value.origin != self.origin:
+            raise ValueError("Canonical observation and configured origin required")
+        sources = [s for sample in value.samples for s in sample.provenance.source_ids]
+        if len(sources) != len(set(sources)):
+            raise ValueError("Repeated original source within observation")
+        for previous in self.observations():
+            old = pb.Observation.FromString(previous)
+            if old.id == value.id:
+                if previous != raw:
+                    raise ValueError("Original observation identity changed")
+                return False
+            if set(sources).intersection(
+                s for sample in old.samples for s in sample.provenance.source_ids
+            ):
+                raise ValueError(
+                    "Original source repeated under a different observation"
+                )
+        audit = canonical({"format": "explicit-observation-v1", "origin": self.origin})
+        with self._db:
+            self._db.execute("BEGIN IMMEDIATE")
+            for sample in value.samples:
+                for shared in sample.shared_noise:
+                    cov = shared.covariance.SerializeToString(deterministic=True)
+                    previous = self._db.execute(
+                        "SELECT covariance FROM shared WHERE id=?", (shared.id,)
+                    ).fetchone()
+                    if previous is not None and previous[0] != cov:
+                        raise ValueError("Shared error covariance changed")
+                    self._db.execute(
+                        "INSERT OR IGNORE INTO shared VALUES (?,?)", (shared.id, cov)
+                    )
+            self._db.execute(
+                "INSERT INTO observations(source,id,raw,audit,sha) VALUES (?,?,?,?,?)",
+                (
+                    "explicit/" + value.id,
+                    value.id,
+                    raw,
+                    audit,
+                    digest([raw.hex(), audit.hex()]),
+                ),
+            )
+            self._check_budget()
+        return True
 
     def resume(self):
         """Explicitly retry after a corrected binding/permission/schema problem."""
@@ -258,7 +344,7 @@ class ObservationOutbox:
             )
         if type(limit) is not int or not 1 <= limit <= 128:
             raise ValueError("Delivery step needs a limit in 1..128")
-        if self.status()["state"] == "blocked" or time.monotonic() < self._next:
+        if self.status()["state"] == "blocked" or self._clock() < self._next:
             return self.status()
         rows = self._db.execute(
             "SELECT local,raw,audit,sha FROM observations WHERE remote IS NULL ORDER BY local LIMIT ?",
@@ -269,7 +355,14 @@ class ObservationOutbox:
                 if digest([raw.hex(), audit.hex()]) != sha:
                     raise ValueError("Stored observation checksum changed")
                 value = pb.Observation.FromString(raw)
-                sequence = client.append_observation(value, context=RecordContext())
+                sequence = client.append_observation(
+                    value,
+                    context=RecordContext(
+                        acquired_ns=value.acquired_ns
+                        if value.HasField("acquired_ns")
+                        else None
+                    ),
+                )
                 if type(sequence) is not int or not 1 <= sequence < 2**63:
                     raise ValueError("Invalid Nestbox acknowledgement sequence")
                 self._ready()
@@ -283,7 +376,7 @@ class ObservationOutbox:
                     "disconnected",
                     f"{type(exc).__name__}: {exc}",
                 )
-                self._next = time.monotonic() + self._delay
+                self._next = self._clock() + self._delay
                 self._delay = min(30.0, self._delay * 2)
                 break
             except Exception as exc:  # noqa: BLE001 - unexpected delivery failures latch visibly; never retry silently

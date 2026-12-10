@@ -1,0 +1,77 @@
+# Continuous scene application
+
+This is a working application profile for the independent [posterior reconciler](../reconcile/POSTERIOR.md): explicit measurement ingress, durable local history, revisable interpretation, immutable proposal publication, real leased selection, downstream estimation and one continuous desktop/WebXR view. It is separate from the older conservative `SiteRuntime` profile and the historical gate-journal observer. There is no mandatory shape/stillness/fit-consistency gate.
+
+The supported model is still the explicitly configured finite [point scene](../reconcile_plugins/point_scene.py). This is an integration of that model, not automatic discovery of every lab condition or a calibrated live hand sensor model. It does not infer absence, contact, dropout, physical frame continuity, or sensor noise. No device is captured or controlled by starting the application or opening its view.
+
+## Start and resume
+
+From Labspace, in the existing software environment:
+
+```sh
+PYTHONPATH=/path/to/trusted/setup python -m scene_app.server \
+  --setup lab_setup:scene_client \
+  --scene /path/to/explicit-point-scene.json \
+  --definition /path/to/exact-spatial-definition.json \
+  --directory /path/to/owned-application-directory --port 18780
+```
+
+The trusted local setup factory takes no arguments and returns exactly:
+
+```python
+{
+    "client": existing_correspondence_client,
+    "capabilities": configured_capabilities,
+    "standing": "always_on",
+}  # Or explicitly "intermittent".
+```
+
+Setup supplies the existing `CorrespondenceClient` and actual enrollment/grants; it must not capture, command instruments or silently provision permissions. There is no default authority, historical database, fixed epoch, second application client, application channel access or fake scene. If the factory itself needs an unavailable authority to construct its connection, startup fails visibly; it is not a deferred authentication service. An already constructed client can enter the runtime while the authority is offline.
+
+The scene and exact spatial definition are read once, at most 2 MiB each. The point model's static fixed features must exactly match the definition's gauge-frame landmarks, with declared frames and rotations. The standalone model's moving features are not silently projected as static landmarks. Restart with the same directory and exact configuration. A different scene/definition/node/domain refuses before the observation queue opens. An initialized application with a missing queue or missing binding refuses rather than starting fresh. No model migration or source-directory scan is performed.
+
+The existing `Journal` stores the exact configuration hashes and initialization marker in `binding.jsonl`; the existing `ObservationOutbox` stores original measurements in `observations.sqlite`. Both hold writer ownership. All retained observation bytes/checksums validate on open and before steps, including acknowledged entries. No posterior, remote-read or solver-result cache is persisted. Do not open a historical authority DB as an application queue. One serialized writer per node/domain remains required, including other applications outside this directory.
+
+The process advances without a browser. Closing/reloading the page or exiting XR does not stop it, change a reference, or replay an action. Ctrl-C closes its HTTP listener and releases the local queue/journal; the authority role expires under its configured TTL. After an abrupt process loss, reopen the same directory to reconstruct. A refused tail/checksum/history is preserved for inspection, not repaired automatically.
+
+## Explicit measurements, before downstream availability
+
+A trusted collector can call `SceneRuntime.ingest(canonical_observation_bytes)` or POST the same existing serialized `Observation` message to `/observations`. The desktop file picker offers this explicit ingress too. It is not a new measurement schema or an implicit capture adapter. Supply original IDs, origin, frame/reference/generation, observation clock/time and full declared uncertainty/shared errors. Mapped time is optional; when supplied it is copied exactly into the existing append context, never inferred from arrival time. Observation origin must match the configured publisher. Raw original source identities remain canonical; curated sources retain explicit dependency accounting.
+
+HTTP ingress requires `Content-Type: application/octet-stream`, a bounded `Content-Length`, and `X-Labspace-Token` from `/session`. The page obtains this per-process token for explicit actions. Exact Host and same Origin (when present) are checked; there is no CORS permission. A trusted local collector may omit Origin. This is loopback research access, not an authenticated private-custody product. Reopening the page obtains a new token after server restart. No automatic browser retry follows an unknown response.
+
+An acknowledgement means the exact measurement is committed in the FULL-synchronous application queue, **not** accepted by a numerical fit. Identical repeats return `added: false`; changed IDs/sources or conflicting shared covariance refuse. Queue exhaustion preserves accepted history. The explicit byte ingress does not claim an independent sensor receipt or authenticate a forged local message. `SceneRuntime.ingest_packet(...)` also exposes the existing receipt-verifying Vantage adapter with caller-supplied uncertainty; it does not invent a live hand noise model or select windows. Its original receipt/packet checks and all-25-joint semantics remain.
+
+Owned queued measurements inform the independent posterior even before network delivery. There is no fabricated log address for them. When authorized remote observations are available, local and remote originals merge by exact identity/bytes, so a lost acknowledgement cannot double-count evidence. Proposal construction uses only actual addressed remote observations, but their provisional interpretation can already incorporate locally known measurements still in transit. Once all information is delivered, the same model/evidence/observation-time relationships produce the same posterior regardless of batching, delivery order or process recovery.
+
+Every step recomputes from the original declared prior and retained evidence. Old selections, old claims, fitted poses and previous posteriors are never likelihood inputs. New evidence can relabel old measurements. Existing claims remain immutable history; deterministic IDs avoid duplicate publication and the leased reconciler selects available desired claims while other proposals are still undelivered. The app owns the **complete configured domain selection**; external proposals are history, not extra evidence or automatically trusted choices. This must be an intentional setup decision.
+
+## Visible progress and failures
+
+The page and world panel show the provisional joint MAP, every finite-condition probability, per-slot marginal alternatives, evidence scope (`local-only` or `local-and-authorized`), waiting/unsupported counts, queue delivery, last lease operation and downstream solver state. An offline local-only posterior may differ because remote evidence is currently unavailable; this is explicitly labelled. No previous posterior becomes its prior. Conditional probabilities are not calibrated physical confidence or a guarantee that the correct condition was included in the model. Exact ties remain visible; a stable representative is only a working choice.
+
+The app attempts an actual selected-input calculation after catching up its writes in the same step. It does not wait for an empty observation queue, complete proposal delivery, certainty, or a passing fit. The existing generic join can solve supported partial evidence. Native-clock-only observations may already inform the scene posterior while the numerical estimate remains pending for mapped time. Calculation unavailability does not prevent revised interpretations or subsequent claims.
+
+An independent `InputReader` checks authorized history and exact calculation basis. Identical fresh reads revalidate an in-memory calculation without another solve; computation age differs from read age and observation age. Current retained selection may belong to another node's previous lease; last-operation status is not current-holder endorsement. No globally atomic read/write snapshot or continuous authorization promise is made.
+
+Availability failures back off using the components' existing 1–30 s schedules. Current remote-based details disappear when reads expire; owned local evidence can continue to be interpreted during outages. Permission, history, schema or unexpected failures clear the runtime's remote readers, posterior projection and calculation and latch visible refusal. After correction, the explicit **Resume** action clears baselines and re-derives; reconnect alone cannot clear the refusal. Local queue history remains ordinary research data with its existing retention/disposal duties. Caller-held copies have their own duties.
+
+The desktop and XR panel are presentations of the same application state. XR entry is explicit; hidden/blurred or missing viewer poses clear controls/display; reference reset re-anchors only the panel. No hand-pose capture, object placement or physical alignment of the view is performed. The UI does not bind its display reference to an evidence frame or treat XR reset as measurement continuity. Existing bounded acquisition pages are unchanged.
+
+## Bounds and verification
+
+One owning thread serializes ingestion, inference, writes, reads and HTTP requests. The runtime itself starts no worker/timer; the command runs its owner loop (healthy runtime cadence 1 s, HTTP idle wait at most 0.2 s). A blocking solver/backend call delays HTTP and other progress. Browser requests time out after 3 s (explicit actions 5 s); this does not cancel server work. Stale replies hide details after 5 s, conservatively adding full request duration and server read age. No total latency, heap, disk or thread guarantee is claimed.
+
+Defaults: 16 observation appends/step (1–128), 16 proposal appends/step (1–16), 100 solver iterations (0–1000), 5 s read/estimate age (positive up to 60 s in Python). Queue: 10,000 observations/64 MiB existing encoded-content accounting; per-ingress message and HTTP response at most 2 MiB. The point model still supports **128 point records**, 256 finite conditions, 1,024 features and 32 shared variables of dimension at most 32. Its dense likelihood cost is cubic in point count. These are separate limits: reaching the reasoner's capacity visibly refuses inference while already accepted queue history remains intact; it does not silently discard observations or choose an arrival-dependent subset. This is not yet an unlimited high-rate collector or an automatic live model migration.
+
+The new tests exercise early numerical progress with pending delivery, ambiguous-to-revised labels, equivalent information under reverse/batched arrival, native-time reasoning without a fit, unknown references alongside supported data, exact retry after real observation/claim commits, runtime and actual-command crash/reconstruction, owned authority crash/restart, permission loss between components/resume, missing/corrupt files, argument bounds, ownership/reentry and real app HTTP ingress. The browser checks consume real HTTP test responses through the actual client and shared renderer. Only new synthetic fixtures/authority DBs are used; no historical run or hardware is touched.
+
+```sh
+python -m pytest -q scene_app/test_runtime.py
+# The browser test takes the two JSON replies produced by the HTTP checks:
+node --experimental-vm-modules scene_app/client.test.mjs \
+  /new-test-folder/test_http_owned_authority_lost0/actual-http-replies.json \
+  /new-test-folder/test_real_app_http_explicit_in0/actual-app-state.json
+```
+
+Next integration work is a supported live collector and richer application conditions with justified noise/time adapters, plus explicit model evolution and useful scene geometry in the app. The reusable reasoner stays Nestbox-free. This increment supplies a continuous executable workflow; it does not claim completed headset-on autonomy, live calibration, deployment, private custody or physical verification.

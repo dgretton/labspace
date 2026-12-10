@@ -158,10 +158,13 @@ class InputReader:
             )
         # A fresh authorized register read may legitimately skip intervening revisions.
 
-    def poll(self):
+    def poll(self, *, refresh=False):
         """One scheduled synchronous read; no thread, sleep or effects are started."""
         with self._lock:
-            if self._blocked or self._clock() < self._next:
+            if self._blocked or (
+                self._clock() < self._next
+                and not (refresh and self._state == "available")
+            ):
                 return self.status()
             began = self._clock()
             try:

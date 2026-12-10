@@ -231,3 +231,13 @@ numeric integration is excluded from this focused run; no old replay/study occur
 ```sh
 python -m pytest -q reconcile_view/test_estimate_view.py
 ```
+
+## Independent continuous workflow
+
+For active independent posterior reasoning, durable measurement ingress and revisable
+claims, use the [scene application](../scene_app/README.md). This historical gate
+journal observer remains read-only and separate. December 10 architecture direction
+supersedes the earlier future plan for a mandatory current-estimate consistency gate:
+Nestbox's current fit must not decide whether later measurements enter or how they
+are labelled. The scene application exposes conditional posterior alternatives and
+best-effort downstream progress without such a gate.
