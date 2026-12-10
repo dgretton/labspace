@@ -32,7 +32,7 @@ import pairing
 
 POLICY = {
     "move_request_max_age_ms": 5000,  # a Move press older than this is dropped quietly
-    "min_commands_for_fit": 3,
+    "min_commands_for_fit": 1,  # always report: fit from the first admitted view; state says how weak it is
     "initial_fraction": (0.15, 0.85),  # initial poses span this fraction of each bound
     "grid": (5, 5, 4),  # candidate grid inside the bounds
     "view_sigma_m": 0.015,  # per-view effective point sigma used ONLY to rank proposals
@@ -537,6 +537,7 @@ class Conductor:
                 source_ids=est["source_ids"],
                 note="T_target_source = T_quest_armbase (arm command frame -> headset local-floor of `reference`)",
             )
+            out["constraint"] = _constraint_note(out)
             est = out
             self.estimate, self.fit_error = est, None
             if self.proposal and not self.proposal["why"].startswith("initial"):
@@ -570,6 +571,18 @@ class Conductor:
                 "admitted_rows": len(self.rows),
                 "reach": {"A": self.reach.A.tolist(), "b": self.reach.b.tolist()},
             }
+
+
+def _constraint_note(est):
+    """Plain-language state of the fit. Always reported; consumers decide what to do with a weak fit."""
+    n = est["commands"]
+    if est.get("nullity"):
+        return f"{n} pose(s): underdetermined (nullity {est['nullity']}); provisional"
+    if n < 3:
+        return f"{n} pose(s): poorly constrained, mostly by the hand model; provisional"
+    if n < 5:
+        return f"{n} poses: weakly constrained; improving"
+    return f"{n} poses: model-limited (uncalibrated arm model)"
 
 
 def nominal(resource=None, cad=None, config=None):
