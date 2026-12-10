@@ -4,6 +4,19 @@ Dana's back-and-forth: propose an arm pose → the wearer presses **Move** in th
 move request is sent → the wearer confirms completion and presses **Ready** → admitted hand-fiducial rows arrive → Nestbox
 re-solves `T_quest_armbase`. Refitting is implicit: `GET /state` always returns the latest fit.
 
+The first admitted view now yields a best-effort fit in its own reference. Each
+estimate reports a plain-language `constraint`, actual solver status, iteration,
+stop reason and unknown optimization-error bound. A small view count is labelled
+poorly/weakly constrained; more views still leave an uncalibrated model. The
+consumer decides how to use it; no three-command admission barrier remains.
+
+The current proposal optionally includes `predicted_grip_quest_m`, computed from
+the existing angled-mount CAD grip point through the same nominal kinematic pose
+as the predicted hand joints. `grip_prediction` binds the CAD hash and estimate
+revision and declares uncertainty unavailable. This is a display prediction, not
+an observed gripper position. No dock geometry is imported into the conductor,
+and its candidate generation, ranking and command policy are unchanged.
+
 ```sh
 # dry run (the arm never moves); point it at the arm-view run directory being written
 python3 demo/arm-conductor/server.py --arm-view-run /path/to/arm-view-run --port 18777

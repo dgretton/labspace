@@ -48,6 +48,59 @@ def move(c, sim):
     return c.request_move(c.proposal["id"], t, sim.send)["command"]
 
 
+def test_first_view_reports_and_grip_is_current_proposal_display_only():
+    c, sim = make()
+    cmd = move(c, sim)  # Pure SimArmView, never a device command.
+    rows = sim.drain()
+    for row in rows:
+        row["conductor_command"] = {"id": cmd["id"]}
+    c.ingest(rows)
+    estimate = c.refit_once()
+    assert estimate is not None and estimate["commands"] == 1
+    assert estimate["reference"] == sim.reference
+    assert "poorly constrained" in estimate["constraint"]
+    assert estimate["optimization_error_bound"] is None
+    assert estimate["stop_reason"]
+    proposal, commands, original_rows = (
+        deepcopy(c.proposal),
+        deepcopy(c.commands),
+        deepcopy(c.rows),
+    )
+    state = c.state()
+    xyz = proposal["xyz_m"]
+    q = conductor.generate.inverse(xyz, c.model["firmware_ik"])
+    pose = (
+        np.array(estimate["T_target_source"])
+        @ conductor.generate.forward(q, c.model["physical_fk"])
+        @ np.array(c.model["T_tool_hand"])
+    )
+    expected = pose @ [*c.model["grip_point_arm_mount_cad_m"], 1]
+    np.testing.assert_allclose(
+        state["proposal"]["predicted_grip_quest_m"], expected[:3]
+    )
+    assert (
+        state["proposal"]["grip_prediction"]["estimate_revision"]
+        == estimate["revision"]
+    )
+    assert state["proposal"]["grip_prediction"]["uncertainty_status"] == "unavailable"
+    assert (c.proposal, c.commands, c.rows) == (proposal, commands, original_rows)
+    # The marker is optional for callers that have no declared grip geometry.
+    del c.model["grip_point_arm_mount_cad_m"]
+    assert "predicted_grip_quest_m" not in c.state()["proposal"]
+
+
+def test_custom_cad_without_grip_keeps_hand_model(tmp_path):
+    cad = json.loads(
+        (HERE.parent / "lab-transfer/nominal-arm-hand-20261205.json").read_bytes()
+    )
+    del cad["grip_point_arm_mount_cad_m"]
+    path = tmp_path / "cad-without-grip.json"
+    path.write_text(json.dumps(cad))
+    _, model, template, _ = conductor.nominal(cad=path)
+    assert "grip_point_arm_mount_cad_m" not in model
+    assert len(template["points"]) == 25
+
+
 def test_restart_and_exhausted_proposal():
     a, sa = make()
     b, sb = make()

@@ -14,6 +14,42 @@ python demo/lab-view/server.py \
   --output NEW-RUN --port 18778
 ```
 
+The [declared dock resource](../../lab_geometry/README.md) is drawn once a deck
+estimate is available: gold bottom outline, cyan coupling-plane cue, orange
+wings/door arrow, green upward slope cue and pink lower/upper pickup markers.
+It follows the **same deck display drift** as the wireframe. The label includes
+the integer track/position; seating is visibly **UNVERIFIED**. Defaults are
+track **38**, position **1** (front), with a zero seating correction. Override at
+startup, for example:
+
+```sh
+python demo/lab-view/server.py --config vantage/resources/vantage-20261207-conditional.json --output NEW-RUN --dock-track 38 --dock-position 1 --dock-seat-offset-mm 0 20 0
+```
+
+The three corrections are **RIGHT UP FRONT**, in millimetres. This example lifts
+the nominal bottom by 20 mm; it is not a measured offset. The carrier anchor and
+seating remain explicit placeholders for local visual correction. CAD +Y points
+toward the wings/door; leveling its bottom yields the approximately 5° upward
+coupling direction cue toward Vantage +Z/front. Exact coupling height is unknown;
+the 35 mm cue height is illustrative. See the resource documentation for the
+coordinate arithmetic and limits. `dock-display.json` records this run's display
+parameters; the numerical `resource-config.json` is unchanged. Restoration of deck
+inputs does not import or silently adopt a previous run's dock display settings.
+
+With an arm estimate, a pink **Predicted grip (nominal; not measured)** marker uses
+the conductor's current proposal, existing nominal kinematics and angled arm-mount
+CAD grip point. It follows the arm display drift, retains the fit revision, and
+has no claimed physical-accuracy covariance. The dock never enters a solve, move
+or proposal ranking. Seeing these markers overlap does not authorize motion.
+
+The conductor now fits from the first admitted view. Finite, correctly bound
+INITIALIZED/ITERATING/STOPPED/FAILED arm poses with nullity zero are displayed with
+their actual status and a **provisional; optimization error unknown** label;
+STATIONARY output retains its actual status and constraint note. Conditional
+covariance does not include unknown optimization error. Underdetermined results
+remain visible as status/nullity text but are not drawn as a unique arm pose.
+Malformed transforms, wrong references and unavailable/stale replies remain hidden.
+
 To offer deck measurements from a previous run after restarting the page server:
 
 ```sh

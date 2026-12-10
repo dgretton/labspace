@@ -215,7 +215,7 @@ own motion is outside this transfer plan; it must be in the agreed stationary
 state during RoArm operations. A whole-machine CAD model and synchronization
 framework are not prerequisites for the first point-capture milestone.
 
-The new [nominal geometry](nominal-geometry-20261203.json) and
+The new [nominal geometry](../../lab_geometry/resources/dock.json) and
 [material assessment](MATERIALS.md#december-3-late-additions-mounting-sites-and-pickup-geometry)
 record the dock's bottom face and approximate lower/held ball configurations in
 one CAD frame. The lower ball lies below and beyond the door-side edge; those

@@ -28,7 +28,7 @@ export class ConductorLink {
   const s=this.state,p=s?.proposal,e=s?.estimate;
   return [`${s?(s.live?'LIVE':'DRY RUN'):'MODE UNKNOWN'} · ${this.fresh()?'conductor connected':'conductor unreachable / stale'}`,
    `${p?.why??'Waiting for proposal'}${Array.isArray(p?.xyz_m)?` · xyz ${p.xyz_m.map(v=>Number(v).toFixed(3)).join(', ')} m`:''}`,
-   `${s?.commands?.length??0} commands · ${e?`${e.status} · ${(e.rms_m*1000).toFixed(1)} mm RMS · ${e.views} views`:'waiting for fit'}`,
+   `${s?.commands?.length??0} commands · ${e?`${e.status} · ${(e.rms_m*1000).toFixed(1)} mm RMS · ${e.views} views${e.constraint?` · ${e.constraint}`:''}`:'waiting for fit'}`,
    this.uncertain?'UNKNOWN REQUEST OUTCOME — inspect locally; no replay':s?.fit_error?`Fit stale: ${s.fit_error}`:this.error??'Model prediction; physical accuracy unavailable'];
  }
 }

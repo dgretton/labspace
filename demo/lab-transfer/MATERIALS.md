@@ -135,7 +135,7 @@ unspecified origins. Their side-view screenshot shows the tilted geometry but
 does not resolve those origins. Keep those earlier values as history; do not
 reverse-engineer a transform between them or mix them with the assembly values.
 
-[nominal-geometry-20261203.json](nominal-geometry-20261203.json) records the six
+[../../lab_geometry/resources/dock.json](../../lab_geometry/resources/dock.json) records the six
 readouts in metres with screenshot hashes and both transform directions. The
 derived `dock_bottom` origin is (0.112, 14.154, -61.859) mm in CAD. Its +X follows
 CAD +X; +Y lies in the face toward the door; +Z is X cross Y toward CAD +Z. Thus

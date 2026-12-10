@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {Drift,rigid,point,polyhedron,armGeometry,priorMarker,uncertaintyAt,boundEstimate} from './display.mjs';
+import {Drift,rigid,point,polyhedron,armGeometry,priorMarker,uncertaintyAt,boundEstimate,estimateLabel,displayPoint} from './display.mjs';
 const I=[[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]],T=[[0,-1,0,3],[1,0,0,-2],[0,0,1,5],[0,0,0,1]];
 const d=new Drift();d.update(I,'ref',0);assert.deepEqual(d.update(T,'ref',10),I);const half=d.at(2010);assert.ok(Math.abs(half[0][0]-Math.SQRT1_2)<1e-12);assert.equal(half[0][3],1.5);assert.ok(rigid(half));assert.ok(d.at(4010).flat().every((v,i)=>Math.abs(v-T.flat()[i])<1e-12));
 assert.deepEqual(d.update(I,'new-reference',4011),I,'different frames never interpolate');
@@ -15,3 +15,14 @@ const shift=[20,-10,7],S=[[0,-7,-10],[7,0,-20],[10,20,0]],A=Array.from({length:6
 const shifted=A.map(r=>A.map(s=>r.reduce((v,x,i)=>v+x*s[i]*.0001,0))),q=[.5,.3,-.2];assert.ok(Math.abs(uncertaintyAt(C,q)-uncertaintyAt(shifted,q.map((v,i)=>v+shift[i])))<1e-11);
 const ref={id:'a',generation:0,type:'local-floor'},e={T_target_source:T,session:'s',reference:ref,status:'STATIONARY',nullity:0};assert.ok(boundEstimate(e,'s',ref));assert.ok(!boundEstimate({...e,reference:undefined},'s',ref));assert.ok(!boundEstimate(e,'s',{...ref,generation:1}));
 console.log('Display: rigid slerp/lerp, frame change, steep transforms, box/tetra reach, open region refusal, prior and covariance-origin invariance pass');
+for(const status of ['INITIALIZED','ITERATING','STOPPED','FAILED']){
+ const provisional={...e,status,constraint:'1 pose(s): poorly constrained; provisional'};
+ assert.ok(boundEstimate(provisional,'s',ref));assert.match(estimateLabel(provisional),/provisional; optimization error unknown/);
+ assert.ok(!boundEstimate({...provisional,nullity:1},'s',ref));
+ assert.ok(!boundEstimate({...provisional,T_target_source:[[1,0,0,NaN],[0,1,0,0],[0,0,1,0],[0,0,0,1]]},'s',ref));
+}
+assert.ok(!boundEstimate({...e,status:'EMPTY'},'s',ref));
+assert.ok(displayPoint(point(T,q),T,I).every((v,i)=>Math.abs(v-q[i])<1e-14));
+assert.ok(displayPoint(point(T,q),T,half).every((v,i)=>Math.abs(v-point(half,q)[i])<1e-14));
+assert.equal(displayPoint([NaN,0,0],T,I),null);
+console.log('Finite provisional output stays visible with actual state; nullity/binding/rigid validity remain explicit; grip follows display-only drift');

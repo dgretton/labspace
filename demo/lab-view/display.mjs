@@ -77,4 +77,23 @@ export function priorMarker(wire,T){
  const p=wire?.points_local_m?.box_FBR;if(!finite3(p)||!rigid(T))return {geometry:[],markers:[]};
  const q=point(T,[p[0],p[1],p[2]+.4]);return {geometry:[crosses([q],[.4,.5,.5,1],.035)],markers:[{point_m:q,label:'arm base guess (display only)'}]};
 }
-export function boundEstimate(e,session,reference){return e?.session===session&&e.reference?.id===reference.id&&e.reference?.generation===reference.generation&&e.reference?.type===reference.type&&e.nullity===0&&['STATIONARY','STOPPED'].includes(e.status)&&rigid(e.T_target_source);}
+export function boundEstimate(e,session,reference){return e?.session===session&&e.reference?.id===reference.id&&e.reference?.generation===reference.generation&&e.reference?.type===reference.type&&e.nullity===0&&['INITIALIZED','ITERATING','STATIONARY','STOPPED','FAILED'].includes(e.status)&&rigid(e.T_target_source);}
+export function estimateLabel(e){return `${e.status}${e.status==='STATIONARY'?'':' · provisional; optimization error unknown'}${e.constraint?` · ${e.constraint}`:''}`;}
+export function displayPoint(q,original,display){
+ if(!finite3(q)||!rigid(original)||!rigid(display))return null;
+ const p=original.slice(0,3).map(r=>r[3]),local=[0,1,2].map(i=>original.slice(0,3).reduce((v,r,k)=>v+r[i]*(q[k]-p[k]),0));
+ return point(display,local);
+}
+export function dockGeometry(d,T){
+ const empty={geometry:[],markers:[]};
+ if(d?.format!=='labspace-declared-dock-display-v1'||!rigid(T)||!rigid(d.T_vantage_dock_bottom)||d.accepted_for_motion!==false)return empty;
+ for(const [key,n] of [['outline_vantage_m',4],['coupling_cue_vantage_m',4],['wings_arrow_vantage_m',2],['slope_arrow_vantage_m',2]])if(!Array.isArray(d[key])||d[key].length!==n||!d[key].every(finite3))return empty;
+ const pickups=Object.entries(d.pickup_points_vantage_m??{});if(pickups.length!==2||!pickups.every(([,p])=>finite3(p)))return empty;
+ const P=p=>point(T,p),closed=rows=>rows.flatMap((p,i)=>line(P(p),P(rows[(i+1)%rows.length])));
+ const arrow=([a,b])=>{const v=b.map((x,i)=>x-a[i]),n=norm(v);return n<1e-8?[]:[...line(P(a),P(b)),...[-1,1].flatMap(s=>line(P(b),P(b.map((x,i)=>x-v[i]*.012/n+(i===0?s*.008:0)))))];};
+ return {geometry:[{color:[1,.75,.2,1],vertices:closed(d.outline_vantage_m)},{color:[.25,.9,.9,1],vertices:closed(d.coupling_cue_vantage_m)},{color:[1,.5,.1,1],vertices:arrow(d.wings_arrow_vantage_m)},{color:[.25,1,.65,1],vertices:arrow(d.slope_arrow_vantage_m)},crosses(pickups.map(([,p])=>P(p)),[1,.4,.9,1],.007)],markers:[
+  {point_m:P(d.T_vantage_dock_bottom.slice(0,3).map(r=>r[3])),label:d.label},
+  {point_m:P(d.wings_arrow_vantage_m[1]),label:'wings / door →; seating UNVERIFIED'},
+  {point_m:P(d.slope_arrow_vantage_m[1]),label:'coupling slope cue ↑ toward door (nominal)'},
+  ...pickups.map(([name,p])=>({point_m:P(p),label:`${name} pickup (declared)`}))]};
+}

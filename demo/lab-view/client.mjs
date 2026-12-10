@@ -7,7 +7,7 @@ import {overview,wireGeometry,describe,current,describeAssignment} from './resou
 import {ArmWindow} from './arm-window.mjs';
 import {MeasurementAccept} from './measurement-accept.mjs';
 import {ConductorLink} from './conductor-link.mjs';
-import {Drift,armGeometry,priorMarker,boundEstimate,finite3,point,uncertaintyAt,crosses,rigid} from './display.mjs';
+import {Drift,armGeometry,priorMarker,boundEstimate,finite3,point,uncertaintyAt,crosses,rigid,dockGeometry,displayPoint,estimateLabel} from './display.mjs';
 const conductor=new ConductorLink(),deckDrift=new Drift(),armDrift=new Drift();
 let models,armGate,conductorTimer,armMissing=false,lastGateReason=null,commandRequest=null,dispatching=false,contextChanging=false,resetPending=false,contextRevision=0,audioContext=null,confirmation=null,measurementPose=null,measurementAt=-Infinity;
 const acceptGesture=new MeasurementAccept();
@@ -137,6 +137,7 @@ function overlays(now){
   const T=deckDrift.update(result.T_quest_vantage,key,now);
   geometry.push(...wireGeometry(resource.wire,{...result,T_quest_vantage:T},info.session,reference));
   const prior=priorMarker(resource.wire,T);geometry.push(...prior.geometry);markers.push(...prior.markers);
+  const dock=dockGeometry(models.dock,T);geometry.push(...dock.geometry);markers.push(...dock.markers);
  }else deckDrift.clear();
  const s=conductor.state,e=s?.estimate;
  let armStatus='Arm fit unavailable';
@@ -145,14 +146,14 @@ function overlays(now){
   // Ghost follows the same display interpolation as its arm frame. The exact
   // unsmoothed estimate, proposal and raw observations are never mutated.
   const ghost=s.proposal?.predicted_joints_quest_m;
-  const mapped=ghost&&Object.values(ghost).length===25&&Object.values(ghost).every(finite3)&&Object.fromEntries(Object.entries(ghost).map(([n,q])=>{
-   const p=e.T_target_source.slice(0,3).map(r=>r[3]);
-   const local=[0,1,2].map(i=>e.T_target_source.slice(0,3).reduce((v,r,k)=>v+r[i]*(q[k]-p[k]),0));return [n,point(T,local)];
-  }));
+  const mapped=ghost&&Object.values(ghost).length===25&&Object.values(ghost).every(finite3)&&Object.fromEntries(Object.entries(ghost).map(([n,q])=>[n,displayPoint(q,e.T_target_source,T)]));
   const a=armGeometry(T,s.reach,mapped,s.proposal?.why);geometry.push(...a.geometry);markers.push(...a.markers);
+  markers.push({point_m:point(T,[0,0,0]),label:`Arm: ${estimateLabel(e)}`});
+  const grip=s.proposal?.grip_prediction?.estimate_revision===e.revision&&displayPoint(s.proposal?.predicted_grip_quest_m,e.T_target_source,T);
+  if(grip){geometry.push(crosses([grip],[1,.45,.9,1],.012));markers.push({point_m:grip,label:'Predicted grip (nominal; not measured)'});}
   const sigmas=(a.poly?.vertices??[[0,0,0]]).map(p=>uncertaintyAt(e.conditional_covariance,point(e.T_target_source,p)));
-  armStatus=sigmas.every(x=>x!==null)?`Conditional ${a.poly?'reach-vertex':'arm-origin'} sd ${(Math.sqrt(sigmas.reduce((v,x)=>v+x*x,0)/sigmas.length)*1000).toFixed(1)} mm/axis; physical accuracy unknown`:'Conditional ROI uncertainty unavailable';
- }else{armDrift.clear();if(e)armStatus=s?.fit_error?'Arm fit stale':!conductor.fresh()?'Arm fit stale / conductor unreachable':'Arm fit lacks current session/reference binding';}
+  armStatus=estimateLabel(e)+' · '+(sigmas.every(x=>x!==null)?`Conditional ${a.poly?'reach-vertex':'arm-origin'} sd ${(Math.sqrt(sigmas.reduce((v,x)=>v+x*x,0)/sigmas.length)*1000).toFixed(1)} mm/axis; physical accuracy unknown`:'Conditional ROI uncertainty unavailable');
+ }else{armDrift.clear();if(e)armStatus=s?.fit_error?'Arm fit stale':!conductor.fresh()?'Arm fit stale / conductor unreachable':e.nullity>0?`${e.status} · underdetermined (nullity ${e.nullity}); pose not drawn`:'Arm fit lacks current session/reference binding or finite rigid pose';}
  $('armUncertainty').textContent=armStatus;return {geometry,markers,armStatus};
 }
 function tick(t,frame){

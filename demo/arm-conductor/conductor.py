@@ -32,7 +32,7 @@ import pairing
 
 POLICY = {
     "move_request_max_age_ms": 5000,  # a Move press older than this is dropped quietly
-    "min_commands_for_fit": 3,
+    "min_commands_for_fit": 1,  # always report: fit from the first admitted view; state says how weak it is
     "initial_fraction": (0.15, 0.85),  # initial poses span this fraction of each bound
     "grid": (5, 5, 4),  # candidate grid inside the bounds
     "view_sigma_m": 0.015,  # per-view effective point sigma used ONLY to rank proposals
@@ -526,6 +526,8 @@ class Conductor:
                     "rms_m",
                     "pair_count",
                     "iterations",
+                    "stop_reason",
+                    "optimization_error_bound",
                 )
             }
             out.update(
@@ -537,6 +539,7 @@ class Conductor:
                 source_ids=est["source_ids"],
                 note="T_target_source = T_quest_armbase (arm command frame -> headset local-floor of `reference`)",
             )
+            out["constraint"] = _constraint_note(out)
             est = out
             self.estimate, self.fit_error = est, None
             if self.proposal and not self.proposal["why"].startswith("initial"):
@@ -559,6 +562,18 @@ class Conductor:
                 prop["predicted_joints_quest_m"] = dict(
                     zip(self.template["names"], pts.tolist())
                 )
+                grip = self.model.get("grip_point_arm_mount_cad_m")
+                if grip is not None:
+                    pose = T @ pairing.expected_pose(prop["xyz_m"], self.model)
+                    prop["predicted_grip_quest_m"] = (
+                        pose[:3, :3] @ np.asarray(grip) + pose[:3, 3]
+                    ).tolist()
+                    prop["grip_prediction"] = {
+                        "status": "nominal uncalibrated model; display only, not observed gripper position",
+                        "cad_sha256": self.template["provenance"]["cad_sha256"],
+                        "estimate_revision": self.estimate.get("revision"),
+                        "uncertainty_status": "unavailable",
+                    }
             return {
                 "format": "labspace-arm-conductor-state-v1",
                 "instance": self.instance,
@@ -572,21 +587,42 @@ class Conductor:
             }
 
 
+def _constraint_note(est):
+    """Plain-language state of the fit. Always reported; consumers decide what to do with a weak fit."""
+    n = est["commands"]
+    if est.get("nullity"):
+        return f"{n} pose(s): underdetermined (nullity {est['nullity']}); provisional"
+    if n < 3:
+        return f"{n} pose(s): poorly constrained, mostly by the hand model; provisional"
+    if n < 5:
+        return f"{n} poses: weakly constrained; improving"
+    return f"{n} poses: model-limited (uncalibrated arm model)"
+
+
 def nominal(resource=None, cad=None, config=None):
     """The current rough model: arm-synthetic example config + empirical template (Dana: fine for testing)."""
     config, _ = generate.read(
         Path(config) if config else generate.HERE / "example.json"
     )
+    cad_path = (
+        Path(cad)
+        if cad
+        else generate.ROOT / "demo/lab-transfer/nominal-arm-hand-20261205.json"
+    )
     template = generate.prepare_template(
         Path(resource)
         if resource
         else generate.ROOT / "vantage/resources/vantage-20261207-conditional.json",
-        Path(cad)
-        if cad
-        else generate.ROOT / "demo/lab-transfer/nominal-arm-hand-20261205.json",
+        cad_path,
     )
     model = {
         k: copy.deepcopy(config[k])
         for k in ["firmware_ik", "physical_fk", "T_tool_hand"]
     }
+    cad_geometry, cad_hash = generate.read(cad_path)
+    if cad_hash != template["provenance"]["cad_sha256"]:
+        raise ValueError("CAD resource changed during model preparation")
+    grip = cad_geometry.get("grip_point_arm_mount_cad_m")
+    if grip is not None:
+        model["grip_point_arm_mount_cad_m"] = generate.array(grip, (3,)).tolist()
     return config, model, template, copy.deepcopy(config["noise"])

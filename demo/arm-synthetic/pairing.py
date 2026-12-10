@@ -20,12 +20,17 @@ def skew(p):
     return np.array([[0, -z, y], [z, 0, -x], [-y, x, 0]])
 
 
-def expectation(command, model, template):
-    """The model outputs arm-frame points, never a VR alignment or grip target."""
+def expected_pose(command, model):
+    """Pure nominal arm-base <- angled-mount CAD pose; no motion/effect."""
     q = generate.inverse(command, model["firmware_ik"])
-    pose = generate.forward(q, model["physical_fk"]) @ generate.transform(
+    return generate.forward(q, model["physical_fk"]) @ generate.transform(
         model["T_tool_hand"]
     )
+
+
+def expectation(command, model, template):
+    """The model outputs arm-frame points, never a VR alignment or grip target."""
+    pose = expected_pose(command, model)
     return template["points"] @ pose[:3, :3].T + pose[:3, 3]
 
 

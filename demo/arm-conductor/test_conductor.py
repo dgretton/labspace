@@ -99,10 +99,14 @@ def edge_cases():
     p = c.state()["proposal"]
     c.request_move(p["id"], sim.now() - 3456.0, sim.send)
     c.ingest(sim.drain())
-    assert c.refit_once() is None  # only 1 command in the new frame: no new fit
+    est1 = (
+        c.refit_once()
+    )  # always report: one view in the new frame already yields a provisional fit
+    assert est1 and est1["reference"]["id"] == "new-reference" and est1["commands"] == 1
+    assert est1["constraint"].startswith("1 pose(s)"), est1["constraint"]
     assert (
-        c.state()["estimate"]["reference"]["id"] == "sim-reference"
-    )  # old fit keeps its OWN binding
+        c.state()["estimate"]["reference"]["id"] == "new-reference"
+    )  # the new fit carries its OWN binding; old-frame rows are not mixed in
     # skip refuses while a move is in flight
     c.in_flight = True
     before = c.state()["proposal"]["id"]

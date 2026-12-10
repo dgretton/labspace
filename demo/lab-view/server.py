@@ -22,6 +22,9 @@ VANTAGE = ROOT / "vantage"
 ARM = WEB.parent / "arm-view"
 sys.path.insert(0, str(VANTAGE))
 sys.path.insert(0, str(WEB))
+sys.path.insert(0, str(ROOT))
+from lab_geometry.dock import declared_dock
+
 spec = importlib.util.spec_from_file_location("vantage_server", VANTAGE / "server.py")
 vantage = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(vantage)
@@ -30,11 +33,22 @@ spec.loader.exec_module(vantage)
 class Session(vantage.Session):
     MAX_DURATION = 43200  # New combined page only; original viewers keep their limits.
 
-    def __init__(self, *args, restore_from=None, **kwargs):
+    def __init__(
+        self,
+        *args,
+        restore_from=None,
+        dock_track=38,
+        dock_position=1,
+        dock_seat_offset_m=(0, 0, 0),
+        **kwargs,
+    ):
         # Verification precedes output creation and worker startup. The source is
         # never opened as a writable Session or as a command history.
         from restore_source import load_source
 
+        dock = declared_dock(
+            track=dock_track, position=dock_position, seat_offset_m=dock_seat_offset_m
+        )
         source = (
             load_source(restore_from, kwargs["config"], Session, vantage)
             if restore_from is not None
@@ -65,8 +79,14 @@ class Session(vantage.Session):
         self.models = {
             "hand_fiducial": json.loads(raw),
             "hand_fiducial_sha256": hashlib.sha256(raw).hexdigest(),
+            "dock": dock,
         }
-        (self.output / "hand_fiducial-policy.json").write_bytes(raw)
+        try:
+            (self.output / "hand_fiducial-policy.json").write_bytes(raw)
+            (self.output / "dock-display.json").write_bytes(vantage.base.encoded(dock))
+        except BaseException:
+            self.close()
+            raise
 
     def info(self):
         with self.lock:
@@ -648,6 +668,16 @@ def main():
     p.add_argument("--seconds", type=int, default=43200)
     p.add_argument("--prepare-seconds", type=int, default=600)
     p.add_argument("--port", type=int, default=18778)
+    p.add_argument("--dock-track", type=int, default=38)
+    p.add_argument("--dock-position", type=int, default=1, help="1=front; 5=rear")
+    p.add_argument(
+        "--dock-seat-offset-mm",
+        type=float,
+        nargs=3,
+        default=(0, 0, 0),
+        metavar=("RIGHT", "UP", "FRONT"),
+        help="Unverified display correction from carrier seat to dock bottom",
+    )
     a = p.parse_args()
     if a.restore_from and len(a.restore_from) != 1:
         p.error("Specify --restore-from once, with one previous run directory")
@@ -658,6 +688,9 @@ def main():
             a.prepare_seconds,
             config=a.config,
             restore_from=a.restore_from[0] if a.restore_from else None,
+            dock_track=a.dock_track,
+            dock_position=a.dock_position,
+            dock_seat_offset_m=[v / 1000 for v in a.dock_seat_offset_mm],
         )
     except (ValueError, OSError) as exc:
         p.error(f"Restore/start refused: {exc}")

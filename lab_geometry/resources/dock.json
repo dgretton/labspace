@@ -1,5 +1,5 @@
 {
-  "format": "labspace-nominal-dock-geometry-v1",
+  "format": "labspace-declared-dock-v1",
   "status": "approximate_design_reference_only",
   "uncertainty_status": "unavailable",
   "covariance": null,
@@ -187,10 +187,70 @@
     "sha256": "2276a2469a68fb86c3a968ce31223e15829b9c6288d5ec5254a0a6d62d1a4e25"
   },
   "supersession": "Earlier held/lowered mate-connector screenshots use unspecified origins; retained as history, not combined or inverted here.",
-  "runtime_use": "Reference only. No collector, fitter or arm controller loads this file automatically.",
+  "runtime_use": "Currently display only: no factor, observation, command or motion target. Future Labspace inference must explicitly model this approximate declared geometry and its unresolved seating.",
   "separate_hand_reference": {
-    "path": "nominal-solo-rig-20261203.json",
+    "path": "../../demo/lab-transfer/nominal-solo-rig-20261203.json",
     "T_cad_solo_cad": null,
     "status": "Separate source frame. No supplied transform, automatic join or hand template in this pickup frame."
+  },
+  "carrier_grid": {
+    "anchor_track": 17,
+    "anchor_position": 1,
+    "anchor_vantage_m": [
+      0.64,
+      0.093,
+      -0.235
+    ],
+    "track_pitch_m": 0.0225,
+    "position_pitch_m": 0.096,
+    "anchor_status": "UNVERIFIED display placeholder near the declared deck front centre; not a measured carrier seat or calibrated track-17 origin.",
+    "directions": "Increasing track is Vantage +x_right; increasing position is Vantage -z_front, same grid transfer as hand-fiducial sites.",
+    "translation_source": {
+      "path": "../../vantage/resources/vantage-20261207-conditional.json",
+      "sha256": "6d7ce01c5fbeb85564c287168228c2c399b9b81c2cdb40bf8067ecc143c0726b",
+      "scope": "Track/position translation differences only; does not supply this placeholder carrier-seat anchor."
+    }
+  },
+  "default_placement": {
+    "track": 38,
+    "position": 1,
+    "seat_offset_vantage_m": [
+      0,
+      0,
+      0
+    ],
+    "status": "UNVERIFIED seating height and in-plane offset; zero is a placeholder, not a measured identity relation."
+  },
+  "T_carrier_dock_bottom_rotation": [
+    [
+      -1,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      1
+    ],
+    [
+      0,
+      1,
+      0
+    ]
+  ],
+  "wings_direction_dock_bottom": [
+    0,
+    1,
+    0
+  ],
+  "coupling_slope": {
+    "rise_toward_positive_dock_y_deg": 4.999564546474327,
+    "cue_height_m": 0.035,
+    "status": "Nominal slope-direction cue: CAD-horizontal reference after leveling the bottom. The coupling-plane exact height/orientation is not dimensioned by these screenshots; cue height is illustrative.",
+    "evidence": "Right-view axes and corner 1 vs 2 readouts show CAD +Y toward wings; bottom Z decreases 7.484 mm over +85.550 mm Y. Leveling that bottom gives a positive approximately 5 degree rise toward wings/door.",
+    "source": {
+      "path": "lab-cad-20261203/dock-side-view-onshape.png",
+      "sha256": "fdf1645089ff3bb783d1476e74be87b6615b4b35c7b7516de3bbadaf9671dc86"
+    }
   }
 }
