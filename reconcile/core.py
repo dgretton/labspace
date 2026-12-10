@@ -91,6 +91,7 @@ class Reconciler:
         self._attempts = {entity: set() for entity in self._states}
         self._prompted = set()
         self._plans = []
+        self._claims = {entity: {} for entity in self._states}
         self._journal = journal
         if journal is not None:
             journal.bind(self._declaration)
@@ -246,6 +247,7 @@ class Reconciler:
             waiting_for=["fresh observation"],
             committed_claim=None,
         )
+        self._claims[entity].clear()
 
     def _claim(self, event, entity):
         if set(event) != {"id", "kind", "entity", "context", "sources", "candidates"}:
@@ -276,44 +278,62 @@ class Reconciler:
         complete = set(candidates) == set(spec["options"])
         if not complete:
             waiting.add("evaluate remaining declared options")
+        self._claims[entity][event["id"]] = (tuple(passed), tuple(waiting), complete)
+        # Re-derive from the active claim set. A first commit is not a vote, and
+        # a later agreeing claim cannot erase a retained contradictory claim.
+        summaries = self._claims[entity]
+        supported = sorted({p for values, _, _ in summaries.values() for p in values})
+        combined_waiting = {w for _, waits, _ in summaries.values() for w in waits}
+        all_complete = all(c for _, _, c in summaries.values())
+        any_unmatched = any(
+            c and not waits and not values for values, waits, c in summaries.values()
+        )
         state["evidence"].append(event["id"])
-        state["waiting_for"] = sorted(waiting)
-        if complete and not waiting and len(passed) == 1:
-            option = passed[0]
-            if state["committed_claim"] is not None and state["option"] not in (
-                None,
-                option,
-            ):
-                state.update(
-                    status="conflicting",
-                    reason="new claim contradicts committed option",
-                )
-                self._plan(event, entity, "hold", state["reason"])
-            else:
-                previous = state["committed_claim"]
-                state.update(
-                    status="confirmed",
-                    option=option,
-                    committed_claim=event["id"],
-                    reason="one declared option passed every required gate",
-                )
+        state["waiting_for"] = sorted(combined_waiting)
+        if (
+            all_complete
+            and not combined_waiting
+            and len(supported) == 1
+            and not any_unmatched
+        ):
+            option = supported[0]
+            previous = state["committed_claim"]
+            representative = min(summaries)
+            state.update(
+                status="confirmed",
+                option=option,
+                committed_claim=representative,
+                reason="active claims support one option with every required gate",
+            )
+            if previous != representative:
                 self._plan(
                     event,
                     entity,
                     "commit",
                     state["reason"],
-                    claim=event["id"],
+                    claim=representative,
                     option=option,
                     supersedes=previous,
                 )
         else:
             unmatched = complete and not waiting and not passed
+            previous = state["committed_claim"]
+            if previous is not None:
+                self._plan(
+                    event,
+                    entity,
+                    "retract",
+                    "active claim set no longer confirms one option",
+                    claim=previous,
+                )
             state.update(
                 status="conflicting"
-                if unmatched or len(passed) > 1
+                if any_unmatched or len(supported) > 1
                 else "hypothesised",
-                reason="no declared option passes"
-                if unmatched
+                option=None,
+                committed_claim=None,
+                reason="active claims disagree or match no declared option"
+                if any_unmatched or len(supported) > 1
                 else "unresolved candidate gates",
             )
             self._plan(event, entity, "hold", state["reason"])

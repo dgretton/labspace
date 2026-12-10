@@ -1,4 +1,13 @@
-# Reconciliation core skeleton
+# Independent reconciliation
+
+**December 10 direction and implementation:** [posterior reconciliation](POSTERIOR.md)
+now supplies independent generative inference, provisional interpretations and a
+one-way Nestbox selection adapter. It does not require agreement with Nestbox's
+current fit. Ambiguity and late unrelated inputs do not prevent best-effort progress.
+This supersedes the older mandatory-consistency-gate plan below. The remaining
+sections describe the existing gate-event reducer and its historical integration.
+
+## Gate-event component
 
 This package owns declared options, immutable input events, revisable beliefs and
 **decision proposals**. It has no Labspace domain imports and executes no action.

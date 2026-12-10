@@ -2,5 +2,6 @@
 
 from .core import Reconciler
 from .journal import Journal
+from .posterior import Posterior, PosteriorReconciler
 
-__all__ = ["Journal", "Reconciler"]
+__all__ = ["Journal", "Posterior", "PosteriorReconciler", "Reconciler"]

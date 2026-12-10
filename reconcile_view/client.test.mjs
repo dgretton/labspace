@@ -133,9 +133,9 @@ if(process.argv[4]){
   assert.match(f.nodes.belief.textContent,/unknown/);
   await f.nodes.enter.onclick();f.nodes.inputs.onclick();f.frame(0);
   assert.ok(f.painted.some(t=>t.includes('Solver STATIONARY')));
-  await poll('pending');f.frame(100);
-  assert.match(f.nodes.estimateState.textContent,/PENDING.*mapped acquisition time/);
-  assert.ok(f.painted.some(t=>t.includes('Calculation PENDING')));
+  await poll('partial');f.frame(100);
+  assert.match(f.nodes.estimateState.textContent,/Solver STATIONARY.*partial selected coverage/);
+  assert.ok(f.painted.some(t=>t.includes('partial selected coverage')));
   await poll('both');assert.match(f.nodes.estimateState.textContent,/0 unconstrained/);
   await poll('outage');assert.match(f.nodes.estimateState.textContent,/withheld/);
   assert.equal(f.nodes.estimateDetails.textContent,'No current calculation details');

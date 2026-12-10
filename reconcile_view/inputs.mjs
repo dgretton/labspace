@@ -76,7 +76,7 @@ export class InputsView {
     if(!e?.configured)return 'Estimate inspection not configured';
     if(!s)return 'Calculation withheld · '+(this.status(now)==='available'?e.reason:this.reason(now));
     if(s.state!=='estimated')return 'Calculation '+s.state.toUpperCase()+(s.waiting_for.length?' · waiting for '+s.waiting_for.join(', '):' · no transform');
-    return 'Solver '+s.solver.status+' · iteration '+s.solver.iteration+' · '+s.solver.nullity+' unconstrained fit modes';
+    return 'Solver '+s.solver.status+' · iteration '+s.solver.iteration+' · '+s.solver.nullity+' unconstrained fit modes'+((s.claim_states.pending||0)+(s.claim_states.invalid||0)>0?' · partial selected coverage':'');
   }
   panel(now){
     const status=this.status(now),s=this.value?.snapshot,selection=s?.selection;

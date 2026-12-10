@@ -1,5 +1,19 @@
 # Reconciliation application adapters
 
+## Independent scene inference (December 10)
+
+[PointSceneModel](point_scene.py) supplies a generative observation model for the
+reusable `reconcile.PosteriorReconciler`, independent of Nestbox. Explicit finite
+conditions retain a posterior; Gaussian translations and shared errors are jointly
+marginalized. The current joint MAP is provisional and available even under ambiguity.
+[PointSceneSelection](point_scene_selection.py) maps it through the existing client
+and leased selector, with no estimate feedback. See [model, usage and limits](../reconcile/POSTERIOR.md).
+
+This is the new B direction. The older site-gate/conservative SiteRuntime profile
+below remains an explicit supported component, not a requirement that the new
+reasoner wait for certainty or pass a current-Nestbox-estimate gate. No live model
+is silently migrated or invented.
+
 ## Numerical placement gates
 
 `DeclaredSiteGates` connects Labspace's hand-fiducial calculations to the generic
@@ -53,11 +67,11 @@ remain alternatives; ambiguity, a joint unmatched result or nonconvergence canno
 declare a particular placement absent or identify which placement is wrong. Site
 configuration warnings and both policies accompany the report.
 
-**Estimator consistency remains unknown.** A supported assignment is a hypothesis,
-never a confirmed placement or commit proposal through this adapter. The next
-integration must bind that gate to a current Nestbox estimate and its exact inputs;
-geometry agreement is not a substitute. This module never supplies a passing
-scripted consistency gate or a physical-confidence percentage.
+**This older gate adapter leaves estimator consistency unknown.** Its hypotheses
+remain unconfirmed through the gate-event reducer. The new posterior path above
+replaces the plan to require agreement with the current Nestbox estimate: independent
+lab reasoning chooses provisional correspondences and may revise them. This module
+does not supply a scripted pass or turn heuristic scores into posterior probabilities.
 
 ## Sources, bounds and current integration limit
 

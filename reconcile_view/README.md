@@ -98,9 +98,12 @@ separately from input read age; neither establishes acquisition recency. This is
 in-memory calculation cache, without a durable private input/result store. A server
 restart reconstructs from the actual authority.
 
-Empty, pending and invalid joins expose their actual reasons without a transform.
-Any pending/invalid selected claim withholds the whole numerical result. Native
-clock-only observations still wait for mapped acquisition time. An estimated result
+Empty, pending and invalid joins with no usable factors expose their reasons without
+a transform. December 10 best-effort estimation uses available supported factors;
+pending/invalid claims no longer block unrelated factors. The desktop/VR status
+labels **partial selected coverage** alongside actual solver status. Native
+clock-only observations still wait for mapped acquisition time, while mapped inputs
+can already solve. An estimated result
 shows solver status, iteration, stop reason and nullity for the fitted variables;
 unobserved declared frames are not thereby observable. `STATIONARY` is not physical
 accuracy, belief confirmation, or a calibrated probability. Counts and fitted-input

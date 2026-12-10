@@ -340,12 +340,19 @@ def test_real_http_solver_pending_restart_permission_and_actual_browser(tmp_path
             native = append(2, native=True, frame_index=1)
             select(writer, [a.id, native.id])
             clock[0] = 4
-            sequence["pending"] = read("/inputs")
+            sequence["partial"] = read("/inputs")
             assert (
                 "mapped acquisition time"
-                in sequence["pending"]["estimate"]["snapshot"]["waiting_for"]
+                in sequence["partial"]["estimate"]["snapshot"]["waiting_for"]
             )
-            assert sequence["pending"]["estimate"]["snapshot"]["solver"] is None
+            assert (
+                sequence["partial"]["estimate"]["snapshot"]["solver"]["status"]
+                == "STATIONARY"
+            )
+            assert (
+                sequence["partial"]["estimate"]["snapshot"]["claim_states"]["pending"]
+                == 1
+            )
             b = append(3, frame_index=1)
             select(writer, [a.id, b.id])
             clock[0] = 6
