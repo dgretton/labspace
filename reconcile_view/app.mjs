@@ -49,8 +49,13 @@ function render(){
     $('inputCounts').textContent=s?(inputStatus==='available'?'Read':'Retained')+': '+s.observations+' observations · '+s.claims+' proposals · '+s.reference_context_count+' reference contexts':'No readable input summary';
     $('inputSelection').textContent=s?.selection?'Retained selection revision '+s.selection.revision+' by '+s.selection.origin+' · '+s.selection.selected_count+' selected · '+s.selection.missing_claim_count+' missing proposals':'No retained selection read';
     $('inputDetails').textContent=s?JSON.stringify(s,null,2):'No retained input details';
+    $('estimateState').textContent=inputs.estimateLine(now);
+    const calculation=inputs.estimate(now);
+    $('estimateDetails').textContent=calculation?JSON.stringify({definition_sha256:v.estimate.definition_sha256,...calculation},null,2):'No current calculation details';
     $('inputs').textContent=inputs.panelOpen?'Show beliefs in XR':'Show inputs in XR';
   }
+  const calculation=inputs.estimate(now);
+  $('estimateAge').textContent=calculation?'Calculated '+Math.floor(calculation.computed_age_seconds+inputs.transit+Math.max(0,(now-inputs.received)/1000))+'s ago · current basis requires age-limited authorized reads':'No current calculation';
 }
 async function responseBody(response){
   if(!response.ok)throw Error('Observer HTTP '+response.status);
@@ -68,11 +73,11 @@ async function poll(){
   render();setTimeout(poll,delay);
 }
 async function pollInputs(){
-  let responded=false;
+  let responded=false;const began=performance.now();
   try{
     const response=await fetch('/inputs',{cache:'no-store',signal:AbortSignal.timeout(3000)});responded=response.ok;
     const value=await responseBody(response);
-    inputs.accept(value,performance.now());
+    const received=performance.now();inputs.accept(value,received,Math.max(0,received-began));
     inputDelay=!value.configured?10000:value.delivery==='available'?1000:Math.min(30000,Math.max(inputDelay*2,value.retry_after_seconds*1000,1000));
   }catch(error){inputs.fail(error.message,responded);inputDelay=Math.min(inputDelay*2,30000);}
   render();setTimeout(pollInputs,inputDelay);

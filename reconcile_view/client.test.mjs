@@ -120,3 +120,50 @@ if(process.argv[3]){
   }
   console.log('Actual HTTP/reference input sequence -> browser and shared renderer: empty/live/missing proposals/outage/restart/new reference/permission/staleness; no belief confirmation or effects.');
 }
+
+if(process.argv[4]){
+  const sequence=JSON.parse(await fs.readFile(process.argv[4],'utf8'));
+  const f=await fixture({initialInputs:sequence.empty});
+  const poll=async name=>{f.setInputs(sequence[name]);await f.timers.filter(t=>t.f.name==='pollInputs').at(-1).f();};
+  assert.match(f.nodes.estimateState.textContent,/EMPTY/);
+  await poll('estimated');assert.match(f.nodes.estimateState.textContent,/STATIONARY.*0 unconstrained/);
+  const basis=JSON.parse(f.nodes.estimateDetails.textContent);
+  assert.equal(basis.input_sha256,sequence.estimated.snapshot.content_sha256);
+  assert.equal(basis.definition_sha256,sequence.estimated.estimate.definition_sha256);
+  assert.match(f.nodes.belief.textContent,/unknown/);
+  await f.nodes.enter.onclick();f.nodes.inputs.onclick();f.frame(0);
+  assert.ok(f.painted.some(t=>t.includes('Solver STATIONARY')));
+  await poll('pending');f.frame(100);
+  assert.match(f.nodes.estimateState.textContent,/PENDING.*mapped acquisition time/);
+  assert.ok(f.painted.some(t=>t.includes('Calculation PENDING')));
+  await poll('both');assert.match(f.nodes.estimateState.textContent,/0 unconstrained/);
+  await poll('outage');assert.match(f.nodes.estimateState.textContent,/withheld/);
+  assert.equal(f.nodes.estimateDetails.textContent,'No current calculation details');
+  await poll('restored');assert.match(f.nodes.estimateState.textContent,/STATIONARY/);
+  f.setNow(5101);f.intervals[0].f();assert.equal(f.nodes.estimateDetails.textContent,'No current calculation details');
+  await poll('denied');assert.equal(f.nodes.estimateDetails.textContent,'No current calculation details');
+  await poll('recovered');assert.match(f.nodes.estimateState.textContent,/STATIONARY/);
+  f.setInputFail(true);await f.timers.filter(t=>t.f.name==='pollInputs').at(-1).f();
+  assert.equal(f.nodes.estimateDetails.textContent,'No current calculation details');
+  await f.nodes.exit.onclick();
+  for(const change of [
+    v=>v.estimate.snapshot.input_sha256='a'.repeat(64),
+    v=>v.estimate.snapshot.solver=null,
+    v=>v.estimate.snapshot.computed_age_seconds=-1,
+    v=>v.estimate.snapshot.claim_states={unknown:1},
+    v=>v.estimate.snapshot.waiting_for=new Array(33).fill('time'),
+    v=>v.snapshot_current=false,
+    v=>v.estimate.delivery='disconnected',
+    v=>v.estimate.snapshot.state='confirmed',
+    v=>v.estimate.snapshot.solver.nullity=-1,
+    v=>v.estimate.snapshot.solver.status='CONFIRMED',
+  ]){const bad=clone(sequence.both);change(bad);assert.throws(()=>new InputsView().accept(bad,0));}
+  const model=new InputsView();model.accept(sequence.both,0);
+  const rebound=clone(sequence.both);rebound.estimate.definition_sha256='f'.repeat(64);
+  assert.throws(()=>model.accept(rebound,100));model.fail('definition changed',true);
+  assert.throws(()=>model.accept(rebound,200));
+  const slow=clone(sequence.both);slow.read_age_seconds=4.9;
+  const ageing=new InputsView();ageing.accept(slow,0);assert.equal(ageing.estimate(101),null);
+  const delayed=new InputsView();delayed.accept(slow,0,200);assert.equal(delayed.estimate(0),null);
+  console.log('Actual HTTP estimate -> browser/shared renderer: exact basis, pending native time, solver/nullity, two references, outage/restart/permission, stale withholding and definition refusal; journal stays separate.');
+}

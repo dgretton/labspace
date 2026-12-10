@@ -662,3 +662,9 @@ is not deployment, automatic collector/model migration or a unified continuous V
 app. The separate [development restart runner](../devtools/README.md) now exercises
 owned application/authority process cuts and exact recovery. Existing demo pages
 are unchanged.
+
+The [read-only calculation panel](../reconcile_view/README.md#input-bound-calculation-inspection)
+can now inspect the existing API's exact-input estimate with an explicit definition.
+It shows pending/invalid reasons or actual solver status after current read/basis
+checks. It does not execute SiteRuntime, select claims, confirm journal beliefs or
+supply live sensor uncertainty/time bindings.
