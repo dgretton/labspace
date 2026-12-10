@@ -1,0 +1,86 @@
+# Development restart exercise
+
+Run the site workflow with the existing software-test environment and a **new output
+directory** whose parent already exists:
+
+```sh
+cd /Users/rim/Dev/labspace
+/Users/rim/Dev/.venv-nestbox/bin/python -m devtools.site_chaos /tmp/site-chaos-NEW
+```
+
+The command refuses an existing output path before starting children or opening a
+database. It keeps all evidence on success and failure. It accepts no device, remote
+host, PID, historical authority database or acquisition archive. Initial authority
+binding uses an OS-assigned loopback port; restarts use that same invocation's own
+just-closed endpoint. A bind failure stops the run; it does not search other ports.
+
+The runner uses the existing synthetic software fixtures, with fresh UUID acquisition
+labels, explicit synthetic covariance/shared errors and native clocks. It provisions
+only its new development authority, then supplies the existing CorrespondenceClient
+to the actual SiteRuntime. Fixture/setup imports live only in this development/test
+path; production application code is unchanged. No observation time mapping or live
+sensor noise is invented. Generic frame variables are separately declared for the
+two references; an initial solver seed is not an identity alignment.
+
+The driver and application are separate processes. Seven ordered phases exercise:
+
+1. Application startup and durable observation admission before the authority is
+   available. Authentication setup retries with1–30s backoff; its waiting state is
+   distinct from a configured runtime's status.
+2. Application exit immediately after the first real observation commit returns,
+   before the queue can record its acknowledgement.
+3. The same cut after the first real proposal commit, followed by authority crash.
+4. Offline application restart, then authority recovery, complete catalog recovery
+   and exact ordered observation/proposal history without duplicate appends.
+5. Application crash after a complete selection, followed by reconstruction without
+   changing the selected register bytes or catalog.
+6. A second acquisition/reference in the same domain, with126 observations and six
+   complete sibling claims. Shared errors remain shared.
+7. Authority crash while the application remains alive, result withholding during
+   outage, then catch-up with identical final input/selection hashes.
+
+Actual receipt ingestion, numerical proposal gates, queues, leased selection, HTTP
+authority,152 estimate operation and journal observer run. The observation digest is
+checked against the original generated addressed bytes. First committed proposal
+bytes, original sequences and later whole-history hashes are checked across process
+cuts. No passing consistency gate is supplied: the actual estimate remains pending
+for mapped acquisition time, and journal hypotheses wait for consistency. This is
+software recovery evidence, not a physical accuracy or wearer test.
+
+`result.json` records pass/failure, phases, exact snapshots, selected source hashes,
+timestamps and owned-child termination. `events.json` records the actual protocol
+replies and process outcomes. Per-child stderr logs, synthetic packet/receipt files,
+fixture configuration, exact spatial definition, application queues, journal and
+authority database are retained. These JSON files are diagnostics and setup fixtures,
+not an application backend. A failed run is never resumed by this command; inspect
+it and choose a new output path for a corrected development run. The process cuts
+*inside* one invocation reopen only the queues and authority it created.
+
+Default progress deadline180s, configurable with `--timeout` from30 to600. It uses
+real process-local monotonic time and the application's normal cadence/backoff; no
+test clock is substituted. Child replies are at most64KiB, requests1KiB. Individual
+read waits are at most40s, startup15s, and cleanup waits5s before killing a still-running
+owned child. The progress deadline is checked between operations and bounds child
+reads; it cannot interrupt every native/setup call or promise total latency, heap or
+disk usage. Logs are retained rather than pruned.
+
+Normal completion, handled failures and Ctrl-C stop only live children created by
+this invocation. The tool uses live Popen handles, never stored PIDs or unrelated
+processes. A forced driver kill or machine failure cannot run its cleanup; no
+persistent janitor or process discovery/recovery is installed. Authority and
+application crashes are deliberate fixed cuts, not a random stress campaign or
+full distributed-backend conformance claim.
+
+The standalone tool does not deploy the continuous VR app, migrate live collectors,
+bind belief consistency, add time/uncertainty adapters, acquire measurements or send
+commands. Existing demo pages, hardware ownership and all closed studies remain
+unchanged. Run it for a concrete development change or recovery investigation, not
+as a routine heartbeat checkpoint.
+
+Focused driver ownership/failure checks:
+
+```sh
+PYTHONPATH=. python -m pytest -q devtools/test_site_chaos.py
+```
+
+[Application workflow and bounds](../reconcile_plugins/README.md#site-application-runtime)

@@ -71,5 +71,8 @@ connects durable observation/proposal delivery, recovery of the complete prepara
 catalog, conservative leased selection and exact-input Nestbox estimates in one
 caller-scheduled step. Native-clock-only inputs still wait for mapped time; it does
 not confirm journal beliefs or supply live sensor models.
+A [standalone development restart exercise](devtools/README.md) runs this workflow
+in owned processes against a new real HTTP authority, checking lost acknowledgements,
+startup ordering and exact history recovery across application/authority crashes.
 The bounded shared demo renders arm/Vantage together; live model/time adapters,
 estimate-based belief consistency and the full continuous VR app remain in development.

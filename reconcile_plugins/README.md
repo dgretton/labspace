@@ -658,5 +658,7 @@ recovery, two acquisitions/references in one domain, unknown wire claims, permis
 loss between components, corrupt/configuration-changed catalogs, age expiry and
 reentry are covered. They remain hypothesised/waiting for consistency, with no solve
 from unmapped times and no scripted passing gate. This delivered scheduler component
-is not deployment, automatic collector/model migration, a unified continuous VR app
-or a standalone chaos-runner tool. Existing demo pages are unchanged.
+is not deployment, automatic collector/model migration or a unified continuous VR
+app. The separate [development restart runner](../devtools/README.md) now exercises
+owned application/authority process cuts and exact recovery. Existing demo pages
+are unchanged.

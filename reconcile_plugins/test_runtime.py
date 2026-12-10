@@ -53,14 +53,16 @@ def fresh(path, scope, suffix):
     return config, gates, placements, binding, rows, args
 
 
-def configured(path, client, *, two=False):
-    config, gates, placements, binding, rows, args = fresh(path, client.scope, "a")
+def configured(path, client, *, two=False, tag=""):
+    config, gates, placements, binding, rows, args = fresh(
+        path, client.scope, tag + "a"
+    )
     second = None
     groups = [(rows, args)]
     if two:
         extra = path / "second"
         extra.mkdir()
-        second = fresh(extra, client.scope, "b")
+        second = fresh(extra, client.scope, tag + "b")
         groups.append((second[4], second[5]))
     frame = lambda name: pb.Frame(
         id=name, owner="owner", motion=pb.Frame.STATIC, visibility=pb.ENVIRONMENT
