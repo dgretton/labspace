@@ -15,7 +15,8 @@ const captureReplies=JSON.parse(await fs.readFile(process.argv[7],'utf8'));
 const pagedReplies=JSON.parse(await fs.readFile(process.argv[8],'utf8'));
 const setupReplies=JSON.parse(await fs.readFile(process.argv[9],'utf8'));
 const comparisonReplies=JSON.parse(await fs.readFile(process.argv[10],'utf8'));
-const allSpatial=[...comparisonReplies.spatial,comparisonReplies.prior,...pagedReplies.pages,...Object.values(spatialReplies).flat(),...revisionReplies.spatial,...siteReplies.spatial,...captureReplies.spatial];
+const templateReplies=JSON.parse(await fs.readFile(process.argv[11],'utf8'));
+const allSpatial=[...templateReplies.spatial,...comparisonReplies.spatial,comparisonReplies.prior,...pagedReplies.pages,...Object.values(spatialReplies).flat(),...revisionReplies.spatial,...siteReplies.spatial,...captureReplies.spatial];
 const clone=structuredClone,pause=()=>new Promise(r=>setTimeout(r,5));
 const appModel=new SceneView();appModel.accept(appState,0);assert.ok(appModel.calculation(0));
 const model=new SceneView();model.accept(replies.first,0);
@@ -267,3 +268,28 @@ assert.ok(birdCompare.requests.at(-1).path.includes('target='));
 const comparisonRequests=birdCompare.requests.length;birdCompare.frame(120);birdCompare.frame(180);await pause();assert.equal(birdCompare.requests.length,comparisonRequests);
 assert.ok(birdCompare.requests.every(r=>r.path==='/state'||r.path.startsWith('/spatial?')));await birdCompare.nodes.exit.onclick();
 console.log('Comparison navigation uses fresh Bird edges; camera holds across source changes/HTTP gaps in the same display reference.');
+
+// Shared finite templates are joint alternatives, never a marginal override.
+const templates=new SceneView();templates.accept(templateReplies.states.first,0);
+assert.equal(templates.posterior(0).interpretation.template.choice,'compact');
+templates.accept(templateReplies.states.revised,10);
+assert.equal(templates.posterior(10).interpretation.template.choice,'extended');
+assert.match(templates.panel(10).feedback.title,/Extended synthetic template/);
+for(const mutate of [t=>t.probabilities.compact=-1,t=>delete t.labels.extended,t=>t.choice='missing',t=>t.probabilities.extended=0.2]){const bad=clone(templateReplies.states.revised);mutate(bad.posterior.interpretation.template);assert.throws(()=>templates.accept(bad,11),/template probabilities/);}
+const nullTemplate=clone(templateReplies.states.revised);nullTemplate.posterior.interpretation.template=null;assert.throws(()=>templates.accept(nullTemplate,11),/template probabilities/);
+templates.accept(templateReplies.states.offline,20);assert.equal(templates.posterior(20).evidence_scope,'local-only');
+templates.accept(templateReplies.states.denied,30);assert.equal(templates.posterior(30),null);
+templates.accept(templateReplies.states.resumed,40);assert.equal(templates.posterior(40).interpretation.template.choice,'extended');
+for(const v of templateReplies.spatial){const selected=v.points[0].feature.split('/')[0];assert.equal(Object.keys(v.features).length,50);assert.ok(Object.keys(v.features).every(id=>id.startsWith(selected+'/')));}
+const tf=await fixture(templateReplies.states.revised);
+assert.match(tf.nodes.template.textContent,/Shared template → Extended synthetic template/);
+const alternative=Object.keys(templateReplies.states.revised.posterior.probabilities).find(id=>templateReplies.states.revised.posterior.interpretation.condition_labels[id].startsWith('Compact'));
+tf.nodes.sceneCondition.value=alternative;await tf.nodes.sceneCondition.onchange();await pause();
+assert.match(tf.nodes.best.textContent,/Extended synthetic template/);
+assert.match(tf.nodes.template.textContent,/Extended synthetic template/);
+assert.ok(tf.requests.some(r=>r.path.includes(encodeURIComponent(alternative))));
+await tf.nodes.enter.onclick();tf.frame(0);
+assert.ok(tf.painted.some(t=>t.includes('Extended synthetic template')));
+assert.ok(tf.requests.every(r=>r.path==='/state'||r.path.startsWith('/spatial?')));
+await tf.xr.end();
+console.log('Actual template HTTP -> desktop and shared XR: joint choice, marginal alternatives, read-only other-template geometry, permission clearing and no writes pass.');

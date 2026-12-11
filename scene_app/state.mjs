@@ -19,8 +19,11 @@ export class SceneView {
       if(entries.length>256||entries.some(([id,x])=>!id||!Number.isFinite(x)||x<0||x>1)||(p.best!==null&&!entries.some(([id])=>id===p.best)))throw Error('Invalid probabilities');
       if(p.state!=='model-mismatch'&&Math.abs(entries.reduce((a,[,x])=>a+x,0)-1)>1e-8)throw Error('Probabilities do not normalize');
       if(p.interpretation.positions){const positions=Object.values(p.interpretation.positions),labels=p.interpretation.condition_labels;
-        if(positions.length>8||!labels||Object.keys(labels).sort().join(',')!==Object.keys(p.probabilities).sort().join(',')||Object.values(labels).some(x=>typeof x!=='string'||x.length>2300))throw Error('Malformed site interpretations');
+        if(positions.length>8||!labels||Object.keys(labels).sort().join(',')!==Object.keys(p.probabilities).sort().join(',')||Object.values(labels).some(x=>typeof x!=='string'||x.length>2500))throw Error('Malformed site interpretations');
         for(const x of positions){const entries=Object.entries(x.probabilities??{});if(typeof x.label!=='string'||x.label.length>128||!x.site_labels||!entries.length||entries.length>8||entries.some(([s,v])=>typeof x.site_labels[s]!=='string'||x.site_labels[s].length>128||!Number.isFinite(v)||v<0||v>1)||(x.site!==null&&!Object.hasOwn(x.site_labels,x.site))||(p.state!=='model-mismatch'&&Math.abs(entries.reduce((n,[,v])=>n+v,0)-1)>1e-8))throw Error('Malformed position probabilities');}
+      }
+      if(Object.hasOwn(p.interpretation,'template')){const t=p.interpretation.template;if(!t||typeof t!=='object')throw Error('Malformed shared template probabilities');const entries=Object.entries(t.probabilities??{});
+        if(!p.interpretation.positions||!t.labels||!entries.length||entries.length>8||Object.keys(t.labels).sort().join(',')!==Object.keys(t.probabilities).sort().join(',')||entries.some(([id,x])=>typeof t.labels[id]!=='string'||!t.labels[id].length||t.labels[id].length>128||!Number.isFinite(x)||x<0||x>1)||(p.best===null?t.choice!==null:!Object.hasOwn(t.labels,t.choice))||(p.state!=='model-mismatch'&&Math.abs(entries.reduce((s,[,x])=>s+x,0)-1)>1e-8))throw Error('Malformed shared template probabilities');
       }
       if(p.evidence_scope==='local-and-authorized'&&(!hash(p.input_sha256)||!value.inputs.snapshot_current||value.inputs.snapshot?.content_sha256!==p.input_sha256))throw Error('Posterior input binding differs');
     }

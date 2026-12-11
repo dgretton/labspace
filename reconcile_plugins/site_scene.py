@@ -14,6 +14,7 @@ import numpy as np
 from reconcile.core import canonical, identifier
 
 FORMAT = "labspace-rigid-site-scene-v1"
+TEMPLATE_FORMAT = "labspace-rigid-template-scene-v1"
 
 
 def _label(value):
@@ -44,6 +45,8 @@ def expand(declaration):
     if len(raw) > 2 * 1024 * 1024:
         raise ValueError("Site declaration exceeds 2 MiB")
     d = json.loads(raw)
+    if d.get("format") == TEMPLATE_FORMAT:
+        return _expand_templates(d)
     if (
         set(d)
         != {
@@ -152,6 +155,96 @@ def expand(declaration):
     return json.loads(canonical(scene)), catalogue
 
 
+def _expand_templates(d):
+    """One shared finite template choice across every original placement.
+
+    Reuse the single-template expansion and existing joint likelihood exactly.
+    Template, frame and placement priors are explicitly independent; posterior
+    assignments are joint. There is no per-observation template choice or average.
+    """
+    if set(d) != {
+        "format",
+        "id",
+        "templates",
+        "sites",
+        "positions",
+        "frame_hypotheses",
+        "shared",
+    }:
+        raise ValueError("Exact template-alternative declaration required")
+    templates, sites = d["templates"], d["sites"]
+    if not (
+        1 <= len(templates) <= 8
+        and 1 <= len(sites) <= 8
+        and 1 <= len(d["positions"]) <= 8
+        and 1 <= len(d["frame_hypotheses"]) <= 32
+        and len(templates)
+        * len(sites) ** len(d["positions"])
+        * len(d["frame_hypotheses"])
+        <= 256
+    ):
+        raise ValueError("Complete template expansion exceeds point-scene bounds")
+    slots = None
+    for key, template in templates.items():
+        identifier(key)
+        if set(template) != {"label", "prior", "points", "features"}:
+            raise ValueError(
+                "Explicit template label, prior, points and features required"
+            )
+        _label(template["label"])
+        if slots is None:
+            slots = set(template["points"])
+        if (
+            not 1 <= len(slots) <= 128
+            or set(template["points"]) != slots
+            or set(template["features"]) != set(sites)
+        ):
+            raise ValueError("Every template requires identical slots and all sites")
+    if len(slots) * len(sites) * len(templates) > 1024:
+        raise ValueError("Complete template expansion exceeds feature bounds")
+    for site in sites.values():
+        if set(site) != {"label", "transform"}:
+            raise ValueError(
+                "Template-scene sites require label and explicit transform"
+            )
+    weights = _weights({k: t["prior"] for k, t in templates.items()})
+    scene = {"id": d["id"], "features": {}, "shared": d["shared"], "conditions": {}}
+    catalogue = {}
+    for template_id, template in sorted(templates.items()):
+        single, choices = expand(
+            {
+                "format": FORMAT,
+                "id": d["id"],
+                "template": template["points"],
+                "sites": {
+                    s: {**v, "features": template["features"][s]}
+                    for s, v in sites.items()
+                },
+                "positions": d["positions"],
+                "frame_hypotheses": d["frame_hypotheses"],
+                "shared": d["shared"],
+            }
+        )
+        if scene["features"].keys() & single["features"].keys():
+            raise ValueError(
+                "Distinct feature IDs for every template/site/slot required"
+            )
+        scene["features"].update(single["features"])
+        for single_id, condition in single["conditions"].items():
+            prior = weights[template_id] * condition["prior"]
+            if weights[template_id] and condition["prior"] and prior == 0:
+                raise ValueError(
+                    "Joint template prior underflows; no silent mode removal"
+                )
+            key = (
+                "templates/"
+                + hashlib.sha256(canonical([template_id, single_id])).hexdigest()
+            )
+            scene["conditions"][key] = {**condition, "prior": prior}
+            catalogue[key] = {**choices[single_id], "template": template_id}
+    return json.loads(canonical(scene)), catalogue
+
+
 def compile_scene(declaration):
     """Portable scene accepted directly by the existing runtime/revision form."""
     from reconcile_plugins.point_scene import PointSceneModel
@@ -169,19 +262,24 @@ def interpretation(declaration, posterior):
         declaration["frame_hypotheses"],
     )
     marginals = {g: dict.fromkeys(sites, 0.0) for g in positions}
+    templates = declaration.get("templates")
+    template_marginals = {} if templates is None else dict.fromkeys(templates, 0.0)
     labels = {}
     for key, probability in posterior.probabilities:
         choice = catalogue[key]
+        if templates is not None:
+            template_marginals[choice["template"]] += probability
         for group, site in choice["sites"].items():
             marginals[group][site] += probability
         labels[key] = " · ".join(
-            [poses[choice["frame_hypothesis"]]["label"]]
+            ([] if templates is None else [templates[choice["template"]]["label"]])
+            + [poses[choice["frame_hypothesis"]]["label"]]
             + [
                 positions[g]["label"] + " → " + sites[s]["label"]
                 for g, s in choice["sites"].items()
             ]
         )
-    return {
+    result = {
         "condition_labels": labels,
         "positions": {
             g: {
@@ -195,3 +293,12 @@ def interpretation(declaration, posterior):
             for g, p in positions.items()
         },
     }
+    if templates is not None:
+        result["template"] = {
+            "choice": None
+            if posterior.best is None
+            else catalogue[posterior.best]["template"],
+            "probabilities": template_marginals,
+            "labels": {k: t["label"] for k, t in templates.items()},
+        }
+    return result

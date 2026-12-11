@@ -55,6 +55,8 @@ function render(){
  $('best').textContent=p?`Working interpretation: ${conditionLabel(p,p.best)??'model mismatch'}`:'No current interpretation';
  $('evidence').textContent=p?`${p.used_count} used point records · ${p.waiting_count} waiting · ${p.evidence_scope}`:'';
  $('conditions').replaceChildren(...Object.entries(p?.probabilities??{}).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).map(([id,x])=>{const el=document.createElement('div');el.className='condition';const name=document.createElement('span');name.textContent=conditionLabel(p,id);const n=document.createElement('strong');n.textContent=(100*x).toFixed(2)+'%';const bar=document.createElement('div');bar.className='bar';const fill=document.createElement('span');fill.style.width=(100*x)+'%';bar.appendChild(fill);el.append(name,n,bar);return el;}));
+ const t=p?.interpretation.template;
+ $('template').textContent=t?`Shared template → ${t.labels[t.choice]??'unassigned'}\n`+Object.entries(t.probabilities).map(([id,x])=>`  ${t.labels[id]}: ${(100*x).toFixed(2)}%`).join('\n'):'';
  $('positions').textContent=p?Object.values(p.interpretation.positions??{}).map(x=>`${x.label} → ${x.site_labels[x.site]??'unassigned'}\n`+Object.entries(x.probabilities).map(([s,v])=>`  ${x.site_labels[s]}: ${(v*100).toFixed(2)}%`).join('\n')).join('\n\n'):'';
  $('bindings').textContent=p?Object.entries(p.interpretation.bindings).map(([entity,slots])=>entity+'\n'+Object.entries(slots).map(([slot,feature])=>'  '+slot+' → '+feature).join('\n')).join('\n\n'):'—';
  $('marginals').textContent=p?JSON.stringify(p.interpretation.marginals,null,2):'—';

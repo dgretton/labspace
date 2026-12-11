@@ -158,6 +158,21 @@ def snapshot(
     )
     feature_points, objects = {}, []
     if bound:
+        # A finite template is an alternative shape, not another simultaneous
+        # object. Keep every site of this condition's template visible; other
+        # templates remain inspectable by selecting their complete condition.
+        feature_ids = None
+        profile = definition.get("site_profile")
+        if profile is not None and "templates" in profile:
+            from reconcile_plugins.site_scene import expand
+
+            _, catalogue = expand(profile)
+            template = profile["templates"][catalogue[condition]["template"]]
+            feature_ids = {
+                feature
+                for site in template["features"].values()
+                for feature in site.values()
+            }
         pose["translation_axes"] = translation_axes(pose["translation_covariance"])
         rotation = np.asarray(pose["rotation"])
         translation = vector(pose["translation_mean"])
@@ -165,7 +180,7 @@ def snapshot(
         feature_points = {
             key: transform(feature["point"])
             for key, feature in definition["features"].items()
-            if feature["motion"] is None
+            if feature["motion"] is None and (feature_ids is None or key in feature_ids)
         }
         if geometry is not None:
             objects = [

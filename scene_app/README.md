@@ -149,7 +149,7 @@ The integration tests also exercise early numerical progress with pending delive
 ```sh
 python -m pytest -q scene_app/test_runtime.py scene_app/test_configuration.py \
   scene_app/test_spatial.py scene_app/test_sites.py scene_app/test_capture.py \
-  scene_app/test_capture_setup.py scene_app/test_comparison.py
+  scene_app/test_capture_setup.py scene_app/test_comparison.py scene_app/test_templates.py
 # The browser test takes actual replies produced by these HTTP checks:
 node --experimental-vm-modules scene_app/client.test.mjs \
   /new-test-folder/test_http_owned_authority_lost0/actual-http-replies.json \
@@ -160,7 +160,8 @@ node --experimental-vm-modules scene_app/client.test.mjs \
   /new-test-folder/test_browser_originals_actual_0/actual-capture-http.json \
   /new-test-folder/test_http_spatial_pages_keep_f0/actual-paged-http.json \
   /new-test-folder/test_actual_http_prepare_apply0/actual-capture-setup-http.json \
-  /new-test-folder/test_actual_http_comparison_re0/actual-comparison-http.json
+  /new-test-folder/test_actual_http_comparison_re0/actual-comparison-http.json \
+  /new-test-folder/test_actual_http_templates_rev0/actual-template-http.json
 ```
 
 Next integration work includes calibrated live sensor-model/time bindings, richer application conditions and registration across independently acquired references. Foreground capture can now display originals in its own still-live reference, as below. It does not supply those broader missing models or relationships. The reusable reasoner stays Nestbox-free. This is a continuous executable workflow, not completed headset-on autonomy, live calibration, deployment, private custody or physical verification.
@@ -703,3 +704,71 @@ later Front-to-Rear revision, reverse-arrival equivalence, original/history
 preservation, outage/restart and exact lost-ack recovery. Browser/shared-renderer
 checks use those real HTTP replies and synthetic reference objects; no headset or
 physical capture is exercised.
+
+## Shared template alternatives
+
+A scene can now retain several **explicit finite template hypotheses**, such as
+separately supplied candidate geometries for the same rigid object. One template
+choice is shared across **all placements** in a complete condition. Later original
+measurements can revise that choice and earlier site assignments together. This is
+an explicit stable-template model, not an automatic estimate of hand deformation,
+tracking error, mount geometry or calibrated accuracy.
+
+Use the existing compiler, startup, scene revision and capture-reference setup paths
+with `format: "labspace-rigid-template-scene-v1"`. The declaration has exactly
+`format`, `id`, `templates`, `sites`, `positions`, `frame_hypotheses` and `shared`.
+The last three fields have the same meanings as the single-template profile above.
+The two geometry fields are:
+
+| Field | Complete declaration |
+| --- | --- |
+| `templates` | Template ID → `label`, nonnegative `prior`, `points` mapping original slots to metre coordinates, and `features` mapping **every site ID** to a complete slot → fixed-landmark-ID map. |
+| `sites` | Site ID → `label` and proper4×4 `transform` (`T_gauge_template`), shared by all template alternatives. Feature IDs now belong to each template. |
+
+All templates must describe exactly the same slots. Every template/site/slot needs
+a distinct landmark ID, already present with the exact transformed coordinates in
+the fixed numerical definition. There is no landmark allocation or definition
+migration. Unused old landmarks may remain in that definition. A template cannot
+silently replace the geometry behind an existing landmark. The original
+`labspace-rigid-site-scene-v1` declaration and its condition IDs remain unchanged.
+
+The complete prior is the product of the separately normalized template weight,
+joint-frame weight and every placement's site weight. This **declares prior
+independence**; evidence can make their posterior choices dependent. The compiler
+keeps every combination, including repeated use of one site and zero-prior modes.
+It refuses positive underflow. Template uncertainty is represented by separate
+finite modes, never an averaged shape or extra independent Gaussian error. Any
+additional shared template/tracking errors must still be supplied explicitly and
+consistently in the observations and model. No covariance is learned from the
+spread between templates, residuals or an earlier answer.
+
+All original slots, native clocks, independent noise and joint shared loadings
+enter the existing point likelihood unchanged. No fit controls admission. The
+working interpretation is one complete joint MAP condition; the **Shared template**
+marginal shown on desktop is a sum over those conditions, not another selection.
+Readable template labels also appear in XR's joint-condition choices. Inspection
+shows all sites of that condition's selected template, with its feature correspondences,
+without drawing other template shapes simultaneously or publishing,
+relabeling originals, altering priors or changing the working answer.
+
+Capture setup preserves every template, its prior and its landmark bindings while
+preparing the explicitly requested reference/placement change. Application uses the
+ordinary durable revision journal and manual exact retry. Reopening with the initial
+scene reconstructs the accepted revision. Existing freshness, refusal/Resume,
+local-only outage and current-XR-reference rules apply unchanged. Native-only
+capture remains numerically pending for time while independent interpretation
+proceeds; this profile adds no clock mapping or sensor acquisition timestamp.
+
+Bounds:1–8 templates,1–128 identical slots,1–8 sites/placements,1–32 joint frame
+hypotheses, at most256 **complete** conditions and1,024 total template/site features.
+For example, two templates and two sites across seven placements with one frame
+hypothesis exhaust256 conditions. Declaration and compiled model remain bounded
+at2MiB; all queue, latent, point, response and revision limits still apply. No
+pruning, truncation, total latency or heap guarantee is added.
+
+New artificial tests exercise early partial numerical progress, later shared-template
+and site revision, exact plain-point likelihood equivalence, reverse-arrival
+inference, read-only spatial inspection, owned-authority crash/restart, permissions,
+browser-generated native-time capture, explicit setup/revision and lost-ack recovery.
+All authority databases are newly created. They provide software verification,
+not calibrated templates, live noise settings, headset feel or physical registration.
