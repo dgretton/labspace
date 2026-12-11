@@ -295,7 +295,7 @@ $('start').onclick=async()=>{
   const sessionMode=$('sessionMode').value;if(!['immersive-ar','immersive-vr'].includes(sessionMode))throw Error('Choose AR or VR');
   try{const Audio=globalThis.AudioContext??globalThis.webkitAudioContext;if(Audio){audioContext=new Audio();void audioContext.resume();}}catch{}
   xr=await navigator.xr.requestSession(sessionMode,{requiredFeatures:['local-floor','hand-tracking']});
-  xr.addEventListener('end',()=>{xrEnded=true;stop('XR ended',false);});xr.addEventListener('visibilitychange',()=>visibility());
+  xr.addEventListener('end',()=>{xrEnded=true;stop('XR ended',false).finally(()=>globalThis.location?.reload());});xr.addEventListener('visibilitychange',()=>visibility());
   ref=await xr.requestReferenceSpace('local-floor');ref.addEventListener('reset',()=>{resetPending=true;if(active)void changeReference();});
   xr.addEventListener('inputsourceschange',()=>{controllers.reset();pauseTracking('Sources changed; waiting for a fresh still pose');event('sources-changed');});
   const validController=e=>{const right=[...xr.inputSources].filter(s=>s.handedness==='right');return active&&visibility()&&right.length===1&&!right[0].hand&&right[0]===e.inputSource&&performance.now()-aimAt<=250&&aim.ready;};
@@ -313,6 +313,9 @@ $('start').onclick=async()=>{
  }catch(e){stop(String(e));}
 };
 for(const name of [...controls,...resetControls])$(name).onclick=()=>action(name);
+// When the server is restarted (new session id), reload as soon as no XR session is running, so the
+// operator always comes back to an enabled Start. While in XR, the 'end' handler reloads instead.
+(function watchServer(){setTimeout(async()=>{try{if(info&&!(xr&&!xrEnded)&&globalThis.location){const s=await (await fetch('/session',{cache:'no-store'})).json();if(s.session&&s.session!==info.session){location.reload();return;}}}catch{}watchServer();},3000);})();
 $('exit').onclick=()=>ended?exitXR():stop('Operator Exit XR');
 $('export').onclick=()=>{const data={format:'labspace-deck-arm-journal-v1',info,owner,reference,startReceipt,packets:stream?.packets??[],pending:[...(stream?.pending??[]),...rows],acknowledged:stream?.acknowledged??0,failure:stream?.failure??null,stopReason,exitFailure,events,resource_sha256:resource?.config_sha256};const u=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'})),a=document.createElement('a');a.href=u;a.download=`deck-arm-${info?.session??'unstarted'}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);};
 try{
