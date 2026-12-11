@@ -252,40 +252,7 @@ class PointSceneModel:
                 # Preserve the earlier small, high-dimensional supported profile.
                 result[key] = self._dense_likelihood(key, rows)
                 continue
-            # Integral over standardized z with prior N(0,I): whiten [B, delta],
-            # append [I,0], and QR. The final residual is ||delta-Bz||²+||z||².
-            # This avoids subtracting nearly equal Woodbury quadratic forms.
-            # Each chunk reduces to the same small triangular sufficient statistic;
-            # it is recomputed from originals, never persisted as a new prior.
-            triangular = np.zeros((width + 1, width + 1))
-            triangular[:width, :width] = np.eye(width)
-            for start in range(0, len(rows), QR_POINTS):
-                batch = rows[start : start + QR_POINTS]
-                augmented = np.zeros((3 * len(batch), width + 1))
-                for i, row in enumerate(batch):
-                    loading = np.zeros((3, width))
-                    at = 0
-                    for name, root in shared.items():
-                        n = root.shape[1]
-                        if name in row["shared"]:
-                            loading[:, at : at + n] = (
-                                np.asarray(row["shared"][name]) @ root
-                            )
-                        at += n
-                    for frame, root in translations.items():
-                        n = root.shape[1]
-                        if row["frame"] == frame:
-                            loading[:, at : at + n] = root
-                        at += n
-                    delta = vector(row["point"]) - self.prediction(key, row)
-                    augmented[3 * i : 3 * i + 3] = solve_triangular(
-                        independent[start + i],
-                        np.column_stack((loading, delta)),
-                        lower=True,
-                    )
-                triangular = qr(
-                    np.vstack((triangular, augmented)), mode="r", check_finite=True
-                )[0][: width + 1]
+            triangular = self._reduction(key, rows, independent, shared, translations)
             result[key] = float(
                 -0.5
                 * (
@@ -296,6 +263,42 @@ class PointSceneModel:
                 )
             )
         return result, used, waiting
+
+    def _reduction(self, key, rows, independent, shared, translations):
+        width = sum(r.shape[1] for r in (*shared.values(), *translations.values()))
+        # Integral over standardized z with prior N(0,I): whiten [B, delta],
+        # append [I,0], and QR. The final residual is ||delta-Bz||²+||z||².
+        # This avoids subtracting nearly equal Woodbury quadratic forms.
+        # Each chunk reduces to the same small triangular sufficient statistic;
+        # it is recomputed from originals, never persisted as a new prior.
+        triangular = np.zeros((width + 1, width + 1))
+        triangular[:width, :width] = np.eye(width)
+        for start in range(0, len(rows), QR_POINTS):
+            batch = rows[start : start + QR_POINTS]
+            augmented = np.zeros((3 * len(batch), width + 1))
+            for i, row in enumerate(batch):
+                loading = np.zeros((3, width))
+                at = 0
+                for name, root in shared.items():
+                    n = root.shape[1]
+                    if name in row["shared"]:
+                        loading[:, at : at + n] = np.asarray(row["shared"][name]) @ root
+                    at += n
+                for frame, root in translations.items():
+                    n = root.shape[1]
+                    if row["frame"] == frame:
+                        loading[:, at : at + n] = root
+                    at += n
+                delta = vector(row["point"]) - self.prediction(key, row)
+                augmented[3 * i : 3 * i + 3] = solve_triangular(
+                    independent[start + i],
+                    np.column_stack((loading, delta)),
+                    lower=True,
+                )
+            triangular = qr(
+                np.vstack((triangular, augmented)), mode="r", check_finite=True
+            )[0][: width + 1]
+        return triangular
 
     def _dense_likelihood(self, key, rows):
         """Bounded exact fallback for the original high-latent/small-data profile."""
@@ -348,3 +351,99 @@ class PointSceneModel:
             "tied_conditions": list(posterior.tied),
             "meaning": "Provisional conditional model posterior, not calibrated physical confidence",
         }
+
+    def conditioned_frames(self, posterior, condition_id):
+        """Frame translation moments conditional on ONE finite interpretation.
+
+        Reconstruct from original evidence and prior. This is not a Nestbox pose,
+        a mixture average, or a posterior predictive distribution for new noise.
+        Shared errors are marginalized jointly, including their confounding with
+        frame translations. Unobserved frames retain their explicit prior.
+        """
+        self.interpretation(posterior)  # Exact model identity check.
+        condition = self._d["conditions"][condition_id]
+        used = set(posterior.used)
+        rows = tuple(json.loads(raw) for raw in posterior.evidence)
+        rows = tuple(row for row in rows if row["id"] in used)
+        shared_ids = sorted({key for row in rows for key in row["shared"]})
+        shared = {key: _root(self._d["shared"][key]) for key in shared_ids}
+        frames = sorted({row["frame"] for row in rows})
+        translations = {
+            frame: _root(condition["frames"][frame]["translation_covariance"])
+            for frame in frames
+        }
+        width = sum(
+            root.shape[1] for root in (*shared.values(), *translations.values())
+        )
+        result = json.loads(canonical(condition["frames"]))
+        for frame, pose in result.items():
+            pose["basis"] = "conditioned" if frame in frames else "prior"
+        if not rows:
+            return result
+        if width <= MAX_LATENTS:
+            triangular = self._reduction(
+                condition_id,
+                rows,
+                tuple(cholesky(row["covariance"], lower=True) for row in rows),
+                shared,
+                translations,
+            )
+            upper = triangular[:width, :width]
+            mean = solve_triangular(upper, triangular[:width, -1])
+            inverse = solve_triangular(upper, np.eye(width))
+            at = sum(root.shape[1] for root in shared.values())
+            for frame, root in translations.items():
+                n = root.shape[1]
+                pose = result[frame]
+                pose["translation_mean"] = (
+                    vector(pose["translation_mean"]) + root @ mean[at : at + n]
+                ).tolist()
+                loading = root @ inverse[at : at + n]
+                pose["translation_covariance"] = (loading @ loading.T).tolist()
+                at += n
+        else:
+            # The existing high-latent profile is limited to 128 points.
+            if len(rows) > DENSE_POINTS:
+                raise ValueError("Unsupported conditional frame expansion")
+            noise = block_diag(*[np.asarray(row["covariance"]) for row in rows])
+            for key, root in shared.items():
+                loading = np.vstack(
+                    [
+                        np.asarray(row["shared"].get(key, np.zeros((3, root.shape[0]))))
+                        @ root
+                        for row in rows
+                    ]
+                )
+                noise += loading @ loading.T
+            loadings = {}
+            for frame, root in translations.items():
+                loading = np.vstack(
+                    [
+                        root if row["frame"] == frame else np.zeros((3, root.shape[1]))
+                        for row in rows
+                    ]
+                )
+                loadings[frame] = loading
+                noise += loading @ loading.T
+            chol = cholesky(noise, lower=True)
+            delta = np.concatenate(
+                [
+                    vector(row["point"]) - self.prediction(condition_id, row)
+                    for row in rows
+                ]
+            )
+            whitened = solve_triangular(chol, delta, lower=True)
+            for frame, root in translations.items():
+                cross = loadings[frame] @ root.T
+                projected = solve_triangular(chol, cross, lower=True)
+                pose = result[frame]
+                pose["translation_mean"] = (
+                    vector(pose["translation_mean"]) + projected.T @ whitened
+                ).tolist()
+                covariance = (
+                    np.asarray(pose["translation_covariance"]) - projected.T @ projected
+                )
+                pose["translation_covariance"] = (
+                    (covariance + covariance.T) / 2
+                ).tolist()
+        return result

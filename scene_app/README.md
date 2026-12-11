@@ -156,3 +156,86 @@ node --experimental-vm-modules scene_app/client.test.mjs \
 ```
 
 Next integration work includes actual live sensor-model/time bindings, richer application conditions, explicit model evolution and useful scene geometry. Receipt-backed collector delivery is now connected; it does not supply those missing models. The reusable reasoner stays Nestbox-free. This is a continuous executable workflow, not completed headset-on autonomy, live calibration, deployment, private custody or physical verification.
+
+## Spatial workspace
+
+The application now renders original measurements, conditional feature positions,
+declared object wireframes and a selected correspondence in an interactive 3D
+workspace. Drag to orbit, scroll to zoom, and click a point to inspect its exact
+source IDs, original coordinates, native clock/time, current interpretation and
+marginal alternatives. Native integer nanoseconds are sent as decimal strings to
+avoid browser integer rounding. Selecting an interpretation is inspection only;
+it never publishes a claim, changes the prior or selects an association.
+
+The default follows the provisional joint MAP. Other declared conditions remain
+inspectable even when their floating-point probability is zero. Each condition's
+frame translation mean and covariance are computed from **all supported original
+evidence**, jointly marginalizing shared errors. The same square-root reduction as
+the likelihood supplies these conditional moments; the existing small/high-latent
+profile uses its dense Gaussian calculation. An unobserved frame retains its
+explicit prior. No Nestbox fit or previous posterior supplies an informative prior.
+Modes are never averaged into a single pose. Purple ellipses show one-sigma
+**conditional frame-translation** contours, not predictive noise, joint uncertainty
+across displayed features, physical accuracy, or uncertainty about unmodelled states.
+The finite condition supplies rotation; it is not a continuous rotation posterior.
+
+Choose the original frame/reference/generation to inspect. A different or unsupported
+reference can show its original points, but gets no inferred feature/object overlay.
+The view pages at256 original point slots, in canonical ID order, with total/next
+counts. Paging never truncates inference or changes the evidence basis. At most128
+contexts are listed; beyond that spatial inspection is unavailable while inference
+continues under its existing bounds. Features remain bounded at1,024; display-only
+objects at128/4,096segments/2MiB. The existing2MiB HTTP reply bound applies separately.
+
+`GET /spatial?basis=HASH&context=KEY&condition=ID&offset=0` binds the exact posterior
+basis and original context. The runtime checks current authorized input availability
+before and after projection when remote evidence is involved. A changed basis,
+aged read or refusal withholds geometry; offline local-only reasoning can still
+project owned original evidence. Browser state and spatial replies must agree on
+model, basis, context, condition and geometry hashes, and each has a5s age bound
+including request duration. This is not an atomic remote snapshot or continuous
+authorization. Ordinary research read-copy/disposal duties remain.
+
+XR displays the same scene **at life size in a virtual inspection space**. Look at
+an original point and use the right controller trigger to inspect it; the world
+controls switch condition/frame or exit. You can walk around the geometry. Its
+presentation translation is fixed on entry/frame change and re-anchored after XR
+reference reset; it never changes an evidence coordinate or claims physical lab
+registration. Hidden/missing viewer clears drawing and interaction. Exit/reload
+leaves the continuous application running. No actual headset entry was performed
+in software verification. Physical registration, automatic live acquisition and a
+calibrated live sensor model are still separate integration work.
+
+### Declared lab geometry
+
+An optional `--geometry FILE` supplies `labspace-scene-geometry-v1` with exact
+`scene_sha256`, `definition_sha256`, the spatial definition's gauge `frame`, and
+`objects` containing distinct `id`, `label`, `segments` (pairs of3D metre points)
+and `provenance`. It validates before queue initialization. Geometry is display-only:
+it does not become a measurement, feature constraint, likelihood or queue binding.
+Changing the file requires server restart; responses carry its exact hash.
+
+The existing Vantage resource and carrier23/nest4 dock can be exported without
+copying geometry or guessing their relation to the configured scene:
+
+```sh
+python -m scene_app.geometry --scene SCENE.json --definition DEFINITION \
+  --vantage-to-gauge EXPLICIT_TRANSFORM.json --output NEW_GEOMETRY.json
+python -m scene_app.server --setup MODULE:FACTORY --scene SCENE.json \
+  --definition DEFINITION --geometry NEW_GEOMETRY.json --directory OWNED_DIRECTORY
+```
+
+The required transform file is a proper4×4 `T_gauge_vantage` in metres. Identity is
+appropriate only when the caller's gauge is actually the resource's Vantage frame;
+no default is supplied. `--dock-carrier-position` and `--dock-nest` are explicit
+overrides. The same transform places both wireframe and dock; resource/placement
+hashes and the declaration are retained in provenance. Dock seating remains
+unverified, and the coupling cue remains illustrative. No arm pose, motion or
+hardware readiness is inferred from this geometry.
+
+Checks use new synthetic measurements through actual authority/API/leases/solver,
+HTTP spatial replies, revisions, outage/restart and read-grant loss. Analytic and
+independently assembled dense Gaussian checks cover shared uncertainty floors,
+zero covariance,10,000 points, paging and the high-latent fallback. Browser/shared
+renderer checks and an actual labelled synthetic desktop preview exercise point
+inspection and alternative geometry. Tests make no calibrated-live-model claim.

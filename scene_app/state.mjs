@@ -12,6 +12,8 @@ export class SceneView {
       if(p.state!=='model-mismatch'&&Math.abs(entries.reduce((a,[,x])=>a+x,0)-1)>1e-8)throw Error('Probabilities do not normalize');
       if(p.evidence_scope==='local-and-authorized'&&(!hash(p.input_sha256)||!value.inputs.snapshot_current||value.inputs.snapshot?.content_sha256!==p.input_sha256))throw Error('Posterior input binding differs');
     }
+    const s=value.spatial;
+    if(s?.state==='available'&&(!p||s.basis_sha256!==p.basis_sha256||!Array.isArray(s.contexts)||s.contexts.length>128||s.contexts.some(c=>!hash(c.key)||typeof c.frame!=='string'||typeof c.reference!=='string'||!Number.isInteger(c.generation)||c.generation<0||!Number.isInteger(c.count)||c.count<0)||(s.geometry_sha256!==null&&!hash(s.geometry_sha256))))throw Error('Malformed spatial context');
     if(value.state==='refused'&&(p!==null||value.calculation!==null))throw Error('Refused application retained details');
     const c=value.calculation;
     if(c?.delivery==='available'&&(!value.inputs.snapshot_current||c.definition_sha256!==b.definition_sha256||c.snapshot?.input_sha256!==value.inputs.snapshot?.content_sha256))throw Error('Calculation input binding differs');

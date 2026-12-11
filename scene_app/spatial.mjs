@@ -1,0 +1,57 @@
+// Spatial inspection only. These transforms never relabel or rewrite evidence.
+const finite3=v=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite);
+const hash=v=>typeof v==='string'&&/^[0-9a-f]{64}$/.test(v);
+const add=(a,b)=>a.map((x,i)=>x+b[i]),sub=(a,b)=>a.map((x,i)=>x-b[i]),mul=(a,s)=>a.map(x=>x*s),dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0);
+export class SpatialView {
+ constructor(){this.value=null;this.received=0;this.duration=0;this.error='';this.selected=null;}
+ clear(reason=''){this.value=null;this.error=reason;}
+ accept(value,state,now,duration){
+  const p=state.posterior(now),s=state.value?.spatial;
+  if(!p||s?.state!=='available'||value?.format!=='labspace-spatial-scene-v1'||JSON.stringify(value.binding)!==JSON.stringify(state.value.binding)||value.basis_sha256!==p.basis_sha256||value.model_sha256!==p.model_sha256||!hash(value.context?.key)||!s.contexts.some(c=>JSON.stringify(c)===JSON.stringify(value.context))||value.geometry_sha256!==s.geometry_sha256||!Object.hasOwn(p.probabilities,value.condition)||value.probability!==p.probabilities[value.condition]||value.best!==p.best)throw Error('Spatial evidence binding differs');
+  if(!Array.isArray(value.points)||value.points.length>256||!Number.isInteger(value.offset)||value.offset<0||!Number.isInteger(value.total)||value.total<value.points.length+value.offset||value.total>10000||Object.keys(value.features??{}).length>1024||!Array.isArray(value.objects)||value.objects.length>128)throw Error('Malformed spatial bounds');
+  const ids=new Set();
+  for(const r of value.points){if(!r.id||ids.has(r.id)||!finite3(r.point)||(r.predicted!==null&&!finite3(r.predicted))||typeof r.used!=='boolean'||typeof r.clock!=='string'||typeof r.time_ns!=='string'||!Array.isArray(r.sources)||typeof r.entity!=='string'||typeof r.slot!=='string'||(r.used&&(!r.feature||!value.features[r.feature])))throw Error('Malformed original point');ids.add(r.id);}
+  if(Object.values(value.features).some(v=>!finite3(v)))throw Error('Malformed scene features');
+  let count=0;for(const obj of value.objects){if(!obj.id||typeof obj.label!=='string'||typeof obj.provenance!=='string'||!Array.isArray(obj.segments))throw Error('Malformed scene object');count+=obj.segments.length;for(const line of obj.segments)if(!Array.isArray(line)||line.length!==2||!line.every(finite3))throw Error('Malformed object segment');}if(count>4096)throw Error('Object expansion exceeded');
+  if(value.frame_pose){const f=value.frame_pose;if(!finite3(f.translation_mean)||!Array.isArray(f.translation_axes)||f.translation_axes.length!==3||!f.translation_axes.every(finite3)||f.reference!==value.context.reference||f.generation!==value.context.generation)throw Error('Frame pose binding differs');}
+  else if(Object.keys(value.features).length||value.objects.length||value.points.some(p=>p.predicted!==null))throw Error('Unbound context has projected geometry');
+  this.value=structuredClone(value);this.received=now;this.duration=Math.max(0,duration);this.error='';if(!ids.has(this.selected))this.selected=null;
+ }
+ current(state,now){const p=state.posterior(now);return this.value&&p&&this.value.basis_sha256===p.basis_sha256&&this.duration+Math.max(0,now-this.received)<=5000?this.value:null;}
+}
+const cross=(point,size)=>point.flatMap((_,i)=>{const a=[...point],b=[...point];a[i]-=size;b[i]+=size;return [...a,...b];});
+export function geometry(value,selected=null){
+ if(!value)return {geometry:[],markers:[]};
+ const groups=[],markers=[];
+ const active=value.points.filter(p=>p.used&&p.id!==selected),waiting=value.points.filter(p=>!p.used&&p.id!==selected);
+ groups.push({color:[.2,.8,1,1],vertices:active.flatMap(p=>cross(p.point,.006))},{color:[.5,.55,.6,1],vertices:waiting.flatMap(p=>cross(p.point,.006))});
+ groups.push({color:[1,.7,.25,1],vertices:Object.values(value.features).flatMap(p=>cross(p,.009))});
+ for(const obj of value.objects){groups.push({color:[.35,.75,.65,1],vertices:obj.segments.flat(2)});if(obj.segments.length&&markers.length<6)markers.push({point_m:obj.segments[0][0],label:obj.label});}
+ const chosen=value.points.find(p=>p.id===selected);
+ if(chosen){groups.push({color:[1,1,.45,1],vertices:cross(chosen.point,.015)});markers.push({point_m:chosen.point,label:chosen.entity+' / '+chosen.slot});if(chosen.predicted){groups.push({color:[1,.45,.85,1],vertices:[...chosen.point,...chosen.predicted]});markers.push({point_m:chosen.predicted,label:chosen.feature});}}
+ const at=chosen?.predicted??Object.values(value.features)[0],axes=value.frame_pose?.translation_axes;
+ if(at&&axes){const vertices=[];for(const [a,b] of [[0,1],[1,2],[2,0]])for(let j=0;j<40;j++)for(const angle of [j/40*Math.PI*2,(j+1)/40*Math.PI*2])vertices.push(...add(at,add(mul(axes[a],Math.cos(angle)),mul(axes[b],Math.sin(angle)))));groups.push({color:[.6,.45,.85,1],vertices});}
+ return {geometry:groups.filter(g=>g.vertices.length),markers};
+}
+export function bounds(value){const points=[...value.points.map(p=>p.point),...Object.values(value.features),...value.objects.flatMap(o=>o.segments.flat())];if(!points.length)return {center:[0,0,0],radius:.5};const lo=[0,1,2].map(k=>Math.min(...points.map(p=>p[k]))),hi=[0,1,2].map(k=>Math.max(...points.map(p=>p[k])));return {center:mul(add(lo,hi),.5),radius:Math.max(.1,Math.hypot(...sub(hi,lo))*.5)};}
+export function pickRay(value,origin,direction){let best=null,score=Infinity;for(const p of value?.points??[]){const d=sub(p.point,origin),along=dot(d,direction);if(along<=0)continue;const distance=Math.hypot(...sub(d,mul(direction,along))),tolerance=Math.max(.012,along*.012);if(distance<tolerance&&distance/tolerance<score){best=p.id;score=distance/tolerance;}}return best;}
+export function translated(scene,offset){return {geometry:scene.geometry.map(g=>({...g,vertices:g.vertices.map((x,i)=>x+offset[i%3])})),markers:scene.markers.map(m=>({...m,point_m:add(m.point_m,offset)}))};}
+export class Orbit {
+ constructor(canvas,select){this.canvas=canvas;this.select=select;this.center=[0,0,0];this.distance=2;this.yaw=.35;this.pitch=.25;this.value=null;this.selected=null;this.projected=[];let drag=null;
+  canvas.addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY,moved:0};canvas.setPointerCapture?.(e.pointerId);});
+  canvas.addEventListener('pointermove',e=>{if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag.moved+=Math.abs(dx)+Math.abs(dy);this.yaw-=dx*.006;this.pitch=Math.max(-1.45,Math.min(1.45,this.pitch+dy*.006));drag.x=e.clientX;drag.y=e.clientY;this.draw();});
+  canvas.addEventListener('pointerup',e=>{if(drag&&drag.moved<5){const box=canvas.getBoundingClientRect(),x=e.clientX-box.left,y=e.clientY-box.top;const found=this.projected.map(p=>({...p,d:Math.hypot(p.x-x,p.y-y)})).filter(p=>p.d<15).sort((a,b)=>a.d-b.d||a.depth-b.depth)[0];this.select(found?.id??null);}drag=null;});
+  canvas.addEventListener('pointercancel',()=>drag=null);
+  canvas.addEventListener('wheel',e=>{e.preventDefault();this.distance=Math.max(.05,Math.min(100,this.distance*Math.exp(e.deltaY*.001)));this.draw();},{passive:false});
+ }
+ fit(){if(!this.value)return;const b=bounds(this.value);this.center=b.center;this.distance=b.radius*3;this.draw();}
+ update(value,selected){const changed=!this.value||this.value.context.key!==value?.context.key;this.value=value;this.selected=selected;if(changed&&value)this.fit();else this.draw();}
+ draw(){const c=this.canvas,ctx=c.getContext('2d'),w=c.clientWidth||900,h=c.clientHeight||500;c.width=w;c.height=h;ctx.fillStyle='#09151e';ctx.fillRect(0,0,w,h);this.projected=[];if(!this.value){ctx.fillStyle='#9caebd';ctx.font='16px system-ui';ctx.fillText('Waiting for current spatial evidence',24,32);return;}
+  const right=[Math.cos(this.yaw),0,-Math.sin(this.yaw)],forward=[Math.sin(this.yaw)*Math.cos(this.pitch),Math.sin(this.pitch),Math.cos(this.yaw)*Math.cos(this.pitch)],up=[-Math.sin(this.yaw)*Math.sin(this.pitch),Math.cos(this.pitch),-Math.cos(this.yaw)*Math.sin(this.pitch)];
+  const project=p=>{const d=sub(p,this.center),depth=this.distance-dot(d,forward);return depth>.01?{x:w/2+dot(d,right)*h/depth,y:h/2-dot(d,up)*h/depth,depth}:null;};
+  const scene=geometry(this.value,this.selected);ctx.lineWidth=1.5;
+  for(const g of scene.geometry){ctx.strokeStyle=`rgb(${g.color.slice(0,3).map(x=>Math.round(x*255)).join(',')})`;ctx.beginPath();for(let i=0;i<g.vertices.length;i+=6){const a=project(g.vertices.slice(i,i+3)),b=project(g.vertices.slice(i+3,i+6));if(a&&b){ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);}}ctx.stroke();}
+  ctx.font='13px system-ui';ctx.fillStyle='#e3e9ed';for(const marker of scene.markers){const p=project(marker.point_m);if(p)ctx.fillText(marker.label,p.x+8,p.y-8);}
+  for(const p of this.value.points){const v=project(p.point);if(v){this.projected.push({...v,id:p.id});ctx.fillStyle=p.id===this.selected?'#ffff73':p.used?'#33ccff':'#889099';ctx.beginPath();ctx.arc(v.x,v.y,p.id===this.selected?5:3,0,Math.PI*2);ctx.fill();}}
+ }
+}

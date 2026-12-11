@@ -18,6 +18,7 @@ from reconcile_plugins.point_scene import PointSceneModel
 from reconcile_plugins.point_scene_selection import PointSceneSelection
 from reconcile_plugins.selection import SelectionReconciler
 from reconcile_view.estimates import EstimateInspection
+from scene_app.spatial import contexts, geometry_config, snapshot
 
 EMPTY = CorrespondenceInputs((), (), None)
 
@@ -39,6 +40,7 @@ class SceneRuntime:
         definition,
         capabilities,
         standing,
+        geometry=None,
         observation_limit=16,
         proposal_limit=16,
         maximum_age=5.0,
@@ -56,6 +58,8 @@ class SceneRuntime:
         ):
             raise ValueError("Bounded delivery and age settings required")
         self._model = PointSceneModel(scene)
+        self._geometry = geometry_config(geometry, scene, definition)
+        self._spatial = None
         self._policy = PointSceneSelection(
             self._model,
             definition,
@@ -83,6 +87,7 @@ class SceneRuntime:
         self._blocked, self._next, self._delay = False, 0.0, 1.0
         self._state, self._reason = "waiting", "Waiting for the first application step"
         self._posterior = self._calculation = None
+        self._spatial = None
         self._uses_remote = False
         self._journal = self._outbox = None
         self._binding = {
@@ -161,6 +166,7 @@ class SceneRuntime:
             inputs, local_observations=local
         )
         interpretation = self._model.interpretation(posterior)
+        self._spatial = posterior
         self._uses_remote = inputs is not EMPTY
         self._posterior = {
             "state": posterior.state,
@@ -259,6 +265,7 @@ class SceneRuntime:
         self._selection.reopen()
         self._estimate.clear()
         self._posterior = self._calculation = None
+        self._spatial = None
         self._blocked = True
         self._state, self._reason = "refused", f"{type(error).__name__}: {error}"[:512]
 
@@ -282,9 +289,55 @@ class SceneRuntime:
                     "calculation": calculation,
                     "retry_after_seconds": max(0.0, self._next - self._clock()),
                     "observation_recency": "unknown",
+                    "spatial": self._spatial_summary(posterior),
                 }
             )
         )
+
+    def _spatial_summary(self, posterior):
+        if posterior is None or self._spatial is None:
+            return None
+        try:
+            frames = contexts(self._model, self._spatial)
+        except ValueError as error:
+            return {"state": "unavailable", "reason": str(error)}
+        return {
+            "state": "available",
+            "basis_sha256": self._spatial.basis_sha256,
+            "contexts": frames,
+            "geometry_sha256": None
+            if self._geometry is None
+            else hashlib.sha256(canonical(self._geometry)).hexdigest(),
+        }
+
+    def spatial(self, *, basis, context, condition, offset=0):
+        self._ready()
+        if (
+            self._spatial is None
+            or self._blocked
+            or basis != self._spatial.basis_sha256
+        ):
+            raise ValueError("Spatial evidence basis changed or unavailable")
+        if self._uses_remote:
+            current = self._reader.current_inputs()
+            if (
+                current is None
+                or current.content_sha256 != self._posterior["input_sha256"]
+            ):
+                raise ValueError("Spatial evidence requires current authorized inputs")
+        result = snapshot(
+            self._model,
+            self._spatial,
+            context=context,
+            condition=condition,
+            offset=offset,
+            geometry=self._geometry,
+        )
+        # Rendering work can age the authorized read just like a calculation.
+        if self._uses_remote and self._reader.current_inputs() is None:
+            raise ValueError("Spatial evidence read aged during projection")
+        result["binding"] = dict(self._binding)
+        return result
 
     def status(self):
         self._ready()
@@ -299,6 +352,7 @@ class SceneRuntime:
         self._selection.reopen()
         self._estimate.clear()
         self._posterior = self._calculation = None
+        self._spatial = None
         self._blocked, self._next, self._delay = False, 0.0, 1.0
         self._state, self._reason = (
             "waiting",
@@ -314,6 +368,7 @@ class SceneRuntime:
         self._client = client
         self._estimate.clear()
         self._posterior = self._calculation = None
+        self._spatial = None
         self._next = 0.0
         # A connection replacement never clears a refusal latch.
 
@@ -321,6 +376,7 @@ class SceneRuntime:
         if threading.get_ident() != self._thread or self._busy:
             raise RuntimeError("Only the idle owning thread may close")
         self._posterior = self._calculation = None
+        self._spatial = None
         self._reader.reopen()
         self._selection.reopen()
         self._estimate.clear()

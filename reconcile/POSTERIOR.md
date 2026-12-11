@@ -189,3 +189,11 @@ posterior before delivery; only actual addressed observations form downstream cl
 No Nestbox estimate enters inference. The conservative `SiteRuntime` and old gate
 journal observer remain separate profiles. The explicit point model's capacity and
 uncertainty/time assumptions remain; no live scene is guessed.
+
+`PointSceneModel.conditioned_frames(posterior, condition_id)` exposes conditional
+translation moments for spatial inspection of one declared condition. It uses the
+same original evidence and joint shared-error model, retaining the original prior
+for an unobserved frame. It neither averages discrete modes nor asks Nestbox for a
+pose. The [continuous spatial workspace](../scene_app/README.md#spatial-workspace)
+uses these moments to display features and declared geometry alongside immutable
+native-frame observations. Inspecting an alternative has no inference/write effect.

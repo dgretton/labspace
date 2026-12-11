@@ -7,7 +7,7 @@ import json
 import secrets
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from nestbox.correspondence import CorrespondenceClient
 
@@ -26,6 +26,7 @@ ASSETS.update(
         "/": (ROOT / "index.html", "text/html; charset=utf-8"),
         "/app.mjs": (ROOT / "app.mjs", "text/javascript"),
         "/state.mjs": (ROOT / "state.mjs", "text/javascript"),
+        "/spatial.mjs": (ROOT / "spatial.mjs", "text/javascript"),
         "/style.css": (ROOT / "style.css", "text/css"),
     }
 )
@@ -88,6 +89,23 @@ class Handler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         if path == "/state":
             self._send(self.server.runtime.status())
+        elif path == "/spatial":
+            try:
+                query = parse_qs(urlsplit(self.path).query, strict_parsing=True)
+                if set(query) != {"basis", "context", "condition", "offset"} or any(
+                    len(v) != 1 for v in query.values()
+                ):
+                    raise ValueError("Exact spatial query required")
+                self._send(
+                    self.server.runtime.spatial(
+                        basis=query["basis"][0],
+                        context=query["context"][0],
+                        condition=query["condition"][0],
+                        offset=int(query["offset"][0]),
+                    )
+                )
+            except (ValueError, KeyError) as error:
+                self._send({"error": str(error)}, 409)
         elif path == "/session":
             self._send({"token": self.server.token})
         elif path in ASSETS:
@@ -173,6 +191,9 @@ def main():
     parser.add_argument("--scene", required=True, type=Path)
     parser.add_argument("--definition", required=True, type=Path)
     parser.add_argument(
+        "--geometry", type=Path, help="optional exactly bound display geometry"
+    )
+    parser.add_argument(
         "--directory",
         required=True,
         type=Path,
@@ -194,6 +215,7 @@ def main():
         return raw
 
     scene, definition = json.loads(read(args.scene)), read(args.definition)
+    geometry = json.loads(read(args.geometry)) if args.geometry else None
     module, factory = args.setup.split(":", 1)
     setup = getattr(importlib.import_module(module), factory)()
     if set(setup) != {"client", "capabilities", "standing"} or not isinstance(
@@ -207,6 +229,7 @@ def main():
             **setup,
             directory=args.directory,
             scene=scene,
+            geometry=geometry,
             definition=definition,
             observation_limit=args.observation_limit,
             proposal_limit=args.proposal_limit,

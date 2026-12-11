@@ -6,7 +6,7 @@ import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from urllib.error import HTTPError
-from urllib.parse import urlparse
+from urllib.parse import urlencode, urlparse
 from urllib.request import Request, urlopen
 
 import numpy as np
@@ -133,7 +133,34 @@ def test_batched_and_reverse_delivery_equivalent_information(tmp_path, monkeypat
 
 def test_http_owned_authority_lost_ack_restart_and_grants(tmp_path, monkeypatch):
     database = tmp_path / "new-http.sqlite"
-    replies = {}
+    replies, spatial_replies = {}, {}
+
+    def capture(runtime, name):
+        state = replies[name]
+        if state["posterior"] is None:
+            assert runtime._spatial is None and state["spatial"] is None
+            spatial_replies[name] = []
+            return
+        values = []
+        with Server(runtime) as server:
+            for condition in state["posterior"]["probabilities"]:
+                for context in state["spatial"]["contexts"]:
+                    query = urlencode(
+                        {
+                            "basis": state["posterior"]["basis_sha256"],
+                            "context": context["key"],
+                            "condition": condition,
+                            "offset": 0,
+                        }
+                    )
+                    code, raw = request(server, "/spatial?" + query)
+                    assert code == 200
+                    value = json.loads(raw)
+                    assert value["basis_sha256"] == state["posterior"]["basis_sha256"]
+                    assert value["points"]
+                    values.append(value)
+        spatial_replies[name] = values
+
     with authority(database) as (child, endpoint):
         _owner, client, args, rows, clock = configured(
             RemoteResearchService(endpoint),
@@ -160,15 +187,18 @@ def test_http_owned_authority_lost_ack_restart_and_grants(tmp_path, monkeypatch)
             assert first["calculation"]["snapshot"]["solver"] is not None
         with SceneRuntime(client, **args) as runtime:
             replies["first"] = tick(runtime, clock)
+            capture(runtime, "first")
             assert sequences == [1, 1]
             runtime.ingest(validation.observation(rows[1]))
             for _ in range(3):
                 replies["revised"] = tick(runtime, clock)
+            capture(runtime, "revised")
             original = client.read_inputs()
             assert len(original.observations) == 2
             child.kill()
             child.wait(timeout=5)
             replies["offline"] = tick(runtime, clock)
+            capture(runtime, "offline")
             assert replies["offline"]["state"] == "local-only"
             assert replies["offline"]["posterior"]["best"] == "b"
             assert replies["offline"]["calculation"] is None
@@ -180,6 +210,7 @@ def test_http_owned_authority_lost_ack_restart_and_grants(tmp_path, monkeypatch)
         )
         with SceneRuntime(fresh, **args) as runtime:
             replies["restored"] = tick(runtime, clock)
+            capture(runtime, "restored")
             assert fresh.read_inputs() == original
             assert (
                 replies["restored"]["posterior"]["basis_sha256"]
@@ -198,6 +229,7 @@ def test_http_owned_authority_lost_ack_restart_and_grants(tmp_path, monkeypatch)
             monkeypatch.setattr(fresh, "estimate_current", revoke)
             clock[0] += 2
             replies["denied"] = runtime.step()
+            capture(runtime, "denied")
             assert replies["denied"]["state"] == "refused"
             assert replies["denied"]["posterior"] is None
             assert replies["denied"]["calculation"] is None
@@ -211,11 +243,15 @@ def test_http_owned_authority_lost_ack_restart_and_grants(tmp_path, monkeypatch)
             assert runtime.step()["state"] == "refused"
             runtime.resume()
             replies["resumed"] = tick(runtime, clock)
+            capture(runtime, "resumed")
             assert (
                 replies["resumed"]["posterior"]["basis_sha256"]
                 == replies["revised"]["posterior"]["basis_sha256"]
             )
     (tmp_path / "actual-http-replies.json").write_text(json.dumps(replies, indent=2))
+    (tmp_path / "actual-spatial-replies.json").write_text(
+        json.dumps(spatial_replies, indent=2)
+    )
 
 
 def test_offline_start_ingress_and_model_change_refusal_before_queue(

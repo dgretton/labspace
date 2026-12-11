@@ -1,0 +1,207 @@
+"""Read-only spatial projections of independent beliefs, with explicit frames."""
+
+import hashlib
+import json
+
+import numpy as np
+
+from reconcile.core import canonical, identifier
+from reconcile_plugins.point_scene import vector
+
+MAX_DISPLAY_POINTS = 256
+MAX_OBJECTS = 128
+MAX_SEGMENTS = 4096
+
+
+def geometry_config(value, scene, definition):
+    """Display-only geometry in the exact definition's gauge; never evidence."""
+    if value is None:
+        return None
+    raw = canonical(value)
+    if len(raw) > 2 * 1024 * 1024:
+        raise ValueError("Geometry exceeds 2 MiB")
+    value = json.loads(raw)
+    if set(value) != {
+        "format",
+        "scene_sha256",
+        "definition_sha256",
+        "frame",
+        "objects",
+    }:
+        raise ValueError("Exact display geometry declaration required")
+    if (
+        value["format"] != "labspace-scene-geometry-v1"
+        or value["scene_sha256"] != hashlib.sha256(canonical(scene)).hexdigest()
+        or value["definition_sha256"] != hashlib.sha256(definition).hexdigest()
+        or value["frame"] != json.loads(definition)["gauge"]
+        or not isinstance(value["objects"], list)
+        or len(value["objects"]) > MAX_OBJECTS
+    ):
+        raise ValueError("Display geometry binding or bound differs")
+    ids, count = set(), 0
+    for obj in value["objects"]:
+        if set(obj) != {"id", "label", "segments", "provenance"}:
+            raise ValueError("Explicit object geometry and provenance required")
+        key = identifier(obj["id"])
+        if (
+            key in ids
+            or not isinstance(obj["label"], str)
+            or not 0 < len(obj["label"]) <= 128
+        ):
+            raise ValueError("Distinct bounded display object required")
+        ids.add(key)
+        if (
+            not isinstance(obj["provenance"], str)
+            or not 0 < len(obj["provenance"]) <= 1024
+        ):
+            raise ValueError("Declared geometry provenance required")
+        if not isinstance(obj["segments"], list):
+            raise TypeError("Object segments required")
+        count += len(obj["segments"])
+        if count > MAX_SEGMENTS:
+            raise ValueError("Display exceeds 4096 segments")
+        for segment in obj["segments"]:
+            if not isinstance(segment, list) or len(segment) != 2:
+                raise ValueError("Two endpoints per segment required")
+            for point in segment:
+                vector(point)
+    return value
+
+
+def frame_key(frame, reference, generation):
+    return hashlib.sha256(canonical([frame, reference, generation])).hexdigest()
+
+
+def contexts(model, posterior):
+    values = {}
+    for raw in posterior.evidence:
+        row = json.loads(raw)
+        key = frame_key(row["frame"], row["reference"], row["generation"])
+        item = values.setdefault(
+            key,
+            {
+                "key": key,
+                "frame": row["frame"],
+                "reference": row["reference"],
+                "generation": row["generation"],
+                "count": 0,
+            },
+        )
+        item["count"] += 1
+    # Empty startup still exposes the declared scene under its explicit prior.
+    for condition in model.definition["conditions"].values():
+        for frame, pose in condition["frames"].items():
+            key = frame_key(frame, pose["reference"], pose["generation"])
+            values.setdefault(
+                key,
+                {
+                    "key": key,
+                    "frame": frame,
+                    "reference": pose["reference"],
+                    "generation": pose["generation"],
+                    "count": 0,
+                },
+            )
+    if len(values) > 128:
+        raise ValueError("Spatial view supports at most 128 distinct original contexts")
+    return [values[key] for key in sorted(values)]
+
+
+def snapshot(model, posterior, *, context, condition, offset=0, geometry=None):
+    """Page original points, but condition on ALL supported evidence in the model."""
+    if type(offset) is not int or offset < 0 or offset > 10000:
+        raise ValueError("Bounded point page required")
+    frames = {item["key"]: item for item in contexts(model, posterior)}
+    if context not in frames or condition not in model.definition["conditions"]:
+        raise ValueError("Unknown original context or declared condition")
+    frame = frames[context]
+    rows = [json.loads(raw) for raw in posterior.evidence]
+    rows = [
+        row
+        for row in rows
+        if frame_key(row["frame"], row["reference"], row["generation"]) == context
+    ]
+    if offset and offset >= len(rows):
+        raise ValueError("Point page no longer exists")
+    used = set(posterior.used)
+    waiting = dict(posterior.waiting)
+    page = rows[offset : offset + MAX_DISPLAY_POINTS]
+    definition = model.definition
+    pose = model.conditioned_frames(posterior, condition).get(frame["frame"])
+    bound = pose is not None and (pose["reference"], pose["generation"]) == (
+        frame["reference"],
+        frame["generation"],
+    )
+    feature_points, objects = {}, []
+    if bound:
+        values, axes = np.linalg.eigh(np.asarray(pose["translation_covariance"]))
+        if values.min() < -1e-12:
+            raise ValueError("Conditional translation covariance is indefinite")
+        # Only display roundoff below zero is clamped; model covariance is retained.
+        pose["translation_axes"] = (axes * np.sqrt(np.maximum(values, 0))).T.tolist()
+        rotation = np.asarray(pose["rotation"])
+        translation = vector(pose["translation_mean"])
+        transform = lambda point: (rotation @ vector(point) + translation).tolist()
+        feature_points = {
+            key: transform(feature["point"])
+            for key, feature in definition["features"].items()
+            if feature["motion"] is None
+        }
+        if geometry is not None:
+            objects = [
+                dict(
+                    obj,
+                    segments=[
+                        [transform(p) for p in segment] for segment in obj["segments"]
+                    ],
+                )
+                for obj in geometry["objects"]
+            ]
+    bindings = definition["conditions"][condition]["bindings"]
+    points = []
+    for row in page:
+        feature = bindings.get(row["entity"], {}).get(row["slot"])
+        active = row["id"] in used and bound
+        points.append(
+            {
+                **{
+                    k: row[k]
+                    for k in (
+                        "id",
+                        "sources",
+                        "entity",
+                        "slot",
+                        "point",
+                        "clock",
+                        "time_ns",
+                        "acquisition",
+                    )
+                },
+                "time_ns": str(row["time_ns"]),
+                "used": active,
+                "waiting": waiting.get(row["id"]),
+                "feature": feature if active else None,
+                "predicted": feature_points.get(feature) if active else None,
+            }
+        )
+    return {
+        "format": "labspace-spatial-scene-v1",
+        "basis_sha256": posterior.basis_sha256,
+        "model_sha256": posterior.model_sha256,
+        "context": frame,
+        "condition": condition,
+        "probability": dict(posterior.probabilities).get(condition, 0),
+        "best": posterior.best,
+        "tied": list(posterior.tied),
+        "frame_pose": pose if bound else None,
+        "points": points,
+        "features": feature_points,
+        "objects": objects,
+        "offset": offset,
+        "total": len(rows),
+        "next_offset": offset + len(page) if offset + len(page) < len(rows) else None,
+        "geometry_sha256": None
+        if geometry is None
+        else hashlib.sha256(canonical(geometry)).hexdigest(),
+        "meaning": "One conditional interpretation in the original evidence frame; virtual inspection, not physical XR registration. Translation covariance is conditional on the declared model, not a predictive error bound.",
+    }

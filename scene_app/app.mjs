@@ -1,8 +1,38 @@
 import {SceneView} from './state.mjs';
 import {renderer} from './shared/view.mjs';
-import {pose} from './shared/point.mjs';
-const $=id=>document.getElementById(id),state=new SceneView(),controls=['exit'];
+import {pose,transformPoint} from './shared/point.mjs';
+import {SpatialView,Orbit,geometry,bounds,pickRay,translated} from './spatial.mjs';
+const $=id=>document.getElementById(id),state=new SceneView(),controls=['condition','frame','exit'];
+const spatial=new SpatialView();let spatialRequest=0,contextChoice='',conditionChoice='',pointOffset=0,virtualOffset=null,virtualContext=null,pointAim=null;
+const orbit=new Orbit($('sceneCanvas'),id=>{spatial.selected=id;renderSpatial();});
 let xr=null,ref=null,gl=null,draw=null,attempt=0,lastFrame=null,aim=null,delay=1000;
+function renderSpatial(){
+ const now=performance.now(),v=spatial.current(state,now);orbit.update(v,spatial.selected);
+ $('spatialStatus').textContent=v?`${v.context.frame} · reference ${v.context.reference} / ${v.context.generation} · ${v.condition} ${(v.probability*100).toFixed(2)}% · points ${v.points.length?v.offset+1:0}-${v.offset+v.points.length} of ${v.total}${v.frame_pose?' · '+v.frame_pose.basis+' geometry':' · no model frame; original points only'}`:spatial.error||'Waiting for current spatial evidence';
+ $('previousPoints').disabled=!v||v.offset===0;$('nextPoints').disabled=!v||v.next_offset===null;
+ const p=v?.points.find(p=>p.id===spatial.selected),posterior=state.posterior(now);
+ $('pointDetails').textContent=p?JSON.stringify({...p,frame:v.context,alternatives:posterior?.interpretation.marginals[p.entity]?.[p.slot]??{},note:'Original point and time unchanged; this correspondence is conditional and revisable.'},null,2):'Select an observation in the scene.';
+}
+function options(element,items,chosen){const signature=JSON.stringify(items);if(element.dataset?.options===signature){element.value=chosen;return;}element.replaceChildren(...items.map(([value,label])=>{const o=document.createElement('option');o.value=value;o.textContent=label;return o;}));if(element.dataset)element.dataset.options=signature;element.value=chosen;}
+async function refreshSpatial(){
+ const token=++spatialRequest,now=performance.now(),p=state.posterior(now),s=state.value?.spatial;
+ if(!p||s?.state!=='available'){spatial.clear(s?.reason||'No current spatial evidence');renderSpatial();return;}
+ if(!s.contexts.some(c=>c.key===contextChoice)){contextChoice=(s.contexts.find(c=>c.count>0)??s.contexts[0])?.key??'';pointOffset=0;}
+ if(pointOffset>=(s.contexts.find(c=>c.key===contextChoice)?.count??0))pointOffset=0;
+ if(conditionChoice&&!Object.hasOwn(p.probabilities,conditionChoice))conditionChoice='';
+ options($('sceneFrame'),s.contexts.map(c=>[c.key,`${c.frame} · ${c.reference.slice(0,12)} / ${c.generation} · ${c.count}`]),contextChoice);
+ options($('sceneCondition'),[['','Follow working choice'],...Object.entries(p.probabilities).map(([k,v])=>[k,`${k} · ${(v*100).toFixed(2)}%`])],conditionChoice);
+ const condition=conditionChoice||p.best;if(!contextChoice||!condition){spatial.clear('No supported conditional geometry');renderSpatial();return;}
+ const query=new URLSearchParams({basis:p.basis_sha256,context:contextChoice,condition,offset:String(pointOffset)}),began=performance.now();
+ try{const value=await body(await fetch('/spatial?'+query,{cache:'no-store',signal:AbortSignal.timeout(3000)}));if(token!==spatialRequest)return;if(value.context?.key!==contextChoice||value.condition!==condition||value.offset!==pointOffset)throw Error('Spatial reply differs from requested inspection');const end=performance.now();spatial.accept(value,state,end,end-began);}
+ catch(e){if(token!==spatialRequest)return;spatial.clear(e.message);}
+ renderSpatial();
+}
+$('sceneFrame').onchange=()=>{contextChoice=$('sceneFrame').value;pointOffset=0;spatial.clear();virtualOffset=null;void refreshSpatial();};
+$('sceneCondition').onchange=()=>{conditionChoice=$('sceneCondition').value;spatial.clear();void refreshSpatial();};
+$('previousPoints').onclick=()=>{pointOffset=Math.max(0,pointOffset-256);spatial.clear();void refreshSpatial();};
+$('nextPoints').onclick=()=>{pointOffset=spatial.value?.next_offset??0;spatial.clear();void refreshSpatial();};
+$('fitScene').onclick=()=>{orbit.fit();virtualOffset=null;};
 function render(){
  const now=performance.now(),v=state.value,p=state.posterior(now);
  $('connection').textContent=state.current(now)?v.state+' · '+v.reason:state.error||'Waiting for a current reply';
@@ -15,10 +45,10 @@ function render(){
  $('waiting').textContent=p?`${p.unsupported_count} unsupported · `+p.waiting.map(x=>x.join(': ')).join('; '):'';
  $('delivery').textContent=v?`${v.observations.delivered}/${v.observations.queued} observations delivered`:'Waiting';
  $('selection').textContent=v?`Last responsibility operation: ${v.selection.state} · ${v.inputs.snapshot?.selection?.selected_count??0} retained selected claims`:'';
- $('calculation').textContent=state.line(now);$('details').textContent=v?JSON.stringify(v,null,2):'No current state';
+ $('calculation').textContent=state.line(now);$('details').textContent=v?JSON.stringify(v,null,2):'No current state';renderSpatial();
 }
 async function body(response,requireOK=true){if(requireOK&&!response.ok)throw Error('HTTP '+response.status);const reader=response.body.getReader(),chunks=[];let n=0;try{for(;;){const r=await reader.read();if(r.done)break;n+=r.value.byteLength;if(n>2*1024*1024){await reader.cancel();throw Error('Response exceeds budget');}chunks.push(r.value);}}finally{reader.releaseLock();}const raw=new Uint8Array(n);let i=0;for(const chunk of chunks){raw.set(chunk,i);i+=chunk.length;}return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw));}
-async function poll(){const began=performance.now();try{const value=await body(await fetch('/state',{cache:'no-store',signal:AbortSignal.timeout(3000)}));const now=performance.now();state.accept(value,now,now-began);delay=1000;}catch(e){state.fail(e.message);delay=Math.min(30000,2*delay);}render();setTimeout(poll,delay);}
+async function poll(){const began=performance.now();try{const value=await body(await fetch('/state',{cache:'no-store',signal:AbortSignal.timeout(3000)}));const now=performance.now();state.accept(value,now,now-began);delay=1000;}catch(e){state.fail(e.message);delay=Math.min(30000,2*delay);}render();await refreshSpatial();setTimeout(poll,delay);}
 async function send(path,raw,mime='application/octet-stream'){
  const token=(await body(await fetch('/session',{cache:'no-store',signal:AbortSignal.timeout(3000)}))).token;
  const response=await fetch(path,{method:'POST',headers:{'Content-Type':mime,'X-Labspace-Token':token},body:raw,signal:AbortSignal.timeout(5000)});
@@ -44,10 +74,10 @@ $('submitPacket').onclick=async()=>{
 $('submit').onclick=async()=>{try{const file=$('measurement').files[0];if(!file||file.size>2*1024*1024)throw Error('Choose one observation file up to 2 MiB');$('submit').disabled=true;const ack=await send('/observations',await file.arrayBuffer());$('ack').textContent=(ack.added?'Durably queued':'Already queued')+' · '+ack.sha256;}catch(e){$('ack').textContent=e.message+' · no automatic retry';}finally{$('submit').disabled=false;}};
 $('resume').onclick=async()=>{try{await send('/resume',new Uint8Array());$('ack').textContent='Resume requested; reconstructing from measurements';}catch(e){$('ack').textContent=e.message;}};
 function blank(){if(gl&&xr?.renderState.baseLayer){gl.bindFramebuffer(gl.FRAMEBUFFER,xr.renderState.baseLayer.framebuffer);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);}}
-function clearAim(){aim=null;lastFrame=null;draw?.clearAim();}
+function clearAim(){aim=null;pointAim=null;lastFrame=null;draw?.clearAim();}
 function ended(session){if(xr!==session)return;xr=null;ref=null;draw=null;gl=null;clearAim();$('enter').disabled=false;$('exit').disabled=true;$('xrStatus').textContent='XR view closed; scene application continues.';}
 async function exitXR(){attempt++;const session=xr;if(session){try{await session.end();}catch(error){$('xrStatus').textContent='Exit failed: '+error.message;}}else $('xrStatus').textContent='XR entry cancelled; scene application continues.';}
-function navigate(action){if(action==='exit')void exitXR();}
+function navigate(action){if(action==='exit')void exitXR();else if(action==='condition'){const p=state.posterior(performance.now()),keys=['',...Object.keys(p?.probabilities??{})];conditionChoice=keys[(keys.indexOf(conditionChoice)+1)%keys.length];spatial.clear();void refreshSpatial();}else if(action==='frame'){const keys=state.value?.spatial?.contexts.map(c=>c.key)??[];if(keys.length){contextChoice=keys[(keys.indexOf(contextChoice)+1)%keys.length];pointOffset=0;spatial.clear();virtualOffset=null;void refreshSpatial();}}}
 function frame(_t,f){
   if(f.session!==xr)return;
   try{
@@ -55,8 +85,13 @@ function frame(_t,f){
     const head=pose(f.getViewerPose(ref));
     if(!head){clearAim();blank();return;}
     const now=performance.now();lastFrame=now;aim=draw.aim(head,now,controls);
-    const panel=state.panel(now);
-    draw(f,ref,'',[],{...panel,control:aim.control,armed:aim.ready});
+    const panel=state.panel(now),v=spatial.current(state,now);let scene={geometry:[],markers:[]};pointAim=null;
+    if(v){
+      if(!virtualOffset||virtualContext!==v.context.key){const b=bounds(v),front=transformPoint(head,[0,-.1,-Math.max(1.5,b.radius*2.5)]);virtualOffset=front.map((x,i)=>x-b.center[i]);virtualContext=v.context.key;}
+      const origin=head.position_m.map((x,i)=>x-virtualOffset[i]),front=transformPoint(head,[0,0,-1]),direction=front.map((x,i)=>x-head.position_m[i]);
+      pointAim=pickRay(v,origin,direction);scene=translated(geometry(v,spatial.selected??pointAim),virtualOffset);
+    }
+    draw(f,ref,'',[],{...panel,...scene,controls,buttonLabels:['Interpretation','Frame','Exit'],control:aim.control,armed:aim.ready,warnings:['Virtual scene · life size · not registered to the physical lab',v?`${v.context.frame} / ${v.context.reference.slice(0,12)} / ${v.context.generation} · ${v.condition}`:'Spatial evidence unavailable'],feedback:{...panel.feedback,controls:'Look at a point and trigger to inspect · alternatives remain revisable',detail:v?`${v.points.length}/${v.total} original points · cyan evidence / gold model`:panel.feedback.detail}});
   }finally{if(f.session===xr)xr.requestAnimationFrame(frame);}
 }
 async function enterXR(){
@@ -66,10 +101,10 @@ async function enterXR(){
     if(!navigator.xr)throw Error('WebXR is unavailable in this browser');
     session=await navigator.xr.requestSession($('xrMode').value,{requiredFeatures:['local-floor']});
     if(token!==attempt){await session.end();return;}
-    xr=session;session.addEventListener('end',()=>ended(session));
+    xr=session;virtualOffset=null;session.addEventListener('end',()=>ended(session));
     ref=await session.requestReferenceSpace('local-floor');
     if(token!==attempt||xr!==session){await session.end();return;}
-    ref.addEventListener('reset',()=>{clearAim();draw?.reset();$('xrStatus').textContent='Display reference reset; panel re-anchored. Scene evidence unchanged.';});
+    ref.addEventListener('reset',()=>{clearAim();virtualOffset=null;draw?.reset();$('xrStatus').textContent='Display reference reset; panel re-anchored. Scene evidence unchanged.';});
     gl=$('canvas').getContext('webgl',{xrCompatible:true,alpha:true});if(!gl)throw Error('WebGL unavailable');await gl.makeXRCompatible();
     if(token!==attempt||xr!==session){await session.end();return;}
     session.updateRenderState({baseLayer:new XRWebGLLayer(session,gl)});draw=renderer(gl);
@@ -77,10 +112,10 @@ async function enterXR(){
     session.addEventListener('inputsourceschange',clearAim);
     session.addEventListener('select',event=>{
       const right=Array.from(session.inputSources).filter(s=>s.handedness==='right'&&!s.hand);
-      if(xr!==session||session.visibilityState!=='visible'||right.length!==1||event.inputSource!==right[0]||lastFrame===null||performance.now()-lastFrame>250||!aim?.ready)return;
-      navigate(aim.control);
+      if(xr!==session||session.visibilityState!=='visible'||right.length!==1||event.inputSource!==right[0]||lastFrame===null||performance.now()-lastFrame>250||(!aim?.ready&&!pointAim))return;
+      if(aim?.ready)navigate(aim.control);else{spatial.selected=pointAim;renderSpatial();}
     });
-    $('xrStatus').textContent='Read-only world panel · gaze at a button, then right controller trigger';session.requestAnimationFrame(frame);
+    $('xrStatus').textContent='Life-size virtual scene · look at a point and trigger to inspect · not physical registration';session.requestAnimationFrame(frame);
   }catch(error){if(session){try{await session.end();}catch{}}if(xr===session)ended(session);$('xrStatus').textContent=error.message;}
   finally{if(!xr){$('enter').disabled=false;$('exit').disabled=true;}}
 }
