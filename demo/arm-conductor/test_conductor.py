@@ -16,7 +16,9 @@ def rot_err_deg(A, B):
 
 
 def run(seed, rounds=10, verbose=True):
-    config, model, template, noise = conductor.nominal()
+    config, model, template, noise = conductor.nominal(
+        config=Path(__file__).resolve().parent.parent / "arm-synthetic/example.json"
+    )
     lo, hi = np.asarray(config["command_bounds_m"])
     sim = SimArmView(config, template, seed=seed)
     c = conductor.Conductor(
@@ -71,7 +73,9 @@ def generate_truth(config):
 
 
 def edge_cases():
-    config, model, template, noise = conductor.nominal()
+    config, model, template, noise = conductor.nominal(
+        config=Path(__file__).resolve().parent.parent / "arm-synthetic/example.json"
+    )
     lo, hi = np.asarray(config["command_bounds_m"])
     # infeasible reach -> explicit unavailable proposal, no exceptions
     bad = conductor.Conductor(model, template, noise, conductor.Reach.box(hi, lo))

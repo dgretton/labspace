@@ -25,6 +25,7 @@ from pathlib import Path
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
+DEFAULT_CONFIG = HERE / "models/dana-endpoint-stock-tip-20261210.json"
 sys.path.insert(0, str(HERE.parent / "arm-synthetic"))
 import alignment
 import generate
@@ -230,29 +231,37 @@ class Conductor:
             )
         est = self.estimate
         C = self._usable_covariance(est)
+        visited = (
+            np.array([c["xyz_m"] for c in self.commands])
+            if self.commands
+            else np.zeros((0, 3))
+        )
+        candidates = self.candidates
+        if len(visited):
+            unvisited = ~np.any(
+                np.all(candidates[:, None] == visited[None], axis=2), axis=1
+            )
+            # Prefer a new command location while any remain. A changed nominal
+            # mount must not turn the intended spread into repeated corner poses.
+            # Exhaustion returns to the existing heuristic; no measurement is cut.
+            if np.any(unvisited):
+                candidates = candidates[unvisited]
         if C is None:
             # No usable estimate yet: farthest candidate from what's been visited (spread).
-            visited = (
-                np.array([c["xyz_m"] for c in self.commands])
-                if self.commands
-                else np.zeros((0, 3))
-            )
             d = (
                 np.min(
-                    np.linalg.norm(self.candidates[:, None] - visited[None], axis=2),
+                    np.linalg.norm(candidates[:, None] - visited[None], axis=2),
                     axis=1,
                 )
                 if len(visited)
-                else np.ones(len(self.candidates))
+                else np.ones(len(candidates))
             )
-            return self.candidates[
-                int(np.argmax(d))
-            ], "spread (no usable covariance yet)"
+            return candidates[int(np.argmax(d))], "spread (no usable covariance yet)"
         T = np.asarray(est["T_target_source"])
-        # Rank against the views already taken, under the SAME per-view model as the candidates. The solve's
-        # conditional covariance treats every joint and row as independent and is far overconfident
-        # (mm-level vs 1-2 cm real error), which made every candidate look worthless and the move
-        # penalty re-propose the current pose. The fit still supplies T (where the hand will be).
+        # Rank visited and candidate commands under the same nominal centroid
+        # information model. Conditional fitted covariance does not substitute
+        # for this acquisition heuristic. The fit supplies only the pose T here;
+        # its actual shared-error numerical model remains unchanged.
         H0 = sum(
             (self._info(np.asarray(k["xyz_m"]), T) for k in self.commands),
             np.eye(6) * 1e-9,
@@ -264,7 +273,7 @@ class Conductor:
             else self.candidates.mean(0)
         )
         best, score_best = None, np.inf
-        for c in self.candidates:
+        for c in candidates:
             Cn = np.linalg.inv(H0 + self._info(c, T))
             # Expected mean squared ROI-point uncertainty after this view (A-optimal on the ROI).
             tr = np.mean([np.trace(self._J(q) @ Cn @ self._J(q).T) for q in roi])
@@ -606,10 +615,9 @@ def _constraint_note(est):
 
 
 def nominal(resource=None, cad=None, config=None):
-    """The current rough model: arm-synthetic example config + empirical template (Dana: fine for testing)."""
-    config, _ = generate.read(
-        Path(config) if config else generate.HERE / "example.json"
-    )
+    """Declared stock-tip model and empirical template; never an installed calibration."""
+    config, _ = generate.read(Path(config) if config is not None else DEFAULT_CONFIG)
+    generate.transform(config["T_tool_hand"])
     cad_path = (
         Path(cad)
         if cad
@@ -628,6 +636,8 @@ def nominal(resource=None, cad=None, config=None):
     cad_geometry, cad_hash = generate.read(cad_path)
     if cad_hash != template["provenance"]["cad_sha256"]:
         raise ValueError("CAD resource changed during model preparation")
+    if config.get("cad_sha256", cad_hash) != cad_hash:
+        raise ValueError("Model configuration names different CAD bytes")
     grip = cad_geometry.get("grip_point_arm_mount_cad_m")
     if grip is not None:
         model["grip_point_arm_mount_cad_m"] = generate.array(grip, (3,)).tolist()

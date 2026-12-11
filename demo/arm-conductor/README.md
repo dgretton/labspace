@@ -28,8 +28,8 @@ adb reverse tcp:18777 tcp:18777
 - `GET /state?client_ms=<headset Date.now()>` returns the proposal (+ predicted hand joints once fitted), the latest estimate, commands, the reach region and the LIVE/DRY flag. Polls double as the headset clock-offset estimate.
 - `POST /move {"proposal_id", "requested_ms"}` sends one attempt, never queued or replayed. Stale (> 5 s), mismatched, overlapping or pre-poll presses are ignored.
 - `POST /skip {"proposal_id"}` discards a proposal and proposes another.
-- Proposals: 5 fixed spread poses, then whichever candidate most reduces ROI uncertainty (currently the arm workspace), preferring short moves.
-- Model: the nominal `arm-synthetic/example.json` kinematics plus the empirical template, until Semai's calibration replaces it.
+- Proposals: 5 fixed spread poses, then the existing nominal centroid-information score over unvisited grid locations, preferring short moves. Once every remaining grid location has been visited, the same heuristic can revisit a location. This is a software acquisition heuristic, not a motion plan or physical uncertainty guarantee.
+- Model: the declared [stock-tip profile](models/dana-endpoint-stock-tip-20261210.json) with stock links and CAD-oriented mount, plus the existing empirical template. It remains uncalibrated; Semai's data may replace it.
 - No session: it keeps running through restarts, missing files, a dead arm link and solver errors, in any start order. No orientation sanity checks (the arm is on a steep wedge).
 - Estimates carry their own `session`/`reference` (the XR frame of their input rows). Only rows from the current frame are fitted, and a solve that is stale when it completes never replaces a newer delivery. Rows bind to commands via lab-view's `conductor_command.id` (time pairing is only a fallback for older pages); commands with an unknown send outcome are never used. Point `--arm-view-run` at the lab-view run directory.
 
@@ -46,9 +46,11 @@ reach proposals remain pollable with `id: null` even after a fit exists.
 
 The minimum poll offset includes unknown one-way latency and is only a freshness
 heuristic. Only the active acquisition page supplies clock samples; this is not a
-multi-client clock service. ROI ranking uses a finite symmetric positive-definite
-full-rank conditional covariance from STATIONARY/STOPPED output. The 25-joint ranking
-approximation is not the solver's shared-error model or calibrated physical confidence.
+multi-client clock service. The information heuristic uses a finite symmetric positive-definite full-rank
+STATIONARY/STOPPED covariance only to choose between information scoring and spread.
+Its scores use accumulated nominal one-centroid-per-command geometry, not fitted
+covariance magnitude. This approximation is separate from the solver's shared-error
+model and is not calibrated physical confidence.
 No arm orientation restriction applies. A successful send is not arrival evidence.
 
 `python -m pytest demo/arm-conductor/test_integration.py` checks real shared-viewer
@@ -74,3 +76,28 @@ proof. The conductor's numerical model and admission consumer are unchanged.
 Reload/reset opens a distinct reference in the same archive; existing context
 selection prevents mixing the old and new frames. A reload does not restore
 acknowledged command attribution or replay commands.
+
+## Declared stock-tip model and explicit configuration
+
+The default is now `models/dana-endpoint-stock-tip-20261210.json`. The synthetic
+example remains unchanged for explicit simulation inputs. `--model-config FILE`
+selects an explicit replacement through `conductor.nominal(config=...)`; unreadable,
+invalid rigid transforms or a declared CAD hash mismatch refuse before workers or
+the listener start. No silent fallback or live reload is performed.
+
+Dana confirmed a stock forearm. Her best estimate for command XYZ is the midpoint
+between the small stock gripper tip faces, while the firmware endpoint remains
+undocumented. In the supplied revision-b STEP, the two face centres are `[1,0,0]`
+and `[-3,0,0]` mm; their midpoint is `[-1,0,0]` mm. The ball centre is
+`[-1,-30,0]` mm. Thus the CAD supports the estimated 30 mm forward extension.
+This verifies their **CAD relationship**, not the firmware endpoint assignment or
+installed physical accuracy. The profile preserves both qualifications and STEP hashes.
+
+The proper rotation is `[[0,-1,0],[-1,0,0],[0,0,-1]]`; the translation is
+`[0,-1,0]` mm. The CAD already contains the 17.5-degree hand pitch: no extra 17.5
+or 72.5 degrees is applied. Physical and firmware nominal link lengths agree;
+the synthetic example's arbitrary 80 mm extension is absent from this default.
+Expected hand joints and the optional predicted grip use this same transform.
+Original uncertainty/shared-error policy and command bounds remain unchanged.
+`accepted_for_motion: false` remains a model declaration, not a control interlock
+or motion authorization. No residual-fitted correction has been installed.

@@ -140,7 +140,8 @@ def main():
         type=Path,
         default=None,
         help="Arm model config (firmware_ik, physical_fk, T_tool_hand, noise, bounds) for "
-        "conductor.nominal(config=...); default is the synthetic example placeholder",
+        "conductor.nominal(config=...); default is the declared, uncalibrated "
+        "December 10 stock-tip profile",
     )
     ap.add_argument(
         "--roarm-ssh-host",

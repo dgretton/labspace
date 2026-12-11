@@ -3,6 +3,7 @@
 No HTTP listener, robot import, device or historical simulation run is used.
 """
 
+import hashlib
 import importlib.util
 import json
 import subprocess
@@ -33,7 +34,10 @@ service = module("conductor_service_test", HERE / "server.py")
 
 
 def make():
-    config, model, template, noise = conductor.nominal()
+    # This fixture intentionally retains its original synthetic truth/model.
+    config, model, template, noise = conductor.nominal(
+        config=HERE.parent / "arm-synthetic/example.json"
+    )
     lo, hi = np.asarray(config["command_bounds_m"])
     sim = SimArmView(config, template, seed=139, samples=5, view_bias_m=0.002)
     c = conductor.Conductor(
@@ -96,7 +100,11 @@ def test_custom_cad_without_grip_keeps_hand_model(tmp_path):
     del cad["grip_point_arm_mount_cad_m"]
     path = tmp_path / "cad-without-grip.json"
     path.write_text(json.dumps(cad))
-    _, model, template, _ = conductor.nominal(cad=path)
+    config = json.loads(conductor.DEFAULT_CONFIG.read_bytes())
+    config["cad_sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    config_path = tmp_path / "matching-config.json"
+    config_path.write_text(json.dumps(config))
+    _, model, template, _ = conductor.nominal(cad=path, config=config_path)
     assert "grip_point_arm_mount_cad_m" not in model
     assert len(template["points"]) == 25
 

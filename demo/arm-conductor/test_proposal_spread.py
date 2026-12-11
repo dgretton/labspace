@@ -46,3 +46,14 @@ def test_one_centroid_is_one_view_and_rank_deficient_without_spread():
     assert np.linalg.matrix_rank(info) == 3
     summed = sum(c._info(x, np.eye(4)) for x in c.initial)
     assert np.linalg.matrix_rank(summed) == 6
+
+
+def test_used_grid_prefers_new_locations_then_remains_available_at_exhaustion():
+    c = model()
+    c.candidates = np.asarray([[0.2, 0, 0.1], [0.3, 0, 0.15]])
+    c.commands = [{"xyz_m": c.candidates[0].tolist()}]
+    for estimate in [c.estimate, None]:
+        c.estimate = estimate
+        np.testing.assert_array_equal(c._best_candidate()[0], c.candidates[1])
+    c.commands.append({"xyz_m": c.candidates[1].tolist()})
+    assert c.reach.contains(c._best_candidate()[0])
