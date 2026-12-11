@@ -2,11 +2,15 @@ import {SceneView} from './state.mjs';
 import {renderer} from './shared/view.mjs';
 import {pose,transformPoint} from './shared/point.mjs';
 import {SpatialView,Orbit,geometry,bounds,pickRay,translated} from './spatial.mjs';
+import {HandCapture} from './capture.mjs';
 const $=id=>document.getElementById(id),state=new SceneView(),controls=['condition','frame','exit'];
 const spatial=new SpatialView();let spatialRequest=0,contextChoice='',conditionChoice='',pointOffset=0,virtualOffset=null,virtualContext=null,pointAim=null;
 const orbit=new Orbit($('sceneCanvas'),id=>{spatial.selected=id;renderSpatial();});
 let xr=null,ref=null,gl=null,draw=null,attempt=0,lastFrame=null,aim=null,delay=1000;
 let pendingRevision=null,revisionBusy=false;
+const capture=new HandCapture(send,renderCapture);
+function renderCapture(){ $('captureStatus').textContent=capture.notice;$('captureContext').textContent=capture.descriptor()?JSON.stringify(capture.descriptor(),null,2):'Open XR with a loaded profile to obtain a new reference descriptor.';$('captureStart').disabled=!capture.profile||!capture.referenceSpace||capture.session?.visibilityState!=='visible'||capture.active||capture.busy||!!capture.pending;$('captureStop').disabled=!capture.active;$('captureRetry').disabled=!capture.pending||capture.busy;$('captureExport').disabled=!capture.pending;$('captureClear').disabled=capture.busy||!capture.pending; }
+
 const conditionLabel=(p,id)=>p?.interpretation.condition_labels?.[id]??id;
 function renderSpatial(){
  const now=performance.now(),v=spatial.current(state,now);orbit.update(v,spatial.selected);
@@ -100,23 +104,25 @@ $('retryRevision').onclick=()=>submitRevision();
 $('clearRevision').onclick=()=>{if(revisionBusy)return;pendingRevision=null;revisionActivity(false);$('revisionAck').textContent='Retry cleared locally; any accepted revision remains. Check current scene revision before submitting another.';};
 function blank(){if(gl&&xr?.renderState.baseLayer){gl.bindFramebuffer(gl.FRAMEBUFFER,xr.renderState.baseLayer.framebuffer);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);}}
 function clearAim(){aim=null;pointAim=null;lastFrame=null;draw?.clearAim();}
-function ended(session){if(xr!==session)return;xr=null;ref=null;draw=null;gl=null;clearAim();$('enter').disabled=false;$('exit').disabled=true;$('xrStatus').textContent='XR view closed; scene application continues.';}
+function ended(session){if(xr!==session)return;capture.close();xr=null;ref=null;draw=null;gl=null;clearAim();$('enter').disabled=false;$('exit').disabled=true;$('xrStatus').textContent='XR view closed; scene application continues.';}
 async function exitXR(){attempt++;const session=xr;if(session){try{await session.end();}catch(error){$('xrStatus').textContent='Exit failed: '+error.message;}}else $('xrStatus').textContent='XR entry cancelled; scene application continues.';}
-function navigate(action){if(action==='exit')void exitXR();else if(action==='condition'){const p=state.posterior(performance.now()),keys=['',...Object.keys(p?.probabilities??{})];conditionChoice=keys[(keys.indexOf(conditionChoice)+1)%keys.length];spatial.clear();void refreshSpatial();}else if(action==='frame'){const keys=state.value?.spatial?.contexts.map(c=>c.key)??[];if(keys.length){contextChoice=keys[(keys.indexOf(contextChoice)+1)%keys.length];pointOffset=0;spatial.clear();virtualOffset=null;void refreshSpatial();}}}
+function startCapture(){const now=performance.now();if(!state.current(now)||state.value.state==='refused')throw Error('Current available application state required');capture.start(now);}
+function navigate(action){if(action==='capture'){try{if(capture.active)capture.stop();else startCapture();}catch(e){capture.stop(e.message);}return;}if(action==='exit')void exitXR();else if(action==='condition'){const p=state.posterior(performance.now()),keys=['',...Object.keys(p?.probabilities??{})];conditionChoice=keys[(keys.indexOf(conditionChoice)+1)%keys.length];spatial.clear();void refreshSpatial();}else if(action==='frame'){const keys=state.value?.spatial?.contexts.map(c=>c.key)??[];if(keys.length){contextChoice=keys[(keys.indexOf(contextChoice)+1)%keys.length];pointOffset=0;spatial.clear();virtualOffset=null;void refreshSpatial();}}}
 function frame(_t,f){
   if(f.session!==xr)return;
   try{
-    if(xr.visibilityState!=='visible'){clearAim();blank();return;}
+    if(xr.visibilityState!=='visible'||document.hidden){capture.stop('Capture stopped while hidden');clearAim();blank();return;}
     const head=pose(f.getViewerPose(ref));
-    if(!head){clearAim();blank();return;}
-    const now=performance.now();lastFrame=now;aim=draw.aim(head,now,controls);
+    if(!head){capture.stop('Capture stopped: viewer pose unavailable');clearAim();blank();return;}
+    const now=performance.now();if(capture.active&&(!state.current(now)||state.value.state==='refused'))capture.stop('Capture stopped: application state unavailable');try{capture.sample(f,ref,_t,now);}catch(e){capture.stop('Capture stopped: '+e.message);}lastFrame=now;const activeControls=capture.profile?[...controls,'capture']:controls;aim=draw.aim(head,now,activeControls);
     const panel=state.panel(now),v=spatial.current(state,now);let scene={geometry:[],markers:[]};pointAim=null;
-    if(v){
-      if(!virtualOffset||virtualContext!==v.context.key){const b=bounds(v),front=transformPoint(head,[0,-.1,-Math.max(1.5,b.radius*2.5)]);virtualOffset=front.map((x,i)=>x-b.center[i]);virtualContext=v.context.key;}
-      const origin=head.position_m.map((x,i)=>x-virtualOffset[i]),front=transformPoint(head,[0,0,-1]),direction=front.map((x,i)=>x-head.position_m[i]);
-      pointAim=pickRay(v,origin,direction);scene=translated(geometry(v,spatial.selected??pointAim),virtualOffset);
+    const live=$('currentReference').checked;
+    if(v&&(!live||capture.matches(v.context,ref))){
+      if(!live&&(!virtualOffset||virtualContext!==v.context.key)){const b=bounds(v),front=transformPoint(head,[0,-.1,-Math.max(1.5,b.radius*2.5)]);virtualOffset=front.map((x,i)=>x-b.center[i]);virtualContext=v.context.key;}
+      const offset=live?[0,0,0]:virtualOffset;const origin=head.position_m.map((x,i)=>x-offset[i]),front=transformPoint(head,[0,0,-1]),direction=front.map((x,i)=>x-head.position_m[i]);
+      pointAim=pickRay(v,origin,direction);scene=translated(geometry(v,spatial.selected??pointAim),offset);
     }
-    draw(f,ref,'',[],{...panel,...scene,controls,buttonLabels:['Interpretation','Frame','Exit'],control:aim.control,armed:aim.ready,warnings:['Virtual scene · life size · not registered to the physical lab',v?`${v.context.frame} / ${v.context.reference.slice(0,12)} / ${v.context.generation} · ${v.condition}`:'Spatial evidence unavailable'],feedback:{...panel.feedback,controls:'Look at a point and trigger to inspect · alternatives remain revisable',detail:v?`${v.points.length}/${v.total} original points · cyan evidence / gold model`:panel.feedback.detail}});
+    draw(f,ref,'',[],{...panel,...scene,controls:activeControls,buttonLabels:capture.profile?['Interpretation','Frame','Exit',capture.active?'Stop capture':'Start capture']:['Interpretation','Frame','Exit'],control:aim.control,armed:aim.ready,warnings:[live?(capture.matches(v?.context,ref)?'Current XR reference · conditional model, not calibrated physical confidence':'No matching current XR reference; geometry withheld'):'Virtual scene · life size · not registered to the physical lab',v?`${v.context.frame} / ${v.context.reference.slice(0,12)} / ${v.context.generation} · ${v.condition}`:'Spatial evidence unavailable'],feedback:{...panel.feedback,controls:'Look at a point and trigger to inspect · alternatives remain revisable',detail:capture.active?capture.notice:(v?`${v.points.length}/${v.total} original points · cyan evidence / gold model`:panel.feedback.detail)}});
   }finally{if(f.session===xr)xr.requestAnimationFrame(frame);}
 }
 async function enterXR(){
@@ -124,17 +130,18 @@ async function enterXR(){
   $('enter').disabled=true;$('exit').disabled=false;$('xrStatus').textContent='Opening the selected XR mode…';
   try{
     if(!navigator.xr)throw Error('WebXR is unavailable in this browser');
-    session=await navigator.xr.requestSession($('xrMode').value,{requiredFeatures:['local-floor']});
+    session=await navigator.xr.requestSession($('xrMode').value,{requiredFeatures:['local-floor'],optionalFeatures:['hand-tracking']});
     if(token!==attempt){await session.end();return;}
     xr=session;virtualOffset=null;session.addEventListener('end',()=>ended(session));
     ref=await session.requestReferenceSpace('local-floor');
     if(token!==attempt||xr!==session){await session.end();return;}
-    ref.addEventListener('reset',()=>{clearAim();virtualOffset=null;draw?.reset();$('xrStatus').textContent='Display reference reset; panel re-anchored. Scene evidence unchanged.';});
+    capture.open(session,ref);
+    ref.addEventListener('reset',()=>{capture.reset();clearAim();virtualOffset=null;draw?.reset();$('xrStatus').textContent='Display reference reset; panel re-anchored. Scene evidence unchanged.';});
     gl=$('canvas').getContext('webgl',{xrCompatible:true,alpha:true});if(!gl)throw Error('WebGL unavailable');await gl.makeXRCompatible();
     if(token!==attempt||xr!==session){await session.end();return;}
     session.updateRenderState({baseLayer:new XRWebGLLayer(session,gl)});draw=renderer(gl);
-    session.addEventListener('visibilitychange',()=>{clearAim();blank();$('xrStatus').textContent=session.visibilityState==='visible'?'XR view visible · no physical reference continuity inferred':'XR view paused while not visible';});
-    session.addEventListener('inputsourceschange',clearAim);
+    session.addEventListener('visibilitychange',()=>{capture.stop('Visibility changed; start capture explicitly');clearAim();blank();$('xrStatus').textContent=session.visibilityState==='visible'?'XR view visible · no physical reference continuity inferred':'XR view paused while not visible';});
+    session.addEventListener('inputsourceschange',()=>{capture.stop('Input source changed; start capture explicitly');clearAim();});
     session.addEventListener('select',event=>{
       const right=Array.from(session.inputSources).filter(s=>s.handedness==='right'&&!s.hand);
       if(xr!==session||session.visibilityState!=='visible'||right.length!==1||event.inputSource!==right[0]||lastFrame===null||performance.now()-lastFrame>250||(!aim?.ready&&!pointAim))return;
@@ -144,5 +151,12 @@ async function enterXR(){
   }catch(error){if(session){try{await session.end();}catch{}}if(xr===session)ended(session);$('xrStatus').textContent=error.message;}
   finally{if(!xr){$('enter').disabled=false;$('exit').disabled=true;}}
 }
+$('captureLoad').onclick=async()=>{try{const raw=await fileBytes('captureProfile',2*1024*1024);if(!state.current(performance.now()))throw Error('A current application state is required');capture.configure(JSON.parse(new TextDecoder().decode(raw)),state.value.binding);clearAim();}catch(e){capture.stop(e.message);}};
+$('captureImport').onclick=async()=>{try{const bytes=await fileBytes('capturePendingFile',2*1024*1024);capture.loadPending(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}catch(e){capture.stop(e.message);}};
+$('captureStart').onclick=()=>{try{startCapture();}catch(e){capture.stop(e.message);}};
+$('captureClear').onclick=()=>capture.clear();$('captureStop').onclick=()=>capture.stop();$('captureRetry').onclick=()=>capture.retry();
+$('captureExport').onclick=()=>{if(!capture.pending)return;const url=URL.createObjectURL(new Blob([capture.pending.raw],{type:'application/json'})),link=document.createElement('a');link.href=url;link.download='labspace-pending-xr-sample.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+$('currentReference').onchange=()=>{virtualOffset=null;};
+document.addEventListener?.('visibilitychange',()=>{if(document.hidden)capture.stop('Page hidden; start capture explicitly');});
 $('enter').onclick=enterXR;$('exit').onclick=exitXR;
-render();void poll();setInterval(render,250);
+renderCapture();render();void poll();setInterval(render,250);

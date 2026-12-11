@@ -28,6 +28,7 @@ ASSETS.update(
         "/app.mjs": (ROOT / "app.mjs", "text/javascript"),
         "/state.mjs": (ROOT / "state.mjs", "text/javascript"),
         "/spatial.mjs": (ROOT / "spatial.mjs", "text/javascript"),
+        "/capture.mjs": (ROOT / "capture.mjs", "text/javascript"),
         "/style.css": (ROOT / "style.css", "text/css"),
     }
 )
@@ -126,7 +127,13 @@ class Handler(BaseHTTPRequestHandler):
         ):
             self.send_error(403)
             return
-        if path not in ("/observations", "/packets", "/resume", "/configuration"):
+        if path not in (
+            "/observations",
+            "/packets",
+            "/resume",
+            "/configuration",
+            "/xr-observations",
+        ):
             self.send_error(404)
             return
         try:
@@ -141,7 +148,9 @@ class Handler(BaseHTTPRequestHandler):
                 else MAX_BYTES
             )
             if not 0 <= length <= maximum or (
-                path in ("/observations", "/packets", "/configuration") and length == 0
+                path
+                in ("/observations", "/packets", "/configuration", "/xr-observations")
+                and length == 0
             ):
                 raise ValueError("Bounded explicit body required")
             if (
@@ -152,7 +161,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/resume" and length != 0:
                 raise ValueError("Resume has no body")
             if (
-                path in ("/packets", "/configuration")
+                path in ("/packets", "/configuration", "/xr-observations")
                 and self.headers.get("Content-Type") != "application/json"
             ):
                 raise ValueError("Explicit JSON envelope required")
@@ -164,6 +173,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._send({"resumed": True})
             elif path == "/configuration":
                 self._send(self.server.runtime.revise_scene(json.loads(raw)))
+            elif path == "/xr-observations":
+                self._send(self.server.runtime.ingest_webxr(raw))
             elif path == "/packets":
                 packet, receipt, options = unpack(raw)
                 added = self.server.runtime.ingest_packet_bytes(

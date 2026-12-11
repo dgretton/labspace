@@ -333,6 +333,18 @@ class ObservationOutbox:
         uncertainty. This does not claim a packet receipt or sensor authentication.
         Exact duplicates deduplicate across ingress methods; changed reuse refuses.
         """
+        return self._ingest_observation(raw)
+
+    def ingest_webxr(self, raw):
+        """Retain exact original browser request and wire observation atomically."""
+        from .webxr import observation as webxr_observation
+
+        encoded, value = webxr_observation(raw, origin=self.origin, scope=self.scope)
+        audit = {"format": "current-webxr-v1", "request_hex": raw.hex()}
+        added = self._ingest_observation(encoded, audit=audit)
+        return added, value
+
+    def _ingest_observation(self, raw, *, audit=None):
         self._ready()
         if type(raw) is not bytes or not 0 < len(raw) <= PACKET_BYTES:
             raise ValueError("Explicit observation bytes, at most 2 MiB, required")
@@ -347,6 +359,31 @@ class ObservationOutbox:
             if old.id == value.id:
                 if previous != raw:
                     raise ValueError("Original observation identity changed")
+                if audit is not None:
+                    row = self._db.execute(
+                        "SELECT audit FROM observations WHERE id=?", (value.id,)
+                    ).fetchone()
+                    old_audit = decode(row[0])
+                    wire_audit = {
+                        "format": "explicit-observation-v1",
+                        "origin": self.origin,
+                    }
+                    if old_audit == wire_audit:
+                        enriched = canonical({**audit, "prior_ingress": wire_audit})
+                        with self._db:
+                            self._db.execute(
+                                "UPDATE observations SET audit=?,sha=? WHERE id=?",
+                                (
+                                    enriched,
+                                    digest([raw.hex(), enriched.hex()]),
+                                    value.id,
+                                ),
+                            )
+                            self._check_budget()
+                    elif {
+                        k: v for k, v in old_audit.items() if k != "prior_ingress"
+                    } != audit:
+                        raise ValueError("Original capture audit changed")
                 return False
             if set(sources).intersection(
                 s for sample in old.samples for s in sample.provenance.source_ids
@@ -354,7 +391,11 @@ class ObservationOutbox:
                 raise ValueError(
                     "Original source repeated under a different observation"
                 )
-        audit = canonical({"format": "explicit-observation-v1", "origin": self.origin})
+        audit = canonical(
+            audit
+            if audit is not None
+            else {"format": "explicit-observation-v1", "origin": self.origin}
+        )
         with self._db:
             self._db.execute("BEGIN IMMEDIATE")
             for sample in value.samples:

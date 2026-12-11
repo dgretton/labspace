@@ -134,7 +134,7 @@ An independent `InputReader` checks authorized history and exact calculation bas
 
 Availability failures back off using the components' existing 1–30 s schedules. Current remote-based details disappear when reads expire; owned local evidence can continue to be interpreted during outages. Permission, history, schema or unexpected failures clear the runtime's remote readers, posterior projection and calculation and latch visible refusal. After correction, the explicit **Resume** action clears baselines and re-derives; reconnect alone cannot clear the refusal. Local queue history remains ordinary research data with its existing retention/disposal duties. Caller-held copies have their own duties.
 
-The desktop and XR panel are presentations of the same application state. XR entry is explicit; hidden/blurred or missing viewer poses clear controls/display; reference reset re-anchors only the panel. No hand-pose capture, object placement or physical alignment of the view is performed. The UI does not bind its display reference to an evidence frame or treat XR reset as measurement continuity. Existing bounded acquisition pages are unchanged.
+The desktop and XR panel present the same application state. XR entry is explicit and does not start capture. The optional foreground collector below binds its own originals to the actual live reference object. Older recordings remain virtual. Hidden/missing viewer poses clear controls/display, and reset stops capture and replaces its reference identity. No reset continuity or physical accuracy is inferred. Existing bounded acquisition pages are unchanged.
 
 ## Bounds and verification
 
@@ -148,17 +148,118 @@ The integration tests also exercise early numerical progress with pending delive
 
 ```sh
 python -m pytest -q scene_app/test_runtime.py scene_app/test_configuration.py \
-  scene_app/test_spatial.py scene_app/test_sites.py
+  scene_app/test_spatial.py scene_app/test_sites.py scene_app/test_capture.py
 # The browser test takes actual replies produced by these HTTP checks:
 node --experimental-vm-modules scene_app/client.test.mjs \
   /new-test-folder/test_http_owned_authority_lost0/actual-http-replies.json \
   /new-test-folder/test_real_app_http_explicit_in0/actual-app-state.json \
   /new-test-folder/test_http_owned_authority_lost0/actual-spatial-replies.json \
   /new-test-folder/test_http_lost_revision_reply_0/actual-revision-http.json \
-  /new-test-folder/test_actual_site_app_revision_0/actual-site-http.json
+  /new-test-folder/test_actual_site_app_revision_0/actual-site-http.json \
+  /new-test-folder/test_browser_originals_actual_0/actual-capture-http.json
 ```
 
-Next integration work includes actual live sensor-model/time bindings, richer application conditions and physical display registration. Receipt-backed delivery, spatial inspection and explicit scene revisions are connected; they do not supply those missing models or bindings. The reusable reasoner stays Nestbox-free. This is a continuous executable workflow, not completed headset-on autonomy, live calibration, deployment, private custody or physical verification.
+Next integration work includes calibrated live sensor-model/time bindings, richer application conditions and registration across independently acquired references. Foreground capture can now display originals in its own still-live reference, as below. It does not supply those broader missing models or relationships. The reusable reasoner stays Nestbox-free. This is a continuous executable workflow, not completed headset-on autonomy, live calibration, deployment, private custody or physical verification.
+
+## Foreground hand capture and the current XR reference
+
+The continuous app has an explicit Start/Stop collector. Opening XR or the server
+alone captures nothing. Load a complete JSON profile, open XR and press **Start
+capture**, either on desktop or with the existing gaze/right-controller world
+control. Stop retains accepted measurements. The sampler reads the original 25
+left-hand joint poses using the current `XRReferenceSpace`, in native right-handed
+Y-up metres; it applies no smoothing, stillness/shape gate, fitted transform or
+coordinate reflection. This is separate from the bounded demo's Bird/gate policy.
+
+The profile has exactly these fields, with no default sensor model:
+
+| Field | Required declaration |
+| --- | --- |
+| `frame` | Frame ID already present in the fixed numerical definition. This name alone asserts no reference identity. |
+| `group` | Explicit placement group; use a different group for a different modelled placement. |
+| `interval_ms` | Integer 500–60,000; no catch-up burst for missed samples. |
+| `maximum_samples` | Integer 1–128 per explicit Start. |
+| `maximum_seconds` | Integer 1–3,600 per explicit Start. |
+| `uncertainty` | Existing complete 25-joint uncertainty object: explicit `model_id`, `complete: true`, `conditions`, and every joint's `covariance_m2` plus `shared` dependency list. |
+
+The [existing uncertainty format](../observation_ingest/README.md) applies unchanged.
+The profile must actually justify its independent and shared terms across all
+samples where it is used. Repeating a profile does not make tracking errors
+independent. Geometry, observed scatter, joint radius and tracking availability do
+not supply calibration. The server validates the full profile/sample before queue
+acceptance. The [new synthetic test](test_capture.py) is an example of wiring with
+deliberately artificial noise, not a suitable live hand profile.
+
+Each XR entry creates fresh acquisition, clock and reference identities. The
+displayed descriptor supplies the actual frame/reference/generation/group/clock
+values. Use an explicit scene revision to declare supported model conditions for
+that reference and group; the frame must already exist in the numerical definition.
+No initial rotation, translation prior, time map or reference identity is guessed.
+Unknown references/groups remain inspectable originals and wait for a supported
+model while unrelated evidence continues. This is not automatic model creation.
+
+One complete hand sample is submitted at a time through protected
+`POST /xr-observations`, or Python `SceneRuntime.ingest_webxr(original_request_bytes)`.
+The existing ObservationOutbox commits canonical Observation bytes **and the exact
+original JSON request** atomically before acknowledgement. The audit retains the
+original joint orientations/radii, source profiles/identity, all browser clocks and
+full uncertainty profile. This is a direct collector acknowledgement, not a claimed
+independent archive receipt or sensor authentication. Wire-first and capture-first
+imports deduplicate; attaching matching capture audit retains earlier wire audit.
+Changed original IDs, sources, uncertainty/shared covariance or capture audit refuse.
+
+The original XR animation-frame timestamp becomes integer native nanoseconds by
+nearest/even rounding, at most0.5 ns representation rounding. It represents the
+browser's display-time pose, **not a measured sensor acquisition time**. Original
+callback, performance, time-origin and wall clocks remain in audit. No TAI or mapped
+acquisition time is fabricated. Independent static/native-clock models can reason
+while these numerical rows wait for mapped time. See the W3C draft
+[hand input interface](https://www.w3.org/TR/webxr-hand-input-1/) and
+[XR animation frames](https://www.w3.org/TR/webxr/#animation-frames).
+
+Backpressure permits only one pending sample, with no automatic network retry.
+Unknown acknowledgements stop capture and keep the exact request in browser memory.
+**Retry exact pending sample** uses the existing idempotent queue. **Export pending
+sample** saves those bytes; after reopening, **Load saved request for exact retry**
+restores only that request, without retagging its reference or restarting capture.
+**Clear pending retry locally** cannot undo server acceptance and can discard the
+only local copy of an unaccepted sample: export first if it must be retained.
+Page closure loses unexported browser memory; acknowledged samples remain in the
+owned application queue and reconstruct after app restart.
+
+Missing/ambiguous/replaced hand sources, unusable or emulated joints, missing viewer
+pose, hidden page/XR, reference reset, elapsed/sample bounds and unavailable current
+app state stop collection. A fresh explicit Start is required. No failure row,
+absence likelihood or sensor-freshness claim is invented. Stop does not cancel an
+already submitted sample or prove that its write failed. The continuous application
+continues even when collection stops or XR exits.
+
+The optional **Draw only geometry in this current XR reference** mode draws with
+zero presentation offset ONLY when the displayed context exactly matches the
+collector's frame/reference/generation AND the live reference object used to sample.
+Otherwise geometry is withheld; it never falls back to an unlabelled virtual offset.
+Reset creates a new reference identity and generation, clearing this relationship;
+exit/reload/re-entry also clears it. A delayed old reply cannot recreate it.
+Virtual inspection remains the default for historical data. Model features are
+conditional hypotheses, not physical truth; reference matching does not measure
+tracking drift, guarantee physical accuracy or register unrelated recordings.
+
+Bounds are one pending request,2 MiB encoded request/profile+sample,25 joints per
+sample,128 attempted samples/Start and1 hour/Start at most. All original queue,
+point-model, input, response, latency and retention limits remain separate. Sampling
+is paced by acknowledgements and therefore can be slower than the requested interval.
+The loopback app is unchanged: a headset still needs an explicitly configured secure
+browser origin/connection. No network/TLS/deployment change or actual wearer capture
+is performed by this implementation.
+
+Tests run the actual browser sampler with synthetic XR objects, then send its
+original requests through the real HTTP app/authority, durable queue, independent
+reasoner and leased claim selection. Every informative prefix reasons; a later
+placement revises Front to Rear, reverse arrival agrees, native-time numerical rows
+remain pending, lost acknowledgements deduplicate, and authority/app restart retain
+exact originals. Shared-renderer tests bind real HTTP geometry to the matching
+reference, withhold it after reset, and cover explicit UI Start/manual retry/export
+reload. These are software checks, not an actual XR/wearer test.
 
 ## Declared rigid sites and revisable placements
 
@@ -370,15 +471,17 @@ model, basis, context, condition and geometry hashes, and each has a5s age bound
 including request duration. This is not an atomic remote snapshot or continuous
 authorization. Ordinary research read-copy/disposal duties remain.
 
-XR displays the same scene **at life size in a virtual inspection space**. Look at
+By default XR displays the same scene **at life size in a virtual inspection space**. Look at
 an original point and use the right controller trigger to inspect it; the world
 controls switch condition/frame or exit. You can walk around the geometry. Its
 presentation translation is fixed on entry/frame change and re-anchored after XR
 reference reset; it never changes an evidence coordinate or claims physical lab
 registration. Hidden/missing viewer clears drawing and interaction. Exit/reload
 leaves the continuous application running. No actual headset entry was performed
-in software verification. Physical registration, automatic live acquisition and a
-calibrated live sensor model are still separate integration work.
+in software verification. The explicit current-reference mode described above can
+draw samples from this same live collector reference without the presentation
+translation. Registration across different references and a calibrated live sensor
+model remain separate work.
 
 ### Declared lab geometry
 

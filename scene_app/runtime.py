@@ -171,6 +171,41 @@ class SceneRuntime:
         finally:
             self._busy = False
 
+    def ingest_webxr(self, raw):
+        """Explicit foreground capture through the existing owned durable queue."""
+        from nestbox.schema import model_pb2 as pb
+
+        from observation_ingest.webxr import observation
+
+        self._ready()
+        self._busy = True
+        try:
+            _, value = observation(
+                raw, origin=self._outbox.origin, scope=self._outbox.scope
+            )
+            frames = {
+                pb.Frame.FromString(bytes.fromhex(f["definition"])).id
+                for f in json.loads(self._definition)["frames"]
+            }
+            if value.native_frame not in frames:
+                raise ValueError(
+                    "Collector frame must already exist in the numerical definition"
+                )
+            added, value = self._outbox.ingest_webxr(raw)
+            return {
+                "accepted": True,
+                "added": added,
+                "sha256": hashlib.sha256(raw).hexdigest(),
+                "id": value.id,
+                "frame": value.native_frame,
+                "reference": value.reference,
+                "generation": value.reference_generation,
+                "group": value.group,
+                "native_time_ns": str(value.native_time_ns),
+            }
+        finally:
+            self._busy = False
+
     def ingest_packet_bytes(self, *args, **kwargs):
         """Explicit collector bytes through the same durable receipt adapter."""
         self._ready()

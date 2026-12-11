@@ -196,6 +196,12 @@ def observation(row, uncertainty, *, origin, scope):
         clock="browser-" + digest([session, clocks["time_origin_ms"]]),
         native_time_ns=native_ns,
     )
+    add_hand_samples(result, row["joints"], uncertainty)
+    return source_key, validation.observation(result)
+
+
+def add_hand_samples(result, joints, uncertainty):
+    """Shared original-joint and explicit-noise validation for hand collectors."""
     if (
         set(uncertainty) != {"model_id", "complete", "conditions", "joints"}
         or uncertainty["complete"] is not True
@@ -208,7 +214,6 @@ def observation(row, uncertainty, *, origin, scope):
             "Explicit complete 25-joint uncertainty and conditions required"
         )
     text(uncertainty["model_id"])
-    joints = row["joints"]
     by_name = {j["name"]: j for j in joints}
     if len(joints) != 25 or set(by_name) != set(JOINTS):
         raise ValueError("25 distinct WebXR joints required")
@@ -263,4 +268,3 @@ def observation(row, uncertainty, *, origin, scope):
             )
     if np.all(np.asarray(points) == points[0]):
         raise ValueError("Collapsed hand")
-    return source_key, validation.observation(result)
