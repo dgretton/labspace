@@ -21,8 +21,8 @@ DEFAULTS = {
     "l3A_mm": 280.15,
     "l3B_mm": 1.73,
     "base_limit_rad": math.pi / 2,
-    # Lean-back limit: Dana's hand-placed easy poses reached -93 deg; Dana 2026-12-10: -93 deg is the mechanical limit (hit in the lab).
-    "shoulder_min_rad": math.radians(-93),
+    # Lean-back limit: Dana's hand-placed easy poses reached -93 deg; the arm stops at about -90.7 deg (reported in run 2245k); Dana chose -90 deg.
+    "shoulder_min_rad": math.radians(-90),
 }
 
 
