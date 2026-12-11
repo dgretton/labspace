@@ -384,6 +384,7 @@ class Conductor:
                 # Where the arm says it went (firmware T:105 after the move); used for prediction.
                 cmd["xyz_reported_m"] = [rep["x_m"], rep["y_m"], rep["z_m"]]
             self.commands.append(cmd)
+            self._log_command(cmd)
             self.in_flight = False
             self._propose()
             refused = (
@@ -391,6 +392,36 @@ class Conductor:
                 and reply.get("outcome") == "refused-before-dispatch"
             )
             return {"sent": not refused, "command": cmd}
+
+    command_log = None  # optional Path: append-only JSONL of every command (temporary diagnostic)
+
+    def log_event(self, record):
+        """Append one JSON line to command_log; never raises (logging must not change behaviour)."""
+        if self.command_log is None:
+            return
+        try:
+            import json as _json
+
+            self.command_log.parent.mkdir(parents=True, exist_ok=True)
+            with open(self.command_log, "a") as f:
+                f.write(_json.dumps({"wall_time_s": time.time(), **record}, default=str) + "\n")
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _log_command(self, cmd):
+        try:
+            model_joints = list(generate.inverse(list(cmd["xyz_m"]), self.model["firmware_ik"]))
+        except Exception as e:  # noqa: BLE001
+            model_joints = f"model IK refused: {e}"
+        reply = cmd.get("reply") if isinstance(cmd.get("reply"), dict) else {}
+        self.log_event(
+            {
+                "event": "command",
+                **cmd,
+                "conductor_model_joints_rad": model_joints,
+                "pi_joints_cmd_rad": reply.get("joints_cmd_rad"),
+            }
+        )
 
     def skip(self, proposal_id):
         with self.lock:
