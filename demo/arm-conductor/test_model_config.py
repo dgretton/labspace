@@ -18,8 +18,12 @@ def test_default_stock_tip_geometry_and_explicit_override(tmp_path):
     config, model, template, noise = conductor.nominal()
     assert config["accepted_for_motion"] is False
     lengths = ("upper_m", "forearm_m", "shoulder_height_m")
-    assert {k: model["physical_fk"][k] for k in lengths} == {k: model["firmware_ik"][k] for k in lengths}
-    assert model["firmware_ik"]["base_limit_rad"] == pytest.approx(1.5707963267948966)  # Labspace lean-back IK
+    assert {k: model["physical_fk"][k] for k in lengths} == {
+        k: model["firmware_ik"][k] for k in lengths
+    }
+    assert model["firmware_ik"]["base_limit_rad"] == pytest.approx(
+        1.5707963267948966
+    )  # Labspace lean-back IK
     assert config["cad_sha256"] == template["provenance"]["cad_sha256"]
     transform = np.asarray(model["T_tool_hand"])
     np.testing.assert_allclose(transform[:3, :3], [[0, -1, 0], [-1, 0, 0], [0, 0, -1]])
@@ -127,3 +131,52 @@ def test_server_config_is_loaded_before_workers_without_importing_server():
         if ast.unparse(n.func) in ("threading.Thread", "ThreadingHTTPServer", "Arm")
     ]
     assert workers and all(load.lineno < n.lineno for n in workers)
+
+
+def test_easy_zone_initials_feasible_refusals_and_current_ghost():
+    _config, model, template, noise = conductor.nominal()
+    zone = json.loads((HERE / "models/easy-zone-20261210.json").read_text())
+    c = conductor.Conductor(
+        model,
+        template,
+        noise,
+        conductor.Reach(zone["A"], zone["b"]),
+        policy={"initial_xyz": zone["initial_xyz"]},
+        clock=lambda: 10000,
+    )
+    assert len(c.initial) == 5
+    np.testing.assert_allclose(c.proposal["xyz_m"], zone["initial_xyz"][0])
+    c.observe_client_clock(10000)
+    refused = c.request_move(
+        c.proposal["id"],
+        10000,
+        lambda xyz: {"status": "error", "outcome": "refused-before-dispatch"},
+    )
+    assert refused["sent"] is False and refused["command"]["send_ok"] is False
+    sent = c.request_move(
+        c.proposal["id"],
+        10000,
+        lambda xyz: {
+            "status": "success",
+            "reported": dict(zip(("x_m", "y_m", "z_m"), zone["initial_xyz"][2])),
+        },
+    )
+    assert sent["command"]["xyz_m"] == zone["initial_xyz"][1]
+    assert sent["command"]["xyz_reported_m"] == zone["initial_xyz"][2]
+    c.estimate = {"T_target_source": np.eye(4).tolist(), "revision": 4}
+    state = c.state()
+    current = state["current"]
+    assert (
+        current["command_id"] == sent["command"]["id"]
+        and current["estimate_revision"] == 4
+    )
+    np.testing.assert_allclose(
+        list(current["predicted_joints_quest_m"].values()),
+        c._expected(zone["initial_xyz"][2]),
+    )
+    assert state["proposal"]["xyz_m"] != sent["command"]["xyz_m"]
+
+    c.commands[-1]["xyz_reported_m"] = [0, 0, 0]
+    assert c.state()["current"]["predicted_joints_quest_m"] is None
+    c.commands[-1]["send_ok"] = False
+    assert c.state()["current"] is None

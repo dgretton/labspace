@@ -693,7 +693,7 @@ def main():
         help="Offer explicit deck restoration from one verified previous run (read only)",
     )
     p.add_argument("--seconds", type=int, default=43200)
-    p.add_argument("--prepare-seconds", type=int, default=600)
+    p.add_argument("--prepare-seconds", type=int, default=43200)
     p.add_argument("--port", type=int, default=18778)
     p.add_argument("--dock-carrier-position", type=int, default=23)
     p.add_argument("--dock-nest", type=int, default=4, help="0=rear; 4=front/door")

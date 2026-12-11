@@ -28,15 +28,44 @@ DEFAULTS = {
 
 def load_config(path=None):
     cfg = dict(DEFAULTS)
-    if path and Path(path).exists():
+    if path is not None:
         cfg.update(json.loads(Path(path).read_text()))
+    validate_config(cfg)
     return cfg
 
 
+def validate_config(cfg):
+    for key in DEFAULTS:
+        value = cfg[key]
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+        ):
+            raise ValueError(f"Nonfinite/invalid IK setting: {key}")
+    if not (
+        cfg["l2A_mm"] > 0
+        and cfg["l3A_mm"] > 0
+        and cfg["l2B_mm"] >= 0
+        and cfg["l3B_mm"] >= 0
+    ):
+        raise ValueError("Invalid link dimensions")
+    if not 0 < cfg["base_limit_rad"] <= math.pi / 2:
+        raise ValueError("Base limit must be positive and at most pi/2")
+    if not -math.pi <= cfg["shoulder_min_rad"] <= 0:
+        raise ValueError("Invalid shoulder minimum")
+
+
 def _links(cfg):
+    validate_config(cfg)
     l2 = math.hypot(cfg["l2A_mm"], cfg["l2B_mm"])
     l3 = math.hypot(cfg["l3A_mm"], cfg["l3B_mm"])
-    return l2, l3, math.atan2(cfg["l2B_mm"], cfg["l2A_mm"]), math.atan2(cfg["l3B_mm"], cfg["l3A_mm"])
+    return (
+        l2,
+        l3,
+        math.atan2(cfg["l2B_mm"], cfg["l2A_mm"]),
+        math.atan2(cfg["l3B_mm"], cfg["l3A_mm"]),
+    )
 
 
 def inverse(x, y, z, cfg=DEFAULTS):
@@ -45,10 +74,17 @@ def inverse(x, y, z, cfg=DEFAULTS):
     The base is chosen in [-limit, limit]; when atan2(y, x) is outside it, the base is turned by pi and
     the planar reach becomes negative (lean back). Exactly behind/beside singular cases follow the same rule.
     """
-    l2, l3, t2, t3 = _links(cfg)
+    if any(
+        isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v)
+        for v in (x, y, z)
+    ):
+        raise ValueError("XYZ must contain finite numbers")
+    l2, l3, t2, _ = _links(cfg)
     limit = cfg["base_limit_rad"]
     r = math.hypot(x, y)
-    base = math.atan2(y, x) if r > 1e-9 else 0.0
+    if r <= 1e-5:
+        raise ValueError("Undefined base at the vertical axis")
+    base = math.atan2(y, x)
     if base > limit:
         base -= math.pi
         r = -r
@@ -56,11 +92,13 @@ def inverse(x, y, z, cfg=DEFAULTS):
         base += math.pi
         r = -r
     if abs(base) > limit + 1e-9:
-        raise ValueError(f"target needs base {math.degrees(base):.1f} deg beyond +/-{math.degrees(limit):.0f}")
+        raise ValueError(
+            f"target needs base {math.degrees(base):.1f} deg beyond +/-{math.degrees(limit):.0f}"
+        )
     L2C = r * r + z * z
     LC = math.sqrt(L2C)
-    if LC < 1e-6:
-        raise ValueError("target at the shoulder axis")
+    if not abs(l2 - l3) + 1e-5 < LC < l2 + l3 - 1e-5:
+        raise ValueError("Unreachable or singular target; not clamped")
     ca = (l2 * l2 + L2C - l3 * l3) / (2 * l2 * LC)
     cb = (l3 * l3 + L2C - l2 * l2) / (2 * LC * l3)
     if not (-1 <= ca <= 1 and -1 <= cb <= 1):
@@ -71,13 +109,15 @@ def inverse(x, y, z, cfg=DEFAULTS):
     # The firmware's IK subtracts t3 (0.35 deg) but its position report (T:105) omits it; match the report.
     elbow = psi + math.acos(cb)
     if shoulder < cfg.get("shoulder_min_rad", -math.inf):
-        raise ValueError(f"needs shoulder {math.degrees(shoulder):.0f} deg, beyond the {math.degrees(cfg['shoulder_min_rad']):.0f} deg lean-back limit")
+        raise ValueError(
+            f"needs shoulder {math.degrees(shoulder):.0f} deg, beyond the {math.degrees(cfg['shoulder_min_rad']):.0f} deg lean-back limit"
+        )
     return base, shoulder, elbow
 
 
 def forward(base, shoulder, elbow, cfg=DEFAULTS):
     """Firmware FK exactly as RoArmM2_computePosbyJointRad (EEMode 0) reports positions, millimetres."""
-    l2, l3, t2, t3 = _links(cfg)
+    l2, l3, t2, _ = _links(cfg)
     r = l2 * math.sin(shoulder + t2) + l3 * math.sin(shoulder + elbow)
     z = l2 * math.cos(shoulder + t2) + l3 * math.cos(shoulder + elbow)
     return r * math.cos(base), r * math.sin(base), z

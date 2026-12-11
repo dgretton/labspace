@@ -30,7 +30,10 @@ class Session:
     MAX_PREPARE = 900
 
     def __init__(self, output, duration=180, prepare=600, clock=time.monotonic):
-        if not 10 <= duration <= self.MAX_DURATION or not 10 <= prepare <= self.MAX_PREPARE:
+        if (
+            not 10 <= duration <= self.MAX_DURATION
+            or not 10 <= prepare <= self.MAX_PREPARE
+        ):
             raise ValueError(
                 f"duration 10–{self.MAX_DURATION}; preparation 10–{self.MAX_PREPARE} seconds"
             )

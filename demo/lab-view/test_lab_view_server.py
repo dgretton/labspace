@@ -1013,3 +1013,35 @@ def test_old_context_budget_is_not_expanded_during_restore(tmp_path):
             )
     finally:
         s.close()
+
+
+def test_combined_prepare_window_is_bounded_without_extending_active_deadline(tmp_path):
+    now = [0.0]
+    s = server.Session(
+        tmp_path / "long-preparation",
+        10,
+        43200,
+        config=server.VANTAGE / "resources/vantage-20261207-conditional.json",
+        worker=False,
+        clock=lambda: now[0],
+    )
+    try:
+        now[0] = 43199
+        assert s.info()["phase"] == "preparing"
+        s.start(
+            {
+                "session": s.id,
+                "owner": "o",
+                "configuration": {
+                    "reference": {"id": "late", "type": "local-floor", "generation": 0},
+                    "resource_sha256": s.config_hash,
+                    "hand_fiducial_policy_sha256": s.models["hand_fiducial_sha256"],
+                },
+            }
+        )
+        now[0] += 10
+        assert s.info()["phase"] == "closed"
+    finally:
+        s.close()
+    with pytest.raises(ValueError):
+        server.vantage.base.Session(tmp_path / "old-limit", 10, 901)
