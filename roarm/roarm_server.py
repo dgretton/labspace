@@ -245,7 +245,8 @@ class RoArmServer:
 if __name__ == "__main__":
     import sys
     host = '0.0.0.0' if '--host' not in sys.argv else sys.argv[sys.argv.index('--host')+1]
-    usb_ports = ['/dev/ttyUSB0', '/dev/tty.usbserial-10'] if '--usb' not in sys.argv else sys.argv[sys.argv.index('--usb')+1].split(',')
+    # Re-plugging the arm renumbers ttyUSB0 -> ttyUSB1 etc.; try every USB serial device by default.
+    usb_ports = ['/dev/ttyUSB%d' % i for i in range(8)] + ['/dev/tty.usbserial-10'] if '--usb' not in sys.argv else sys.argv[sys.argv.index('--usb')+1].split(',')
     roarm_server = RoArmServer(host, 8659, usb_ports, 115200)
     asyncio.run(roarm_server.run())
 
