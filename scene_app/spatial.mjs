@@ -35,6 +35,14 @@ export function geometry(value,selected=null){
 }
 export function bounds(value){const points=[...value.points.map(p=>p.point),...Object.values(value.features),...value.objects.flatMap(o=>o.segments.flat())];if(!points.length)return {center:[0,0,0],radius:.5};const lo=[0,1,2].map(k=>Math.min(...points.map(p=>p[k]))),hi=[0,1,2].map(k=>Math.max(...points.map(p=>p[k])));return {center:mul(add(lo,hi),.5),radius:Math.max(.1,Math.hypot(...sub(hi,lo))*.5)};}
 export function pickRay(value,origin,direction){let best=null,score=Infinity;for(const p of value?.points??[]){const d=sub(p.point,origin),along=dot(d,direction);if(along<=0)continue;const distance=Math.hypot(...sub(d,mul(direction,along))),tolerance=Math.max(.012,along*.012);if(distance<tolerance&&distance/tolerance<score){best=p.id;score=distance/tolerance;}}return best;}
+// A bounded pointing aid, not a physical point radius or uncertainty gate.
+export function pickReach(value,ray,offset=[0,0,0],maximum=ray?.range){
+ if(!ray||!finite3(ray.origin)||!finite3(ray.direction)||!Number.isFinite(maximum)||maximum<=0)return null;
+ const origin=sub(ray.origin,offset),hits=[];
+ for(const p of value?.points??[]){const d=sub(p.point,origin),distance=dot(d,ray.direction);if(distance<=0||distance>maximum)continue;const miss=Math.hypot(...sub(d,mul(ray.direction,distance))),radius=Math.max(.012,distance*.012);if(miss<radius)hits.push({id:p.id,distance,point:add(p.point,offset)});}
+ // Nearest reachable original wins; identity breaks an exact geometric tie.
+ return hits.sort((a,b)=>a.distance-b.distance||a.id.localeCompare(b.id))[0]??null;
+}
 export function translated(scene,offset){return {geometry:scene.geometry.map(g=>({...g,vertices:g.vertices.map((x,i)=>x+offset[i%3])})),markers:scene.markers.map(m=>({...m,point_m:add(m.point_m,offset)}))};}
 export class Orbit {
  constructor(canvas,select){this.canvas=canvas;this.select=select;this.center=[0,0,0];this.distance=2;this.yaw=.35;this.pitch=.25;this.value=null;this.selected=null;this.projected=[];let drag=null;

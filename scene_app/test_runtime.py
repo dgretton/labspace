@@ -453,6 +453,14 @@ def test_real_app_http_explicit_ingress_and_progress_without_viewer(
             assert code == 200 and not json.loads(raw)["added"]
             assert request(server, "/resume", raw=b"", token=token)[0] == 200
             assert request(server, "/../../etc/passwd")[0] == 404
+            # The actual client imports these assets; all remain on the same app.
+            for path, marker in [
+                ("/interaction.mjs", b"ScenePointer"),
+                ("/demo/lab-view/bird.mjs", b"class Bird"),
+                ("/shared/view.mjs", b"draw.surface"),
+            ]:
+                code, content = request(server, path)
+                assert code == 200 and marker in content
 
 
 def test_claim_lost_reply_rederives_without_duplicate_or_fit_feedback(

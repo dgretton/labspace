@@ -103,6 +103,16 @@ export class PanelAnchor {
     return this.matrix();
   }
   matrix(){if(!this.position)return null;const c=Math.cos(this.yaw),s=Math.sin(this.yaw),[x,y,z]=this.position;return [c,0,-s,0,0,1,0,0,s,0,c,0,x,y,z,1];}
+  surface(ray){
+    const m=this.matrix();if(!m||!ray)return null;
+    const normal=[m[8],m[9],m[10]],denom=dot(ray.direction,normal);
+    if(!Number.isFinite(denom)||Math.abs(denom)<1e-8)return null;
+    const distance=dot(sub(this.position,ray.origin),normal)/denom;
+    if(!(distance>0)||distance>ray.range)return null;
+    const point=ray.origin.map((v,i)=>v+distance*ray.direction[i]),delta=sub(point,this.position);
+    if(Math.abs(dot(delta,[m[0],m[1],m[2]]))>.55||Math.abs(delta[1])>.25)return null;
+    return {point,distance};
+  }
   hit(ray,controls=['redo','plane','done']){
     const m=this.matrix();if(!m||!ray)return null;
     const normal=[m[8],m[9],m[10]],right=[m[0],m[1],m[2]],denom=dot(ray.direction,normal);

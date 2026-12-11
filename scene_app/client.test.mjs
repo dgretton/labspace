@@ -3,6 +3,8 @@ import fs from 'node:fs/promises';
 import vm from 'node:vm';
 import {webcrypto,createHash} from 'node:crypto';
 import {SceneView} from './state.mjs';
+import {hand as birdHand} from './interaction.test.mjs';
+import {FIT_JOINTS} from '../demo/lab-view/bird.mjs';
 import {SpatialView,geometry,pickRay,translated,bounds} from './spatial.mjs';
 const replies=JSON.parse(await fs.readFile(process.argv[2],'utf8'));
 const appState=JSON.parse(await fs.readFile(process.argv[3],'utf8'));
@@ -10,7 +12,8 @@ const spatialReplies=JSON.parse(await fs.readFile(process.argv[4],'utf8'));
 const revisionReplies=JSON.parse(await fs.readFile(process.argv[5],'utf8'));
 const siteReplies=JSON.parse(await fs.readFile(process.argv[6],'utf8'));
 const captureReplies=JSON.parse(await fs.readFile(process.argv[7],'utf8'));
-const allSpatial=[...Object.values(spatialReplies).flat(),...revisionReplies.spatial,...siteReplies.spatial,...captureReplies.spatial];
+const pagedReplies=JSON.parse(await fs.readFile(process.argv[8],'utf8'));
+const allSpatial=[...pagedReplies.pages,...Object.values(spatialReplies).flat(),...revisionReplies.spatial,...siteReplies.spatial,...captureReplies.spatial];
 const clone=structuredClone,pause=()=>new Promise(r=>setTimeout(r,5));
 const appModel=new SceneView();appModel.accept(appState,0);assert.ok(appModel.calculation(0));
 const model=new SceneView();model.accept(replies.first,0);
@@ -30,16 +33,16 @@ async function fixture(initial=replies.first,uuids=[]){
  const ids=[...html.matchAll(/id="([^"]+)"/g)].map(m=>m[1]);
  const node=()=>({textContent:'',className:'',style:{},dataset:{},addEventListener(){},getBoundingClientRect:()=>({left:0,top:0}),disabled:false,children:[],files:[],setAttribute(k,v){this[k]=v;},appendChild(n){this.children.push(n);},append(...n){this.children.push(...n);},replaceChildren(...n){this.children=n;}});
  const nodes=Object.fromEntries(ids.map(id=>[id,node()]));nodes.xrMode.value='immersive-ar';
- const timers=[],intervals=[],requests=[],painted=[],events={},resets={};let now=0,callback,ended=0,fail=false,current=initial,draws=0,revisionLoss=false,jointPose=null;
+ const timers=[],intervals=[],requests=[],painted=[],events={},resets={};let now=0,callback,ended=0,fail=false,current=initial,draws=0,revisionLoss=false,jointPose=null,rightJoints=null,holdCapture=false,finishCapture=null;
  const ctx={fillRect(){},fillText(t){painted.push(t);},beginPath(){},moveTo(){},lineTo(){},stroke(){},arc(){},fill(){}};nodes.sceneCanvas.getContext=()=>ctx;
  const gl=new Proxy({drawArrays(){draws++;},getShaderParameter:()=>true,getProgramParameter:()=>true,getAttribLocation:()=>0,makeXRCompatible:async()=>{}},{get:(o,k)=>o[k]??(()=>({}))});nodes.canvas.getContext=()=>gl;
  const xr={inputSources:[],visibilityState:'visible',renderState:{baseLayer:{framebuffer:{},getViewport:()=>({x:0,y:0,width:100,height:100})}},addEventListener:(k,f)=>events[k]=f,requestReferenceSpace:async()=>({addEventListener:(k,f)=>resets[k]=f}),updateRenderState(){},requestAnimationFrame:f=>callback=f,end:async()=>{ended++;events.end?.();}};
- const env=vm.createContext({console,JSON,Error,Date,URLSearchParams,Float32Array,Uint8Array,TextDecoder,TextEncoder,crypto:{subtle:webcrypto.subtle,randomUUID:()=>uuids.shift()??revisionReplies.request.operation_id},btoa:s=>Buffer.from(s,'binary').toString('base64'),AbortSignal,structuredClone,performance:{now:()=>now,timeOrigin:1000000},setTimeout:(f,ms)=>{timers.push({f,ms});},setInterval:f=>intervals.push(f),XRWebGLLayer:class{},document:{getElementById:id=>nodes[id],createElement:tag=>tag==='canvas'?{getContext:()=>ctx}:node()},navigator:{xr:{requestSession:async(mode,options)=>{assert.equal(mode,'immersive-ar');assert.deepEqual(Array.from(options.requiredFeatures),['local-floor']);return xr;}}},fetch:async(path,options={})=>{requests.push({path,options});if(fail)throw Error('offline');if(path==='/state')return new Response(JSON.stringify(current));if(path.startsWith('/spatial?')){const q=new URL('http://test'+path).searchParams;const value=allSpatial.find(v=>v.basis_sha256===q.get('basis')&&v.context.key===q.get('context')&&v.condition===q.get('condition')&&v.offset===Number(q.get('offset')));if(!value)throw Error('No actual spatial reply');return new Response(JSON.stringify(value));}if(path==='/session')return new Response(JSON.stringify({token:'explicit-test-token'}));if(path==='/observations'){assert.equal(options.method,'POST');assert.equal(options.headers['X-Labspace-Token'],'explicit-test-token');return new Response(JSON.stringify({added:true,sha256:'c'.repeat(64)}));}if(path==='/packets'){const value=JSON.parse(options.body),raw=Buffer.from(value.packet_base64,'base64');assert.equal(options.headers['Content-Type'],'application/json');return new Response(JSON.stringify({accepted:true,added:Object.keys(value.uncertainties).length,selected:Object.keys(value.uncertainties).length,sha256:createHash('sha256').update(raw).digest('hex')}));}if(path==='/configuration'){assert.deepEqual(JSON.parse(options.body),revisionReplies.request);if(revisionLoss){revisionLoss=false;throw Error('Lost durable acknowledgement');}return new Response(JSON.stringify(revisionReplies.ack));}if(path==='/resume')return new Response(JSON.stringify({resumed:true}));throw Error('Unexpected route');}});
+ const env=vm.createContext({console,JSON,Error,Date,URLSearchParams,Float32Array,Uint8Array,TextDecoder,TextEncoder,crypto:{subtle:webcrypto.subtle,randomUUID:()=>uuids.shift()??revisionReplies.request.operation_id},btoa:s=>Buffer.from(s,'binary').toString('base64'),AbortSignal,structuredClone,performance:{now:()=>now,timeOrigin:1000000},setTimeout:(f,ms)=>{timers.push({f,ms});},setInterval:f=>intervals.push(f),XRWebGLLayer:class{},document:{getElementById:id=>nodes[id],createElement:tag=>tag==='canvas'?{getContext:()=>ctx}:node()},navigator:{xr:{requestSession:async(mode,options)=>{assert.equal(mode,'immersive-ar');assert.deepEqual(Array.from(options.requiredFeatures),['local-floor']);return xr;}}},fetch:async(path,options={})=>{requests.push({path,options});if(fail)throw Error('offline');if(path==='/state')return new Response(JSON.stringify(current));if(path.startsWith('/spatial?')){const q=new URL('http://test'+path).searchParams;const value=allSpatial.find(v=>v.basis_sha256===q.get('basis')&&v.context.key===q.get('context')&&v.condition===q.get('condition')&&v.offset===Number(q.get('offset')));if(!value)throw Error('No actual spatial reply');return new Response(JSON.stringify(value));}if(path==='/session')return new Response(JSON.stringify({token:'explicit-test-token'}));if(path==='/observations'){assert.equal(options.method,'POST');assert.equal(options.headers['X-Labspace-Token'],'explicit-test-token');return new Response(JSON.stringify({added:true,sha256:'c'.repeat(64)}));}if(path==='/packets'){const value=JSON.parse(options.body),raw=Buffer.from(value.packet_base64,'base64');assert.equal(options.headers['Content-Type'],'application/json');return new Response(JSON.stringify({accepted:true,added:Object.keys(value.uncertainties).length,selected:Object.keys(value.uncertainties).length,sha256:createHash('sha256').update(raw).digest('hex')}));}if(path==='/configuration'){assert.deepEqual(JSON.parse(options.body),revisionReplies.request);if(revisionLoss){revisionLoss=false;throw Error('Lost durable acknowledgement');}return new Response(JSON.stringify(revisionReplies.ack));}if(path==='/xr-observations'&&holdCapture)return await new Promise(resolve=>{finishCapture=()=>{const d=JSON.parse(options.body);resolve(new Response(JSON.stringify({accepted:true,added:true,sha256:createHash('sha256').update(options.body).digest('hex'),frame:d.profile.frame,group:d.profile.group,reference:d.sample.reference,generation:d.sample.generation,native_time_ns:String(Math.round(d.sample.callback_timestamp_ms*1e6)),id:'fixture-ack'})));};});if(path==='/resume')return new Response(JSON.stringify({resumed:true}));throw Error('Unexpected route');}});
  const modules=new Map();async function load(url){if(!modules.has(url))modules.set(url,fs.readFile(new URL(url),'utf8').then(code=>new vm.SourceTextModule(code,{context:env,identifier:url})));return modules.get(url);}
  const entry=await load(new URL('./app.mjs',import.meta.url).href);await entry.link((name,ref)=>load(name.startsWith('./shared/')?new URL('../demo/lab-transfer/'+name.slice(9),import.meta.url).href:new URL(name,ref.identifier).href));await entry.evaluate();await pause();
  const identity=Array.from({length:16},(_,i)=>+(i%5===0));
- function frame(t,q=[0,0,0,1]){now=t;const matrix=[...identity];matrix[13]=1.6;const head={transform:{position:{x:0,y:1.6,z:0},orientation:{x:q[0],y:q[1],z:q[2],w:q[3]},matrix},views:[{projectionMatrix:identity,transform:{inverse:{matrix:identity}}}]};callback(t,{session:xr,getViewerPose:()=>head,getJointPose(name){if(!jointPose)throw Error('No capture');return jointPose(name);},getPose(){throw Error('No capture');}});}
- return {nodes,xr,events,resets,requests,painted,frame,timers,intervals,setJoints:f=>jointPose=f,setFail:v=>fail=v,setReply:v=>current=v,setRevisionLoss:v=>revisionLoss=v,get ended(){return ended;},get draws(){return draws;}};
+ function frame(t,q=[0,0,0,1]){now=t;const matrix=[...identity];matrix[13]=1.6;const head={transform:{position:{x:0,y:1.6,z:0},orientation:{x:q[0],y:q[1],z:q[2],w:q[3]},matrix},views:[{projectionMatrix:identity,transform:{inverse:{matrix:identity}}}]};callback(t,{session:xr,getViewerPose:()=>head,getJointPose(name){if(name?.right){const p=rightJoints?.[name.name];return p?{emulatedPosition:false,transform:{position:{x:p[0],y:p[1],z:p[2]}}}:null;}if(!jointPose)throw Error('No capture');return jointPose(name);},getPose(){throw Error('No capture');}});}
+ return {nodes,xr,events,resets,requests,painted,frame,timers,intervals,setJoints:f=>jointPose=f,setRightJoints:v=>rightJoints=v,setHoldCapture:v=>holdCapture=v,finishCapture:()=>finishCapture?.(),setFail:v=>fail=v,setReply:v=>current=v,setRevisionLoss:v=>revisionLoss=v,get ended(){return ended;},get draws(){return draws;}};
 }
 const f=await fixture();assert.match(f.nodes.best.textContent,/a$/);assert.match(f.nodes.calculation.textContent,/Solver/);assert.equal(f.requests.filter(r=>r.path==='/state').length,1);
 await f.nodes.enter.onclick();f.frame(0);assert.ok(f.painted.includes('Working interpretation: a'));assert.equal(f.requests.filter(r=>r.path==='/state').length,1);
@@ -137,3 +140,55 @@ live.nodes.captureClear.onclick();assert.match(live.nodes.captureStatus.textCont
 const exported=new TextEncoder().encode(posted[0].options.body);live.nodes.capturePendingFile.files=[{size:exported.length,arrayBuffer:async()=>exported.buffer}];await live.nodes.captureImport.onclick();assert.match(live.nodes.captureStatus.textContent,/Original request loaded/);await live.nodes.captureRetry.onclick();assert.equal(live.requests.filter(r=>r.path==='/xr-observations').at(-1).options.body,posted[0].options.body);
 await live.nodes.exit.onclick();assert.equal(live.ended,1);
 console.log('Actual current-reference geometry, reset withholding, explicit UI capture of25 originals, unknown acknowledgement/exact manual retry/clear and XR cleanup pass.');
+
+// Hands-only journey through actual app module and shared renderer. Bird reads UI
+// joints only; originals and their conditional interpretation remain untouched.
+const b=await fixture(captureReplies.states.revised,[sample.session,sample.clock.slice('xr-display-'.length),sample.reference]);
+b.nodes.captureProfile.files=[{size:profileRaw.length,arrayBuffer:async()=>profileRaw.buffer}];await b.nodes.captureLoad.onclick();await b.nodes.enter.onclick();
+b.nodes.currentReference.checked=true;b.nodes.currentReference.onchange();
+const rightHand={handedness:'right',hand:new Map([...FIT_JOINTS,'thumb-metacarpal','index-finger-tip'].map(name=>[name,{right:true,name}]))};
+b.xr.inputSources=[rightHand];
+const originals=captureReplies.spatial.find(v=>v.condition===captureReplies.states.revised.posterior.best&&v.context.reference===sample.reference);
+const selected=originals.points.toSorted((a,b)=>b.point[2]-a.point[2]||a.id.localeCompare(b.id))[0];
+const pointOrigin=selected.point.map((v,i)=>v+(i===2?.3:0));
+function birdFrame(t,closed,origin=pointOrigin){b.setRightJoints(birdHand(origin,closed));b.frame(t);}
+birdFrame(0,false);birdFrame(40,false);birdFrame(60,true);birdFrame(100,true);
+const inspected=JSON.parse(b.nodes.pointDetails.textContent);assert.equal(inspected.time_ns,originals.points.find(p=>p.id===inspected.id).time_ns);assert.equal(inspected.frame.reference,sample.reference);assert.ok(b.painted.includes('Selected original · read-only inspection'));
+assert.ok(b.requests.every(r=>r.path==='/state'||r.path.startsWith('/spatial?')));
+// Five controls now include Clear and Start. Start's centre is x=.44 for five.
+const startOrigin=[.44,1.25,-.15];b.xr.inputSources=[left,rightHand];
+b.setJoints(name=>{const j=sample.joints.find(j=>j.name===name);return {transform:{position:{x:j.position_m[0],y:j.position_m[1],z:j.position_m[2]},orientation:{x:j.quaternion_xyzw[0],y:j.quaternion_xyzw[1],z:j.quaternion_xyzw[2],w:j.quaternion_xyzw[3]}},radius:j.radius_m,emulatedPosition:false};});
+b.setHoldCapture(true);birdFrame(120,false,startOrigin);birdFrame(160,false,startOrigin);birdFrame(180,true,startOrigin);birdFrame(220,true,startOrigin);assert.equal(b.nodes.captureStop.disabled,false);
+birdFrame(240,true,startOrigin);await pause();await pause();assert.equal(b.requests.filter(r=>r.path==='/xr-observations').length,1);assert.equal(b.nodes.captureStop.disabled,false); // held Start did not Stop
+// Release away from the panel, then any fresh Bird click stops even without left.
+birdFrame(260,false,[2,1,0]);birdFrame(300,false,[2,1,0]);birdFrame(320,true,[2,1,0]);b.xr.inputSources=[rightHand];birdFrame(360,true,[2,1,0]);assert.equal(b.nodes.captureStop.disabled,true);assert.match(b.nodes.captureStatus.textContent,/Bird click/);
+assert.equal(b.nodes.pointDetails.textContent,JSON.stringify(inspected,null,2));
+b.finishCapture();await pause();await pause();assert.match(b.nodes.captureStatus.textContent,/stopped/);assert.equal(b.requests.filter(r=>r.path==='/xr-observations').length,1);
+birdFrame(400,true,startOrigin);assert.equal(b.nodes.captureStop.disabled,true); // held Stop cannot Start
+// No left sample is emitted by selecting or pointing; selection and Stop never edit models.
+assert.ok(b.requests.filter(r=>r.options.method==='POST').every(r=>r.path==='/xr-observations'));
+b.resets.reset();birdFrame(440,true);assert.ok(b.painted.some(t=>t.includes('No matching current XR reference')));assert.equal(b.nodes.captureStop.disabled,true);
+await b.nodes.exit.onclick();assert.equal(b.ended,1);
+console.log('Actual app/shared renderer hands-only journey: direct original inspection, aimed Bird Start, held edges, any-click Stop before sampling without left hand, late receipt and reset withholding pass.');
+
+// Actual260-point HTTP snapshot: XR paging changes only inspected originals.
+const pagesUI=await fixture(pagedReplies.state);await pagesUI.nodes.enter.onclick();pagesUI.xr.inputSources=[rightHand];
+const pageRay=[.1375,1.25,-.15];
+function pageFrame(t,closed){pagesUI.setRightJoints(birdHand(pageRay,closed));pagesUI.frame(t);}
+pageFrame(0,false);pageFrame(40,false);pageFrame(60,true);pageFrame(100,true);await pause();
+assert.match(pagesUI.nodes.spatialStatus.textContent,/257-260 of 260/);assert.ok(pagesUI.requests.at(-1).path.includes('offset=256'));
+// A held click after a page/model change cannot perform another navigation.
+pageFrame(120,true);pageFrame(180,true);await pause();assert.match(pagesUI.nodes.spatialStatus.textContent,/257-260 of 260/);
+pageFrame(200,false);pageFrame(240,false);pageFrame(260,true);pageFrame(300,true);await pause();assert.match(pagesUI.nodes.spatialStatus.textContent,/1-256 of 260/);
+assert.ok(pagesUI.requests.every(r=>r.path==='/state'||r.path.startsWith('/spatial?')));
+await pagesUI.nodes.exit.onclick();assert.equal(pagesUI.ended,1);
+console.log('Actual260-point HTTP evidence -> Bird page navigation/wrap, held-click suppression and read-only full-evidence inspection pass.');
+
+const altUI=await fixture(siteReplies.states.revised),working=altUI.nodes.best.textContent;await altUI.nodes.enter.onclick();altUI.xr.inputSources=[rightHand];
+for(const [t,closed] of [[0,false],[40,false],[60,true],[100,true]]){altUI.setRightJoints(birdHand([-.366667,1.25,-.15],closed));altUI.frame(t);}await pause();
+// Follow-working -> first explicit condition can name the same working mode.
+for(const [t,closed] of [[120,false],[160,false],[180,true],[220,true]]){altUI.setRightJoints(birdHand([-.366667,1.25,-.15],closed));altUI.frame(t);}await pause();
+assert.equal(altUI.nodes.best.textContent,working);assert.ok(altUI.requests.at(-1).path.includes('condition='));assert.ok(altUI.requests.every(r=>r.path==='/state'||r.path.startsWith('/spatial?')));
+const chosenCondition=new URL('http://test'+altUI.requests.at(-1).path).searchParams.get('condition');assert.notEqual(chosenCondition,siteReplies.states.revised.posterior.best);
+await altUI.nodes.exit.onclick();assert.equal(altUI.ended,1);
+console.log('Bird alternative inspection leaves the independently working interpretation and all remote evidence unchanged.');

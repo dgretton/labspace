@@ -85,5 +85,6 @@ export function renderer(gl) {
   };
   draw.aim=(head,now,controls)=>anchor.aim(head,now,controls);draw.clearAim=()=>anchor.clearAim();draw.reset=()=>anchor.reset();
   draw.pointer=(head,ray,now,controls)=>{anchor.update(head,now);return anchor.hit(ray,controls);};
+  draw.surface=(head,ray,now)=>{anchor.update(head,now);return anchor.surface(ray);};
   return draw;
 }

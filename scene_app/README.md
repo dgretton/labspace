@@ -156,7 +156,8 @@ node --experimental-vm-modules scene_app/client.test.mjs \
   /new-test-folder/test_http_owned_authority_lost0/actual-spatial-replies.json \
   /new-test-folder/test_http_lost_revision_reply_0/actual-revision-http.json \
   /new-test-folder/test_actual_site_app_revision_0/actual-site-http.json \
-  /new-test-folder/test_browser_originals_actual_0/actual-capture-http.json
+  /new-test-folder/test_browser_originals_actual_0/actual-capture-http.json \
+  /new-test-folder/test_http_spatial_pages_keep_f0/actual-paged-http.json
 ```
 
 Next integration work includes calibrated live sensor-model/time bindings, richer application conditions and registration across independently acquired references. Foreground capture can now display originals in its own still-live reference, as below. It does not supply those broader missing models or relationships. The reusable reasoner stays Nestbox-free. This is a continuous executable workflow, not completed headset-on autonomy, live calibration, deployment, private custody or physical verification.
@@ -165,11 +166,13 @@ Next integration work includes calibrated live sensor-model/time bindings, riche
 
 The continuous app has an explicit Start/Stop collector. Opening XR or the server
 alone captures nothing. Load a complete JSON profile, open XR and press **Start
-capture**, either on desktop or with the existing gaze/right-controller world
-control. Stop retains accepted measurements. The sampler reads the original 25
+capture**, either on desktop, by aiming the right-hand Bird cursor at its world control,
+or with the existing gaze/right-controller control. Any fresh Bird click anywhere
+while collecting stops capture and consumes the entire action. Stop retains accepted measurements. The sampler reads the original 25
 left-hand joint poses using the current `XRReferenceSpace`, in native right-handed
 Y-up metres; it applies no smoothing, stillness/shape gate, fitted transform or
-coordinate reflection. This is separate from the bounded demo's Bird/gate policy.
+coordinate reflection. This is separate from the bounded demo's measurement gates; its existing Bird
+geometry and click policy are reused unchanged for UI input.
 
 The profile has exactly these fields, with no default sensor model:
 
@@ -260,6 +263,52 @@ remain pending, lost acknowledgements deduplicate, and authority/app restart ret
 exact originals. Shared-renderer tests bind real HTTP geometry to the matching
 reference, withhold it after reset, and cover explicit UI Start/manual retry/export
 reload. These are software checks, not an actual XR/wearer test.
+
+## Hands-only spatial inspection
+
+The continuous app reuses the existing [Bird implementation](../demo/lab-view/bird.mjs)
+for right-hand pointing: sphere fit, nonlinear reach,7mm press/5mm release and40ms
+hysteresis/debounce. Root and direction follow the current pose immediately; only
+scalar reach is filtered. There is no target dwell. These are UI parameters, not
+measurement uncertainties. The right-hand UI poses are neither ingested nor retained.
+
+Reach an original point, open and then curl the index finger to inspect it. The
+nearest original within the finite reach and pointing tolerance is selected; exact
+geometric ties use stable original IDs. The tolerance is a visual picking aid, not
+an uncertainty envelope. A point in front of a control wins over the button; the
+main opaque panel blocks picking through its text or controls. Wireframe objects
+are not treated as solid occluders, and real-world occlusion is not inferred.
+
+The selected original is highlighted with its conditional correspondence. Its group,
+slot, feature, original native clock/time and up to three marginal alternatives are
+shown in XR; desktop retains full sources/alternatives. **Clear point** removes only
+this inspection selection. **Next points** visits the next256-point display page,
+then wraps to the first. All original evidence still conditions the posterior and
+geometry; paging does not thin measurements. **Interpretation** inspects alternatives
+without publishing, relabeling, choosing a new working mode or changing priors.
+
+Aim Bird at **Start capture** after loading an explicit profile. While capture is
+active, any fresh Bird down edge means **Stop**, including away from the panel or
+without the measuring left hand. It consumes point/button actions and is handled
+before that frame can submit a sample. A previously submitted sample may still be
+accepted and acknowledged. A held Start cannot Stop, and a held Stop cannot Start.
+Opening the hand and making a new click is required. The existing explicit retry
+and acknowledgement rules remain; Stop does not undo accepted observations.
+
+A source replacement, ambiguous/missing/emulated right-hand poses, frame gap,
+visibility loss, reset, control-layout or inspected evidence/model/page change
+clears Bird intent and requires release. Controller input remains the existing
+gaze/right-trigger path, with ambiguous right sources ignored. No hand select event
+is interpreted as an additional controller click. Scene/reference binding, expiry
+and permission clearing are unchanged. Actual wearer feel, accuracy and deployment
+still need local validation; software tests do not establish them.
+
+Checks exercise the actual app and shared renderer with synthetic hand poses and
+fresh real HTTP replies, including direct picking, held edges, any-click Stop with
+an in-flight receipt and absent left hand, reset withholding, and260-point paging.
+New pure interaction checks cover exact ties, finite reach, panel occlusion,
+emulation/loss, source replacement and basis changes. No actual XR entry or device
+capture is needed to run these checks.
 
 ## Declared rigid sites and revisable placements
 

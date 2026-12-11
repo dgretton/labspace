@@ -22,6 +22,58 @@ from scene_app.spatial import contexts, geometry_config, snapshot
 from scene_app.test_runtime import configured, tick
 
 
+def test_http_spatial_pages_keep_full_evidence_for_bird_inspection(
+    tmp_path, monkeypatch
+):
+    from nestbox_substrate_reference.remote import RemoteResearchService
+
+    from observation_ingest.test_delivery import authority
+    from scene_app.test_runtime import request
+
+    with authority(tmp_path / "new-pages.sqlite") as (_, endpoint):
+        _, client, args, rows, clock = configured(
+            RemoteResearchService(endpoint), tmp_path, monkeypatch, observation_limit=1
+        )
+        with SceneRuntime(client, **args) as runtime, Server(runtime) as server:
+            for i in range(65):
+                row = copy.deepcopy(rows[0])
+                row.id = f"spatial176-{i:03}"
+                for sample in row.samples:
+                    sample.provenance.source_ids[:] = [
+                        validation.sample_identity(row.id, sample.slot)
+                    ]
+                runtime.ingest(validation.observation(row))
+                if i == 0:
+                    assert tick(runtime, clock)["calculation"]["snapshot"]["solver"]
+            tick(runtime, clock)
+            code, raw = request(server, "/state")
+            state = json.loads(raw)
+            assert code == 200 and state["posterior"]["used_count"] == 260
+            assert state["observations"]["pending"] > 0
+            before = client.read_inputs()
+            context = next(c for c in state["spatial"]["contexts"] if c["count"])
+            pages = []
+            for offset in (0, 256):
+                query = urlencode(
+                    {
+                        "basis": state["posterior"]["basis_sha256"],
+                        "context": context["key"],
+                        "condition": state["posterior"]["best"],
+                        "offset": offset,
+                    }
+                )
+                code, raw = request(server, "/spatial?" + query)
+                assert code == 200
+                pages.append(json.loads(raw))
+            assert [len(p["points"]) for p in pages] == [256, 4]
+            assert pages[0]["frame_pose"] == pages[1]["frame_pose"]
+            assert len({p["id"] for page in pages for p in page["points"]}) == 260
+            assert client.read_inputs() == before
+            (tmp_path / "actual-paged-http.json").write_text(
+                json.dumps({"state": state, "pages": pages})
+            )
+
+
 def infer(d, rows):
     model = PointSceneModel(d)
     core = PosteriorReconciler(model, max_records=10000, max_bytes=64 * 1024 * 1024)

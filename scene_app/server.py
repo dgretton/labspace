@@ -29,6 +29,11 @@ ASSETS.update(
         "/state.mjs": (ROOT / "state.mjs", "text/javascript"),
         "/spatial.mjs": (ROOT / "spatial.mjs", "text/javascript"),
         "/capture.mjs": (ROOT / "capture.mjs", "text/javascript"),
+        "/interaction.mjs": (ROOT / "interaction.mjs", "text/javascript"),
+        "/demo/lab-view/bird.mjs": (
+            ROOT.parent / "demo/lab-view/bird.mjs",
+            "text/javascript",
+        ),
         "/style.css": (ROOT / "style.css", "text/css"),
     }
 )
