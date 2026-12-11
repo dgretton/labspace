@@ -467,10 +467,10 @@
       "uncertainty_status": "unavailable; measured plane scatter omits tip, SLAM, hand/template and alignment uncertainty",
       "accepted_for_motion": false
     },
-    "operator_direction": "Dana, December 10: dock seats like the plate-footprint fiducials, on the measured calibration plane; default carrier 24, nest 4."
+    "operator_direction": "Dana, December 10: dock seats like the plate-footprint fiducials, on the measured calibration plane; default carrier 23, nest 4 (updated by Dana due to mechanical interference at carrier 24)."
   },
   "default_placement": {
-    "carrier_position": 24,
+    "carrier_position": 23,
     "nest": 4,
     "seat_offset_vantage_m": [
       0,

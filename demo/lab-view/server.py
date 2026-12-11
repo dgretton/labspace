@@ -38,7 +38,7 @@ class Session(vantage.Session):
         self,
         *args,
         restore_from=None,
-        dock_carrier_position=24,
+        dock_carrier_position=23,
         dock_nest=4,
         dock_seat_offset_m=(0, 0, 0),
         **kwargs,
@@ -694,7 +694,7 @@ def main():
     p.add_argument("--seconds", type=int, default=43200)
     p.add_argument("--prepare-seconds", type=int, default=600)
     p.add_argument("--port", type=int, default=18778)
-    p.add_argument("--dock-carrier-position", type=int, default=24)
+    p.add_argument("--dock-carrier-position", type=int, default=23)
     p.add_argument("--dock-nest", type=int, default=4, help="0=rear; 4=front/door")
     p.add_argument(
         "--dock-seat-offset-mm",

@@ -18,12 +18,12 @@ The [declared dock resource](../../lab_geometry/README.md) is drawn once a deck
 estimate is available: gold bottom outline, cyan coupling-plane cue, orange
 wings/door arrow, green upward slope cue and pink lower/upper pickup markers.
 It follows the **same deck display drift** as the wireframe. The default is
-**carrier position 24, nest 4**; nests run **0 at the rear through 4 at the door**.
+**carrier position 23, nest 4**; nests run **0 at the rear through 4 at the door**.
 Carrier positions use the same 22.5 mm X/right grid as the hand-fiducial sites;
 nests use 96 mm Z/front spacing. Override explicitly at startup:
 
 ```sh
-python demo/lab-view/server.py --config vantage/resources/vantage-20261207-conditional.json --output NEW-RUN --dock-carrier-position 24 --dock-nest 4 --dock-seat-offset-mm 0 0 0
+python demo/lab-view/server.py --config vantage/resources/vantage-20261207-conditional.json --output NEW-RUN --dock-carrier-position 23 --dock-nest 4 --dock-seat-offset-mm 0 0 0
 ```
 
 The old `--dock-track` / `--dock-position` (1-based front-to-back) flags are replaced
