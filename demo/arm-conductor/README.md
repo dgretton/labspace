@@ -136,3 +136,48 @@ shoulder limit and raised second easy pose follow Dana’s powered-stop report;
 these settings do not verify clearance or arrival. Only the explicit
 `refused-before-dispatch` outcome permits a known no-dispatch message. Other
 failed replies remain unknown and are never automatically retried.
+
+## December 11 diagnostic logs and elbow bracket
+
+The server writes best-effort command JSONL beside the acquisition tree at
+`RUN.parent.parent/conductor-logs/RUN.name-commands.jsonl`. Startup records the
+process instance, selected model and policy. Each attempted conductor command
+records its original command ID, XYZ, reply and separately named angle conventions.
+`conductor_model_joints_rad` means **yaw, upper-link elevation, elbow bend**;
+`pi_joints_cmd_rad` means **base, shoulder, elbow, hand** servo commands. They are
+not interchangeable measurements. Ignored stale/busy requests never become commands.
+
+The Pi server's diagnostic directory is `~/roarm-command-log`, with one daily JSONL
+file. A random `move_id` joins dispatch-attempt and after/unknown records and is
+included in successful replies. A dispatch record precedes the serial attempt;
+it is not proof of acceptance. An exception or cancellation after that record
+leaves an unknown outcome and is re-raised without retry. Before/after feedback
+retains reported angles and XYZ, but does not establish arrival, a stopped arm,
+or a synchronized encoder observation at a hand Ready window. Host wall clocks
+are diagnostic timestamps, not a cross-device clock map. File failures do not
+change command results; synchronous logging can delay them. These files are
+unbounded temporary diagnostics, not a durable command/recovery protocol, and
+are never read back to replay motion or automatically fit geometry.
+
+Dana's elbow photo is consistent with a lateral bracket, but supplies no dimensional
+calibration. The existing stock `l2A=236.82 mm`, `l2B=30 mm` components already give
+`upper=hypot(l2A,l2B)=238.7126 mm` and `offset=atan2(l2B,l2A)=0.1260073 rad`.
+In the shoulder plane the elbow is
+`r=l2A*sin(s)+l2B*cos(s)`, `z=l2A*cos(s)-l2B*sin(s)`.
+At shoulder zero this puts it 30 mm forward, without an added translation.
+The effective-link model is equivalent when its angles are
+`upper_elevation=pi/2-s-offset`, `bend=e-offset` (base yaw unchanged).
+Adding another 30 mm to its prediction would double-count the bracket.
+The conductor uses geometric IK from commanded/reported XYZ; its offset setting
+converts the shoulder-limit check. It does not fit the physical bracket dimensions.
+
+A later calibration may use original joint readings and hand poses to distinguish
+upper-link length and bracket angle, with explicit command/reference/time bindings
+and shared tracking uncertainty. XYZ produced by the same nominal FK is not an
+independent link-length measurement. Without actual encoder constraints, XYZ-only
+IK absorbs the offset angle. Forearm length and endpoint/mount displacement along
+that same axis remain a gauge; shoulder height/base translation and joint-zero/
+link-angle conventions also need explicit gauges. Retain originals and test
+withheld poses/repeated conditions before adopting a physical model. No new live
+parameters, noise, limits, endpoint correction or acquisition-time mapping were
+installed in this review; the stock numbers remain declared and uncalibrated.

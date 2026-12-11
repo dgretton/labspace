@@ -123,6 +123,9 @@ const shown=await fixture({estimateStatus:'INITIALIZED',dock:dockModel});await s
 assert.ok(shown.painted.some(t=>t.includes('dock (declared, approximate; carrier')));
 assert.ok(shown.painted.some(t=>t.includes('wings / door')));
 assert.ok(shown.painted.some(t=>t.includes('coupling slope')));
+assert.ok(shown.painted.some(t=>t.includes('Excursion TBD')));
+assert.ok(shown.painted.some(t=>t.includes('dwell 20 s')));
+assert.ok(shown.painted.some(t=>t.includes('hold ball; no release')));
 assert.ok(shown.painted.some(t=>t.includes('Predicted grip (nominal; not measured)')));
 assert.match(shown.nodes.armUncertainty.textContent,/INITIALIZED.*provisional/);
 assert.equal(shown.conductorCalls.filter(x=>x.path.endsWith('/move')).length,0);

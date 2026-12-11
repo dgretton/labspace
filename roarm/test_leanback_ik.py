@@ -119,6 +119,13 @@ def test_kinematics_match_nominal_projection_for_both_sides_and_limits():
             assert abs(q[0]) <= math.pi / 2
 
 
+@pytest.fixture(autouse=True)
+def owned_command_log(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        server.RoArmServer, "COMMAND_LOG_DIR", str(tmp_path / "pi-commands")
+    )
+
+
 def make_server(monkeypatch):
     # Fail if any implementation path attempts real serial enumeration/opening.
     monkeypatch.setattr(
@@ -230,3 +237,103 @@ def test_feedback_json_whitespace_and_malformed_records(monkeypatch):
 def test_default_limit_refuses_beyond_minus_90():
     with pytest.raises(ValueError):
         ik.inverse(-295.5, 270.3, 245.9)  # hand-placed at -93 deg shoulder
+
+
+def test_elbow_bracket_components_match_effective_link_without_double_counting():
+    # Independent component formula for the shoulder->elbow L bracket. No photo scale is inferred.
+    spec = importlib.util.spec_from_file_location(
+        "bracket_generate_test", HERE.parent / "demo/arm-synthetic/generate.py"
+    )
+    gen = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gen)
+    for a, b in [(236.82, 30.0), (240.0, 25.0)]:
+        cfg = {**ik.DEFAULTS, "l2A_mm": a, "l2B_mm": b}
+        upper, forearm, offset, _ = ik._links(cfg)
+        physical = {
+            "upper_m": upper / 1000,
+            "forearm_m": forearm / 1000,
+            "shoulder_height_m": 0,
+        }
+        for base, shoulder, elbow in [(0, 0, 0), (0.6, -0.9, 1.1), (-0.7, 0.3, 1.8)]:
+            radial = (
+                a * math.sin(shoulder)
+                + b * math.cos(shoulder)
+                + forearm * math.sin(shoulder + elbow)
+            )
+            height = (
+                a * math.cos(shoulder)
+                - b * math.sin(shoulder)
+                + forearm * math.cos(shoulder + elbow)
+            )
+            expected = [radial * math.cos(base), radial * math.sin(base), height]
+            np.testing.assert_allclose(
+                ik.forward(base, shoulder, elbow, cfg), expected, atol=1e-12
+            )
+            geometric = [base, math.pi / 2 - shoulder - offset, elbow - offset]
+            pose = gen.forward(geometric, physical)
+            np.testing.assert_allclose(
+                pose[:3, 3], np.array(expected) / 1000, atol=1e-15
+            )
+            phi = math.pi / 2 - shoulder - elbow
+            np.testing.assert_allclose(
+                pose[:3, 0],
+                [
+                    math.cos(base) * math.cos(phi),
+                    math.sin(base) * math.cos(phi),
+                    math.sin(phi),
+                ],
+                atol=1e-15,
+            )
+    assert ik.forward(0, 0, 0)[0] == pytest.approx(30)
+
+
+def test_pi_diagnostic_pairs_attempt_feedback_and_unknown_without_retry(
+    monkeypatch, tmp_path
+):
+    s = make_server(monkeypatch)
+    before = {"base_rad": 0, "shoulder_rad": 0, "elbow_rad": 0}
+    reported = {**before, "x_m": 0.19, "y_m": 0.01, "z_m": 0.21}
+    s.feedback = Mock(side_effect=[before, reported, before])
+    s.send_serial = Mock()
+    monkeypatch.setattr(server.asyncio, "sleep", AsyncMock())
+    # An unchanged host wall clock must not merge two dispatch identities.
+    monkeypatch.setattr(server.time, "time", lambda: 1234.0)
+    reply = asyncio.run(s.move_xyzt(0.2, 0, 0.2, 1))
+    s.send_serial = Mock(side_effect=OSError("unknown serial outcome"))
+    with pytest.raises(OSError, match="unknown serial"):
+        asyncio.run(s.move_xyzt(0.2, 0, 0.2, 1))
+    s.send_serial.assert_called_once()
+    records = [
+        json.loads(line)
+        for p in (tmp_path / "pi-commands").glob("*.jsonl")
+        for line in p.read_text().splitlines()
+    ]
+    assert [r["event"] for r in records] == ["dispatch", "after", "dispatch", "unknown"]
+    assert records[0]["move_id"] == records[1]["move_id"] == reply["move_id"]
+    assert records[2]["move_id"] == records[3]["move_id"] != reply["move_id"]
+    assert records[0]["before"] == before and records[1]["reported"] == reported
+    assert records[1]["arrival_verified"] is False
+    serial = json.loads(records[0]["serial"])
+    assert [serial[k] for k in ("base", "shoulder", "elbow", "hand")] == reply[
+        "joints_cmd_rad"
+    ]
+
+
+def test_log_io_and_diagnostic_print_failure_preserve_command_outcome(
+    monkeypatch, tmp_path
+):
+    s = make_server(monkeypatch)
+    blocked = tmp_path / "file"
+    blocked.write_text("occupied")
+    s.COMMAND_LOG_DIR = str(blocked / "logs")
+    monkeypatch.setattr("builtins.print", Mock(side_effect=OSError("closed output")))
+    monkeypatch.setattr(server.asyncio, "sleep", AsyncMock())
+    s.feedback = Mock(return_value=None)
+    s.send_serial = Mock()
+    reply = asyncio.run(s.move_xyzt(0.2, 0, 0.2, 1))
+    assert reply["status"] == "success" and reply["arrival_verified"] is False
+    s.send_serial.assert_called_once()
+    s.send_serial.reset_mock()
+    refused = asyncio.run(s.move_xyzt(-0.04, 0, 0, 1))
+    assert refused["outcome"] == "refused-before-dispatch"
+    s.send_serial.assert_not_called()

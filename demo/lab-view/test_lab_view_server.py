@@ -154,6 +154,14 @@ def test_loopback_routes_only(tmp_path):
                 f"http://127.0.0.1:{http.server_port}/{name}?v=test"
             ) as r:
                 assert r.status == 200 and r.read()
+        with urllib.request.urlopen(f"http://127.0.0.1:{http.server_port}/models") as r:
+            dock = json.load(r)["dock"]
+        assert dock == json.loads((s.output / "dock-display.json").read_text())
+        assert dock["transfer_sequence"]["accepted_for_motion"] is False
+        assert dock["transfer_sequence"]["waypoint"]["forward_of_pickup_m"] == 0.015
+        assert dock["transfer_sequence"]["dwell_s"]["settle_above_dropoff"] == 20
+        assert dock["transfer_sequence"]["steps"][5]["action"] == "excursion"
+        (tmp_path / "actual-dock-response.json").write_text(json.dumps(dock))
         with pytest.raises(urllib.error.HTTPError) as e:
             urllib.request.urlopen(f"http://127.0.0.1:{http.server_port}/../server.py")
         assert e.value.code == 404

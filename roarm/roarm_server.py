@@ -4,6 +4,7 @@ import math
 import os
 import threading
 import time
+import uuid
 
 import leanback_ik
 import serial
@@ -184,6 +185,27 @@ class RoArmServer:
                 }
         return None
 
+    COMMAND_LOG_DIR = os.path.expanduser("~/roarm-command-log")
+
+    def log_command(self, record):
+        """Best-effort diagnostic of evaluated moves; not a command journal or arrival proof.
+        IO can delay the caller, but a write failure must not change the outcome."""
+        try:
+            os.makedirs(self.COMMAND_LOG_DIR, exist_ok=True)
+            record = {"wall_time_s": time.time(), **record}
+            path = os.path.join(
+                self.COMMAND_LOG_DIR, time.strftime("%Y%m%d") + ".jsonl"
+            )
+            with open(path, "a") as f:
+                f.write(json.dumps(record, default=str) + "\n")
+                f.flush()
+                os.fsync(f.fileno())
+        except Exception as e:  # noqa: BLE001
+            try:
+                print(f"command log write failed: {e}")
+            except Exception:  # noqa: BLE001 -- even a broken output stream is diagnostic only
+                return
+
     async def move_joints_to_xyz(self, x, y, z, t, speed):
         """XYZ in (metres, arm frame), joints out: our IK, then one T:102 joint command at a speed-derived rate."""
         try:
@@ -204,6 +226,16 @@ class RoArmServer:
                 x * 1000, y * 1000, z * 1000, self.ik_cfg
             )
         except ValueError as e:
+            self.log_command(
+                {
+                    "event": "refused",
+                    "xyz_m": [x, y, z],
+                    "hand_rad": t,
+                    "speed": speed,
+                    "ik_cfg": self.ik_cfg,
+                    "reason": str(e),
+                }
+            )
             return {
                 "status": "error",
                 "outcome": "refused-before-dispatch",
@@ -234,16 +266,47 @@ class RoArmServer:
                 "acc": 10,
             }
         )
+        move_id = str(uuid.uuid4())
+        self.log_command(
+            {
+                "event": "dispatch",
+                "move_id": move_id,
+                "xyz_m": [x, y, z],
+                "hand_rad": t,
+                "speed": speed,
+                "ik": "leanback |base|<=90deg",
+                "ik_cfg": self.ik_cfg,
+                "joints_cmd_rad": [base, shoulder, elbow, t],
+                "spd": spd,
+                "duration_s": duration,
+                "serial": arm_command,
+                "before": before,
+                "meaning": "dispatch attempt; not proof of serial acceptance or arrival",
+            }
+        )
         # Once dispatched, an exception leaves the outcome unknown; do not retry.
-        self.send_serial(arm_command)
-        await asyncio.sleep(duration + 1.0)
-        after = self.feedback()
+        try:
+            self.send_serial(arm_command)
+            await asyncio.sleep(duration + 1.0)
+            after = self.feedback()
+        except (Exception, asyncio.CancelledError) as e:
+            self.log_command({"event": "unknown", "move_id": move_id, "reason": str(e)})
+            raise
+        self.log_command(
+            {
+                "event": "after",
+                "move_id": move_id,
+                "reported": after,
+                "arrival_verified": False,
+            }
+        )
         self.remember_position(x, y, z)
         return {
             "status": "success",
             "message": f"Joint command sent for x:{x}m, y:{y}m, z:{z}m, t:{t}rad; arrival unverified",
             "arrival_verified": False,
             "ik": "leanback |base|<=90deg",
+            "move_id": move_id,  # key into the Pi's ~/roarm-command-log (dispatch + after records)
             "joints_cmd_rad": [base, shoulder, elbow, t],
             "spd": spd,
             "duration_s": duration,
