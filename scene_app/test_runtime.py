@@ -667,6 +667,29 @@ def test_actual_command_application_crash_reconstructs_owned_queue(tmp_path):
             )
             with urlopen(request, timeout=10) as response:
                 assert json.loads(response.read())["added"]
+            revised = copy.deepcopy(model.definition)
+            revised["id"] = "command-revision173"
+            from scene_app.configuration import digest
+
+            revision = {
+                "operation_id": "command-revision173",
+                "expected_scene_sha256": digest(model.definition),
+                "scene": revised,
+                "geometry": None,
+            }
+            with urlopen(
+                Request(
+                    address + "/configuration",
+                    data=json.dumps(revision).encode(),
+                    headers={
+                        "Content-Type": "application/json",
+                        "X-Labspace-Token": token,
+                    },
+                ),
+                timeout=10,
+            ) as response:
+                ack = json.loads(response.read())
+                assert ack["revision"] == 1
             # Crash after durable acknowledgement; no graceful queue close.
             port = urlparse(address).port
             child.kill()
@@ -674,6 +697,8 @@ def test_actual_command_application_crash_reconstructs_owned_queue(tmp_path):
         with app("resumed", port) as (_, address):
             state = get(address, "/state")
             assert state["observations"]["queued"] == 1
+            assert state["configuration"]["scene_sha256"] == digest(revised)
+            assert state["configuration"]["revision"] == 1
             assert state["posterior"]["best"] == "a"
             assert state["calculation"]["snapshot"]["solver"] is not None
             (tmp_path / "actual-command-state.json").write_text(

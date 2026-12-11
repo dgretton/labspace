@@ -28,9 +28,9 @@ The trusted local setup factory takes no arguments and returns exactly:
 
 Setup supplies the existing `CorrespondenceClient` and actual enrollment/grants; it must not capture, command instruments or silently provision permissions. There is no default authority, historical database, fixed epoch, second application client, application channel access or fake scene. If the factory itself needs an unavailable authority to construct its connection, startup fails visibly; it is not a deferred authentication service. An already constructed client can enter the runtime while the authority is offline.
 
-The scene and exact spatial definition are read once, at most 2 MiB each. The point model's static fixed features must exactly match the definition's gauge-frame landmarks, with declared frames and rotations. The standalone model's moving features are not silently projected as static landmarks. Restart with the same directory and exact configuration. A different scene/definition/node/domain refuses before the observation queue opens. An initialized application with a missing queue or missing binding refuses rather than starting fresh. No model migration or source-directory scan is performed.
+The initial scene and exact spatial definition are read at startup, at most 2 MiB each. The point model's static fixed features must exactly match the definition's gauge-frame landmarks, with declared frames and rotations. The standalone model's moving features are not silently projected as static landmarks. Restart with the same directory and exact **initial** configuration; accepted scene revisions reconstruct from the journal. A different initial scene/definition/node/domain refuses before the observation queue opens. An initialized application with a missing queue or missing binding refuses rather than starting fresh. No implicit model migration or source-directory scan is performed.
 
-The existing `Journal` stores the exact configuration hashes and initialization marker in `binding.jsonl`; the existing `ObservationOutbox` stores original measurements in `observations.sqlite`. Both hold writer ownership. All retained observation bytes/checksums validate on open and before steps, including acknowledged entries. No posterior, remote-read or solver-result cache is persisted. Do not open a historical authority DB as an application queue. One serialized writer per node/domain remains required, including other applications outside this directory.
+The existing `Journal` stores the exact initial configuration hashes, initialization marker and explicit scene revisions in `binding.jsonl`; the existing `ObservationOutbox` stores original measurements in `observations.sqlite`. Both hold writer ownership. All retained observation bytes/checksums validate on open and before steps, including acknowledged entries. No posterior, remote-read or solver-result cache is persisted. Do not open a historical authority DB as an application queue. One serialized writer per node/domain remains required, including other applications outside this directory.
 
 The process advances without a browser. Closing/reloading the page or exiting XR does not stop it, change a reference, or replay an action. Ctrl-C closes its HTTP listener and releases the local queue/journal; the authority role expires under its configured TTL. After an abrupt process loss, reopen the same directory to reconstruct. A refused tail/checksum/history is preserved for inspection, not repaired automatically.
 
@@ -147,15 +147,100 @@ A full-history real-HTTP check now exercises41 observations/164 points: a provis
 The integration tests also exercise early numerical progress with pending delivery, ambiguous-to-revised labels, equivalent information under reverse/batched arrival, native-time reasoning without a fit, unknown references alongside supported data, exact retry after real observation/claim commits, runtime and actual-command crash/reconstruction, owned authority crash/restart, permission loss between components/resume, missing/corrupt files, argument bounds, ownership/reentry and real app HTTP ingress. The browser checks consume real HTTP test responses through the actual client and shared renderer. Only new synthetic fixtures/authority DBs are used; no historical run or hardware is touched.
 
 ```sh
-python -m pytest -q scene_app/test_runtime.py scene_app/test_capacity.py \
-  reconcile_plugins/test_scene_capacity.py
-# The browser test takes the two JSON replies produced by the HTTP checks:
+python -m pytest -q scene_app/test_runtime.py scene_app/test_configuration.py \
+  scene_app/test_spatial.py
+# The browser test takes actual replies produced by these HTTP checks:
 node --experimental-vm-modules scene_app/client.test.mjs \
   /new-test-folder/test_http_owned_authority_lost0/actual-http-replies.json \
-  /new-test-folder/test_real_app_http_explicit_in0/actual-app-state.json
+  /new-test-folder/test_real_app_http_explicit_in0/actual-app-state.json \
+  /new-test-folder/test_http_owned_authority_lost0/actual-spatial-replies.json \
+  /new-test-folder/test_http_lost_revision_reply_0/actual-revision-http.json
 ```
 
-Next integration work includes actual live sensor-model/time bindings, richer application conditions, explicit model evolution and useful scene geometry. Receipt-backed collector delivery is now connected; it does not supply those missing models. The reusable reasoner stays Nestbox-free. This is a continuous executable workflow, not completed headset-on autonomy, live calibration, deployment, private custody or physical verification.
+Next integration work includes actual live sensor-model/time bindings, richer application conditions and physical display registration. Receipt-backed delivery, spatial inspection and explicit scene revisions are connected; they do not supply those missing models or bindings. The reusable reasoner stays Nestbox-free. This is a continuous executable workflow, not completed headset-on autonomy, live calibration, deployment, private custody or physical verification.
+
+## Explicit scene revisions
+
+The desktop's **Revise the scene model** form accepts a complete point-scene file
+and optional matching display geometry. It retains original measurements and old
+claims, immediately recomputes the independent posterior from the new original
+prior and all currently available original evidence, and lets normal application
+steps publish revised claims and selection. No Nestbox calculation is consulted
+to accept the model. Pending delivery and ambiguity do not block useful inference.
+
+For example, original measurements in a previously unsupported reference can
+already be retained and inspected. An explicit revision declaring that reference,
+its generation, rotation and translation prior makes those originals usable
+without reimporting or retagging them. Its frame must already exist in the exact
+numerical definition. This operation does not create numerical frames, migrate a
+domain/epoch/definition, infer reference identity, generate a clock mapping or
+rewrite measurement uncertainty. Shared covariance and fixed landmarks must remain
+compatible with original evidence and the numerical definition. Physical reference
+continuity still needs an actual supported binding.
+
+Trusted code can call the owning runtime directly:
+
+```python
+ack = runtime.revise_scene({
+    "operation_id": unique_operation_id,
+    "expected_scene_sha256": runtime.status()["configuration"]["scene_sha256"],
+    "scene": complete_scene_declaration,
+    "geometry": matching_geometry_or_none,
+})
+```
+
+`POST /configuration` accepts this same JSON with the existing process token,
+Host and Origin checks. The expected hash must match the current scene; an old
+scene basis refuses before a write. Deliberate edits are ordered configuration
+decisions, not measurement-arrival evidence. Equivalent active model and original
+evidence still produce equivalent reasoning regardless of their delivery history.
+The returned acknowledgement contains the operation ID, revision number and scene
+and revision hashes. The stable `binding` remains the initial application identity;
+the separate `configuration` field names the active model. Browser state and spatial
+geometry use that active model, and delayed older revision replies cannot redraw it.
+
+Validation considers all owned originals and current authorized remote originals.
+An aged remote read refuses the attempted revision before writing. During an outage,
+validation uses owned originals and the visible posterior is local-only; later
+remote evidence can still reveal an incompatible declaration. A permission/history/
+schema refusal remains latched even if a local model correction is accepted.
+Explicit Resume is still required after correcting it. Model revisions preserve
+input-history checks, lease state and component failure backoff.
+
+The existing journal commits the complete request before acknowledgement or use.
+Exact explicit retries recover their original acknowledgement, including after
+restart or later revisions; changed reuse of an operation ID refuses. The page
+retains exact request bytes for **Retry exact request**, with no automatic retry.
+Clearing that retry only clears browser memory and cannot undo an accepted edit.
+Page closure loses pending retry memory, so retain the source files and inspect
+current state before another submission. If a journal write or subsequent local
+installation fails with an uncertain durable outcome, reopen the app to reconstruct;
+Resume and further revisions refuse in that process. Invalid declarations leave
+the previously running model and accepted observations intact.
+
+Restart with the **initial** scene/definition and same owned directory. The journal
+replays the validated revision chain, reconstructs the latest configuration, and
+infers anew from originals. Old model declarations are configuration history, never
+extra likelihood evidence. Omitting geometry deliberately removes the prior object
+overlay; supplied geometry must bind the new scene and unchanged definition exactly.
+The last accepted geometry reconstructs with its revision.
+
+Bounds: 32 revisions, 64 MiB total binding journal, 6 MiB revision HTTP envelope,
+2 MiB each for scene and geometry; existing inference/response limits also apply.
+Validation can block the single owner and exceed the browser's action timeout;
+that timeout does not cancel acceptance. These are not heap, latency, power-loss or
+atomic-filesystem guarantees. Journal hashes detect inconsistent content, not
+authenticated provenance. A cold restart has no external anchor to detect removal
+of a complete valid history suffix or a consistently forged history. Ordinary
+research retention and disposal duties apply to configurations and original data.
+
+Checks use new synthetic originals through actual HTTP authority, leases and solver:
+an explicitly added reference revises existing labels without losing early progress,
+both arrival orders reconstruct the same result for their full evidence, exact
+lost-reply retry is idempotent, and an actual app child killed after durable revision
+acknowledgement restarts with the initial scene and recovers the accepted revision.
+Authority restart, permission latching, stale reads, incompatible models, uncertain
+journal writes, retained backoff and browser delayed-reply handling are also checked.
 
 ## Spatial workspace
 
@@ -213,7 +298,8 @@ An optional `--geometry FILE` supplies `labspace-scene-geometry-v1` with exact
 `objects` containing distinct `id`, `label`, `segments` (pairs of3D metre points)
 and `provenance`. It validates before queue initialization. Geometry is display-only:
 it does not become a measurement, feature constraint, likelihood or queue binding.
-Changing the file requires server restart; responses carry its exact hash.
+Responses carry its exact hash. An explicit scene revision can replace or remove
+the overlay while running; accepted revision geometry is retained in its journal.
 
 The existing Vantage resource and carrier23/nest4 dock can be exported without
 copying geometry or guessing their relation to the configured scene:

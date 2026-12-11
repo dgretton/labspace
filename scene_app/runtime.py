@@ -18,6 +18,7 @@ from reconcile_plugins.point_scene import PointSceneModel
 from reconcile_plugins.point_scene_selection import PointSceneSelection
 from reconcile_plugins.selection import SelectionReconciler
 from reconcile_view.estimates import EstimateInspection
+from scene_app import configuration
 from scene_app.spatial import contexts, geometry_config, snapshot
 
 EMPTY = CorrespondenceInputs((), (), None)
@@ -58,6 +59,7 @@ class SceneRuntime:
         ):
             raise ValueError("Bounded delivery and age settings required")
         self._model = PointSceneModel(scene)
+        self._definition = definition
         self._geometry = geometry_config(geometry, scene, definition)
         self._spatial = None
         self._policy = PointSceneSelection(
@@ -97,6 +99,9 @@ class SceneRuntime:
             "scene_sha256": hashlib.sha256(canonical(scene)).hexdigest(),
             "definition_sha256": hashlib.sha256(definition).hexdigest(),
         }
+        self._configuration = configuration.initial(self._binding)
+        self._revision_receipts = {}
+        self._revision_failed = False
         directory = Path(directory)
         directory.mkdir(exist_ok=True)  # Parent must already be explicitly selected.
         if any(directory.iterdir()) and not (directory / "binding.jsonl").exists():
@@ -104,15 +109,19 @@ class SceneRuntime:
                 "Existing application directory is missing its binding journal"
             )
         try:
-            self._journal = Journal(directory / "binding.jsonl", max_events=1)
+            self._journal = Journal(
+                directory / "binding.jsonl",
+                max_events=configuration.MAX_REVISIONS + 1,
+                max_bytes=configuration.JOURNAL_BYTES,
+            )
             self._journal.bind(
                 self._binding
             )  # Refuse changed setup before opening the queue.
             initialized = ({"initialized": True},)
-            if self._journal.events not in ((), initialized):
+            if self._journal.events and self._journal.events[:1] != initialized:
                 raise ValueError("Unexpected binding journal events")
             if (
-                self._journal.events == initialized
+                self._journal.events
                 and not (directory / "observations.sqlite").is_file()
             ):
                 raise ValueError("Initialized application measurement queue is missing")
@@ -125,6 +134,17 @@ class SceneRuntime:
             self._outbox.observations()  # Validate ALL retained history, not only pending rows.
             if not self._journal.events:
                 self._journal.append(initialized[0])
+            for record in self._journal.events[1:]:
+                value = configuration.request(record["request"])
+                if record != configuration.event(value, self._configuration):
+                    raise ValueError("Scene revision history changed")
+                if value["operation_id"] in self._revision_receipts:
+                    raise ValueError("Repeated revision operation in history")
+                model, policy, geometry = self._build_configuration(value)
+                self._model, self._policy, self._geometry = model, policy, geometry
+                self._remember_revision(record)
+            # Reconstruct from the originals, never saved beliefs or old claims.
+            self._policy.prepare(EMPTY, local_observations=self._outbox.observations())
         except BaseException:
             self.close()
             raise
@@ -160,9 +180,9 @@ class SceneRuntime:
         finally:
             self._busy = False
 
-    def _infer(self, inputs, local):
+    def _infer(self, inputs, local, prepared=None):
         began = self._clock()
-        posterior, desired, unsupported = self._policy.prepare(
+        posterior, desired, unsupported = prepared or self._policy.prepare(
             inputs, local_observations=local
         )
         interpretation = self._model.interpretation(posterior)
@@ -190,6 +210,71 @@ class SceneRuntime:
             "inference_seconds": max(0.0, self._clock() - began),
             "meaning": "Provisional interpretation conditional on the declared model; not physical confidence",
         }
+
+    def _build_configuration(self, value):
+        model = PointSceneModel(value["scene"])
+        policy = PointSceneSelection(
+            model, self._definition, domain=self._scope, author=self._origin
+        )
+        geometry = geometry_config(value["geometry"], value["scene"], self._definition)
+        return model, policy, geometry
+
+    def _remember_revision(self, record):
+        ack = configuration.receipt(record)
+        self._configuration = {k: v for k, v in ack.items() if k != "accepted"}
+        self._revision_receipts[ack["operation_id"]] = (
+            configuration.digest(record["request"]),
+            ack,
+        )
+
+    def revise_scene(self, value):
+        """Durably accept an explicit model, then reinterpret all known originals.
+
+        No network write, estimate-based gate, reference identity assumption or
+        permission-latch reset. Exact explicit retries recover their original ack.
+        """
+        self._ready()
+        if self._revision_failed:
+            raise ValueError(
+                "Reopen application to inspect an unresolved revision write"
+            )
+        self._busy = True
+        try:
+            value = configuration.request(value)
+            old = self._revision_receipts.get(value["operation_id"])
+            if old is not None:
+                if old[0] != configuration.digest(value):
+                    raise ValueError("Revision operation ID reused with changed data")
+                return json.loads(canonical(old[1]))
+            record = configuration.event(value, self._configuration)
+            model, policy, geometry = self._build_configuration(value)
+            local = self._outbox.observations()
+            current = self._reader.current_inputs() if not self._blocked else None
+            inputs = current if current is not None else EMPTY
+            prepared = policy.prepare(inputs, local_observations=local)
+            if current is not None and self._reader.current_inputs() is None:
+                raise ValueError("Authorized inputs aged while checking scene revision")
+            try:
+                self._journal.append(record)  # Durable before acknowledgement/use.
+                self._model, self._policy, self._geometry = model, policy, geometry
+                self._remember_revision(record)
+                # Selection always re-derives using the supplied policy. Preserve
+                # its input history, leases and failure backoff across revisions.
+                self._estimate.discard_calculation()
+                self._posterior = self._calculation = self._spatial = None
+                if not self._blocked:
+                    self._infer(inputs, local, prepared)
+                    self._state, self._reason = (
+                        "running" if current is not None else "local-only",
+                        "Scene revision accepted; downstream selection will catch up",
+                    )
+            except Exception as error:
+                self._revision_failed = True
+                self._refuse(error)
+                raise
+            return json.loads(canonical(configuration.receipt(record)))
+        finally:
+            self._busy = False
 
     def step(self):
         self._ready()
@@ -280,6 +365,7 @@ class SceneRuntime:
                 {
                     "format": "labspace-scene-state-v1",
                     "binding": dict(self._binding),
+                    "configuration": dict(self._configuration),
                     "state": self._state,
                     "reason": self._reason,
                     "posterior": posterior,
@@ -346,6 +432,10 @@ class SceneRuntime:
 
     def resume(self):
         self._ready()
+        if self._revision_failed:
+            raise ValueError(
+                "Reopen application to inspect an unresolved revision write"
+            )
         self._outbox.observations()
         self._outbox.resume()
         self._reader.reopen()

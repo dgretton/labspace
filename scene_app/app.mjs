@@ -6,6 +6,7 @@ const $=id=>document.getElementById(id),state=new SceneView(),controls=['conditi
 const spatial=new SpatialView();let spatialRequest=0,contextChoice='',conditionChoice='',pointOffset=0,virtualOffset=null,virtualContext=null,pointAim=null;
 const orbit=new Orbit($('sceneCanvas'),id=>{spatial.selected=id;renderSpatial();});
 let xr=null,ref=null,gl=null,draw=null,attempt=0,lastFrame=null,aim=null,delay=1000;
+let pendingRevision=null,revisionBusy=false;
 function renderSpatial(){
  const now=performance.now(),v=spatial.current(state,now);orbit.update(v,spatial.selected);
  $('spatialStatus').textContent=v?`${v.context.frame} · reference ${v.context.reference} / ${v.context.generation} · ${v.condition} ${(v.probability*100).toFixed(2)}% · points ${v.points.length?v.offset+1:0}-${v.offset+v.points.length} of ${v.total}${v.frame_pose?' · '+v.frame_pose.basis+' geometry':' · no model frame; original points only'}`:spatial.error||'Waiting for current spatial evidence';
@@ -36,7 +37,7 @@ $('fitScene').onclick=()=>{orbit.fit();virtualOffset=null;};
 function render(){
  const now=performance.now(),v=state.value,p=state.posterior(now);
  $('connection').textContent=state.current(now)?v.state+' · '+v.reason:state.error||'Waiting for a current reply';
- $('binding').textContent=v?`${v.binding.scope} · ${v.binding.origin} · scene ${v.binding.scene_sha256.slice(0,12)}`:'';
+ $('binding').textContent=v?`${v.binding.scope} · ${v.binding.origin} · scene r${v.configuration.revision} ${v.configuration.scene_sha256.slice(0,12)}`:'';
  $('best').textContent=p?`Working interpretation: ${p.best??'model mismatch'}`:'No current interpretation';
  $('evidence').textContent=p?`${p.used_count} used point records · ${p.waiting_count} waiting · ${p.evidence_scope}`:'';
  $('conditions').replaceChildren(...Object.entries(p?.probabilities??{}).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).map(([id,x])=>{const el=document.createElement('div');el.className='condition';const name=document.createElement('span');name.textContent=id;const n=document.createElement('strong');n.textContent=(100*x).toFixed(2)+'%';const bar=document.createElement('div');bar.className='bar';const fill=document.createElement('span');fill.style.width=(100*x)+'%';bar.appendChild(fill);el.append(name,n,bar);return el;}));
@@ -46,6 +47,7 @@ function render(){
  $('delivery').textContent=v?`${v.observations.delivered}/${v.observations.queued} observations delivered`:'Waiting';
  $('selection').textContent=v?`Last responsibility operation: ${v.selection.state} · ${v.inputs.snapshot?.selection?.selected_count??0} retained selected claims`:'';
  $('calculation').textContent=state.line(now);$('details').textContent=v?JSON.stringify(v,null,2):'No current state';renderSpatial();
+ $('revisionState').textContent=v?`Scene revision ${v.configuration.revision} · ${v.configuration.scene_sha256}`:'Waiting for current scene configuration';
 }
 async function body(response,requireOK=true){if(requireOK&&!response.ok)throw Error('HTTP '+response.status);const reader=response.body.getReader(),chunks=[];let n=0;try{for(;;){const r=await reader.read();if(r.done)break;n+=r.value.byteLength;if(n>2*1024*1024){await reader.cancel();throw Error('Response exceeds budget');}chunks.push(r.value);}}finally{reader.releaseLock();}const raw=new Uint8Array(n);let i=0;for(const chunk of chunks){raw.set(chunk,i);i+=chunk.length;}return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw));}
 async function poll(){const began=performance.now();try{const value=await body(await fetch('/state',{cache:'no-store',signal:AbortSignal.timeout(3000)}));const now=performance.now();state.accept(value,now,now-began);delay=1000;}catch(e){state.fail(e.message);delay=Math.min(30000,2*delay);}render();await refreshSpatial();setTimeout(poll,delay);}
@@ -73,6 +75,27 @@ $('submitPacket').onclick=async()=>{
 };
 $('submit').onclick=async()=>{try{const file=$('measurement').files[0];if(!file||file.size>2*1024*1024)throw Error('Choose one observation file up to 2 MiB');$('submit').disabled=true;const ack=await send('/observations',await file.arrayBuffer());$('ack').textContent=(ack.added?'Durably queued':'Already queued')+' · '+ack.sha256;}catch(e){$('ack').textContent=e.message+' · no automatic retry';}finally{$('submit').disabled=false;}};
 $('resume').onclick=async()=>{try{await send('/resume',new Uint8Array());$('ack').textContent='Resume requested; reconstructing from measurements';}catch(e){$('ack').textContent=e.message;}};
+async function submitRevision(){
+ if(!pendingRevision||revisionBusy)return;
+ revisionActivity(true);
+ try{const ack=await send('/configuration',pendingRevision.raw,'application/json');if(ack.accepted!==true||ack.operation_id!==pendingRevision.id)throw Error('Revision acknowledgement differs');state.expectConfiguration(ack);spatial.clear();render();$('revisionAck').textContent=`Revision ${ack.revision} durably accepted; originals and old claims retained.`;pendingRevision=null;}
+ catch(e){$('revisionAck').textContent=e.message+' · acknowledgement unresolved; retain files and explicitly retry the exact request or clear this retry. No automatic retry.';}
+ finally{revisionActivity(false);}
+}
+function revisionActivity(busy){revisionBusy=busy;$('applyRevision').disabled=busy||!!pendingRevision;$('retryRevision').disabled=busy||!pendingRevision;$('clearRevision').disabled=busy;}
+$('applyRevision').onclick=async()=>{
+ if(revisionBusy||pendingRevision)return;revisionActivity(true);
+ try{if(!state.current(performance.now()))throw Error('A current application state is required');
+ const read=async(id,required)=>{const f=$(id).files[0];if(!f){if(required)throw Error('Choose an explicit scene file');return null;}if(f.size>2*1024*1024)throw Error('Configuration file exceeds 2 MiB');return JSON.parse(await f.text());};
+ const scene=await read('sceneFile',true),geometry=await read('geometryFile',false),id=crypto.randomUUID();
+ if(!state.current(performance.now()))throw Error('Application state aged while reading files');
+ pendingRevision={id,raw:JSON.stringify({operation_id:id,expected_scene_sha256:state.value.configuration.scene_sha256,scene,geometry})};
+ }catch(e){$('revisionAck').textContent=e.message;}
+ finally{revisionActivity(false);}
+ if(pendingRevision)await submitRevision();
+};
+$('retryRevision').onclick=()=>submitRevision();
+$('clearRevision').onclick=()=>{if(revisionBusy)return;pendingRevision=null;revisionActivity(false);$('revisionAck').textContent='Retry cleared locally; any accepted revision remains. Check current scene revision before submitting another.';};
 function blank(){if(gl&&xr?.renderState.baseLayer){gl.bindFramebuffer(gl.FRAMEBUFFER,xr.renderState.baseLayer.framebuffer);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);}}
 function clearAim(){aim=null;pointAim=null;lastFrame=null;draw?.clearAim();}
 function ended(session){if(xr!==session)return;xr=null;ref=null;draw=null;gl=null;clearAim();$('enter').disabled=false;$('exit').disabled=true;$('xrStatus').textContent='XR view closed; scene application continues.';}

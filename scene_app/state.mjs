@@ -1,12 +1,20 @@
 const hash=x=>typeof x==='string'&&/^[0-9a-f]{64}$/.test(x);
 export class SceneView {
-  constructor(){this.value=null;this.received=null;this.binding=null;this.error='';this.transit=0;}
+  constructor(){this.value=null;this.received=null;this.binding=null;this.error='';this.transit=0;this.configuration=null;}
+  checkConfiguration(c){
+    if(!c||Object.keys(c).sort().join(',')!=='operation_id,revision,revision_sha256,scene_sha256'||!Number.isInteger(c.revision)||c.revision<0||c.revision>32||!hash(c.scene_sha256)||!hash(c.revision_sha256)||(c.revision===0?c.operation_id!==null:typeof c.operation_id!=='string'))throw Error('Malformed scene revision');
+    const old=this.configuration;
+    if(old&&(c.revision<old.revision||(c.revision===old.revision&&['scene_sha256','revision_sha256','operation_id'].some(k=>c[k]!==old[k]))))throw Error('Scene revision history changed; reopen page');
+  }
+  expectConfiguration(ack){const c=Object.fromEntries(Object.entries(ack).filter(([k])=>k!=='accepted'));if(this.configuration&&c.revision<this.configuration.revision)return;this.checkConfiguration(c);this.configuration=structuredClone(c);this.fail('Scene revision accepted; awaiting current state');}
   accept(value,now,duration=0){
     const b=value?.binding,p=value?.posterior;
     if(value?.format!=='labspace-scene-state-v1'||!b||!hash(b.scene_sha256)||!hash(b.definition_sha256)||!b.origin||!b.scope||!['waiting','running','local-only','refused'].includes(value.state)||typeof value.reason!=='string'||!value.inputs||!value.observations||!value.selection)throw Error('Malformed scene state');
     const binding=JSON.stringify(b);if(this.binding&&binding!==this.binding)throw Error('Application binding changed; reopen page');
+    this.checkConfiguration(value.configuration);
+    if(value.configuration.revision===0&&value.configuration.scene_sha256!==b.scene_sha256)throw Error('Initial scene differs');
     if(p){
-      if(!hash(p.basis_sha256)||p.model_sha256!==b.scene_sha256||!['local-only','local-and-authorized'].includes(p.evidence_scope)||!p.probabilities||!p.interpretation||!Array.isArray(p.waiting)||!Array.isArray(p.tied))throw Error('Malformed posterior');
+      if(!hash(p.basis_sha256)||p.model_sha256!==value.configuration.scene_sha256||!['local-only','local-and-authorized'].includes(p.evidence_scope)||!p.probabilities||!p.interpretation||!Array.isArray(p.waiting)||!Array.isArray(p.tied))throw Error('Malformed posterior');
       const entries=Object.entries(p.probabilities);
       if(entries.length>256||entries.some(([id,x])=>!id||!Number.isFinite(x)||x<0||x>1)||(p.best!==null&&!entries.some(([id])=>id===p.best)))throw Error('Invalid probabilities');
       if(p.state!=='model-mismatch'&&Math.abs(entries.reduce((a,[,x])=>a+x,0)-1)>1e-8)throw Error('Probabilities do not normalize');
@@ -17,7 +25,7 @@ export class SceneView {
     if(value.state==='refused'&&(p!==null||value.calculation!==null))throw Error('Refused application retained details');
     const c=value.calculation;
     if(c?.delivery==='available'&&(!value.inputs.snapshot_current||c.definition_sha256!==b.definition_sha256||c.snapshot?.input_sha256!==value.inputs.snapshot?.content_sha256))throw Error('Calculation input binding differs');
-    this.binding=binding;this.value=structuredClone(value);this.received=now;this.transit=Math.max(0,duration)/1000;this.error='';
+    this.binding=binding;this.configuration=structuredClone(value.configuration);this.value=structuredClone(value);this.received=now;this.transit=Math.max(0,duration)/1000;this.error='';
   }
   fail(reason){this.error=String(reason);this.value=null;}
   current(now){return !this.error&&this.value&&this.transit+Math.max(0,(now-this.received)/1000)<=5;}

@@ -14,6 +14,7 @@ from nestbox.correspondence import CorrespondenceClient
 from reconcile.core import canonical
 from reconcile_view.server import ASSETS as VIEW_ASSETS
 from scene_app.collector import MAX_REQUEST, unpack
+from scene_app.configuration import MAX_REVISION_BYTES
 from scene_app.runtime import SceneRuntime
 
 ROOT = Path(__file__).resolve().parent
@@ -125,16 +126,22 @@ class Handler(BaseHTTPRequestHandler):
         ):
             self.send_error(403)
             return
-        if path not in ("/observations", "/packets", "/resume"):
+        if path not in ("/observations", "/packets", "/resume", "/configuration"):
             self.send_error(404)
             return
         try:
             if self.headers.get("Transfer-Encoding"):
                 raise ValueError("Chunked ingress is unsupported")
             length = int(self.headers.get("Content-Length", "-1"))
-            maximum = MAX_REQUEST if path == "/packets" else MAX_BYTES
+            maximum = (
+                MAX_REVISION_BYTES
+                if path == "/configuration"
+                else MAX_REQUEST
+                if path == "/packets"
+                else MAX_BYTES
+            )
             if not 0 <= length <= maximum or (
-                path in ("/observations", "/packets") and length == 0
+                path in ("/observations", "/packets", "/configuration") and length == 0
             ):
                 raise ValueError("Bounded explicit body required")
             if (
@@ -145,16 +152,18 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/resume" and length != 0:
                 raise ValueError("Resume has no body")
             if (
-                path == "/packets"
+                path in ("/packets", "/configuration")
                 and self.headers.get("Content-Type") != "application/json"
             ):
-                raise ValueError("Receipted packet JSON envelope required")
+                raise ValueError("Explicit JSON envelope required")
             raw = self.rfile.read(length)
             if len(raw) != length:
                 raise ValueError("Incomplete request")
             if path == "/resume":
                 self.server.runtime.resume()
                 self._send({"resumed": True})
+            elif path == "/configuration":
+                self._send(self.server.runtime.revise_scene(json.loads(raw)))
             elif path == "/packets":
                 packet, receipt, options = unpack(raw)
                 added = self.server.runtime.ingest_packet_bytes(
