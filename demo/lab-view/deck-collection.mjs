@@ -15,7 +15,7 @@ export class DeckCollection {
  get counts(){return this.gate.counts;}
  reset(){this.running=false;this.gate.reset();this.last=null;this.saved=0;}
  arm(now){this.reset();this.running=true;this.gate.arm(now);}
- pause(reason='Tracking interrupted; waiting for fresh upright window'){
+ pause(reason='Tracking interrupted; waiting for fresh upright pose'){
   this.gate.reset();this.last={accepted:false,reason};
  }
  step(row){
@@ -24,7 +24,7 @@ export class DeckCollection {
   if(!orientation.pass){this.pause('Keep wrist down and fingers up (within 45° of vertical)');return this.last={...this.last,orientation};}
   if(this.gate.armedAt===null)this.gate.arm(row.monotonic_ms);
   const result=this.gate.step({...row,deck_orientation:orientation});
-  return this.last={...result,reason:result.accepted?'Window saved; collection continues':this.gate.armedAt===null?'Tracking interrupted; waiting for fresh window':result.reason,orientation};
+  return this.last={...result,reason:result.accepted?'Position recorded; collection continues':this.gate.armedAt===null?'Tracking interrupted; waiting for a fresh still pose':result.reason.replaceAll('window','pose'),orientation};
  }
  takeWindow(){
   const window=this.gate.takeWindow();
@@ -33,8 +33,8 @@ export class DeckCollection {
  }
  lines(){
   const r=this.last,angle=r?.orientation?.angle_degrees;
-  return [`Collecting · ${this.saved} windows saved · Stop ends collection`,
-   r?.accepted?'Window saved; waiting for the next still window':r?.reason??'Waiting for an upright still window',
+  return [`Collecting · ${this.saved} positions recorded this start`,
+   r?.accepted?'Position recorded; waiting for the next still pose':r?.reason??'Waiting for an upright still pose',
    `Upright ${Number.isFinite(angle)?angle.toFixed(0)+'°':'waiting'} (≤45°) · ${r?.frames??0} rows · p90 ${Number.isFinite(r?.spread90_m)?(r.spread90_m*1000).toFixed(1):'?'} mm (≤4)`];
  }
 }

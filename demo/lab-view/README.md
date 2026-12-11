@@ -136,7 +136,9 @@ follow the current hand immediately; filtering the world position previously mad
 the ray lag behind rotations/translations. Point through a button and curl the index
 into the sphere to select: 7 mm penetration presses, below 5 mm releases, with
 40 ms debounce and hysteresis. There is no Bird target dwell. Release can happen
-away from the panel; an off-panel press consumes the edge, so dragging a held click
+away from the panel. **During deck collection, any Bird click anywhere stops
+collection and consumes the entire action**, even if aimed at a different button.
+Otherwise an off-panel press only consumes the edge, so dragging a held click
 onto Move does not activate it. Reacquisition needs a fresh release. Touching
 a button, a free pinch, head aiming, or a held curl does not click. **Move requires
 the same deliberate button selection**; the left measurement hand never controls it.
@@ -146,13 +148,27 @@ intent. Unsupported/degenerate sphere fits and >8 m cursor range hide/refuse it.
 These UI thresholds are not sensor uncertainty or a physical precision claim.
 Actual wearer pointing/feel still needs local verification.
 
-**Deck Start keeps collecting until Stop.** Each passing still window is saved,
-then a new non-overlapping window starts automatically (about every two seconds at
-best). Move your head around while the print stays seated; no New view action is
-needed. Next site/placement clears only the partial window and keeps collecting
-under the new label. Stop discards the partial window and retains all saved data.
-The original `view_id` wire field identifies each distinct saved window; it no
-longer means a separate operator action. No row is used in two accepted windows.
+**Aim Bird at Start to collect deck positions; any Bird click stops.** Each
+passing still pose is recorded automatically, then sampling begins for the next
+position (about every two seconds at best). Move your head around while the print
+stays seated. There is no operator-facing view step or per-position acceptance.
+The click that starts collection cannot also stop it, and holding a click cannot
+restart it. Stop before selecting the next site with Bird, then aim at Start again.
+Desktop/controller buttons remain explicit; a desktop site change clears incomplete
+samples and continues under the new label. Stop retains all recorded data.
+
+Each position contains a complete, non-overlapping stillness window of original
+rows. The existing `view_id` wire field identifies that position; it is not an
+operator action. No row is used in two positions. **Blue joint crosses appear as
+soon as the position's exact archive receipt is acknowledged**, independently of
+solver progress. These 25 arithmetic joint means stay in their original reference,
+without display drift or model fitting. The selected site's receipt-backed positions
+and current solve positions are shown together, deduplicated by ID; restored
+positions remain orange. Stop retains the points. Reference reset clears the local
+point display; it never retags them. Receipt loss never displays unacknowledged
+positions as saved. This small in-memory display is bounded by the same 128-position
+context limit, uses the existing receipt stream, and is not another archive or
+server restart recovery mechanism.
 
 Deck also requires an upright hand: wrist toward the floor, all four non-thumb
 fingertips above it, and the wrist-to-mean-fingertip axis within **45° of native
@@ -160,7 +176,7 @@ local-floor +Y** (axis at least 30 mm). The live panel shows angle and stillness
 This coarse, explicit pose rule is not a calibrated print classifier. Each saved
 row records its angle/threshold and the deck policy revision. **Arm has no upright
 restriction**: its angled mount still uses one window per explicit Ready, followed
-by Stop view or a new Ready.
+by Stop or a new Ready.
 
 The combined page admits at most **128 new deck windows per reference context**
 (previously 12); the UI stops visibly at that bound. Server exhaustion preserves
@@ -191,7 +207,7 @@ at least 15 distinct-position samples spanning 1.9 seconds, every joint's p90 an
 latest displacement from its coordinatewise median <=4 mm. A failed stillness
 window keeps waiting. The panel shows live shape and stillness values. The entire
 passing window (up to 64 original rows) is uploaded once; later frames do not add
-overlapping views. Stop view cancels waiting or closes the admitted view without
+overlapping rows. Stop cancels waiting or closes the admitted pose without
 deleting its rows.
 Move, Skip, Deck, Done or tracking interruption clears it. A transport reply and
 Ready are not measured arrival.
@@ -210,11 +226,12 @@ scatter remains in the rows; no covariance or kinematic model was retuned. Exist
 standalone arm-view/dock and Vantage page policies are unchanged. A stationary
 print at the wrong site can pass: this gate does not validate the selected label.
 
-The selected site displays **all active solve-window means**, 25 joints per window,
-in their original observation coordinates: cyan fresh, orange restored. These are
-the exact means passed to the solve, not every raw row and not fitted predictions.
-The count is shown; changing site/reference changes the display. The server snapshots
-these windows with that calculation, so a late result cannot borrow newer inputs.
+The selected site displays all current solve positions together with newly
+acknowledged positions, as described above. The solve's own positions remain an
+immutable snapshot of that calculation; the independent receipt-backed display
+does not claim that a newer position has already entered a solve. No estimate,
+including a late result, can erase a recorded position from this page's current
+reference. Blue points are observed means, not fitted predictions.
 
 Warnings appear in a separate amber world panel **above** the main controls/status
 panel, rather than covering its text. Long warnings wrap, with a desktop continuation
@@ -386,7 +403,10 @@ Rolling-collection checks: `node demo/lab-view/deck-collection.test.mjs`,
 `node demo/lab-view/bird.test.mjs`, and the actual client/shared renderer test cover
 repeated distinct windows, upright refusal/recovery, unchanged arm orientation,
 tracking pause/resume, Stop, site changes, reference changes, debounce/hysteresis
-and immediate direction response. Python includes real HTTP mixed arm gate-event
+and immediate direction response. The client also checks off-panel Stop with no
+left-hand tracking, consumed target actions, held-click refusal, repeated automatic
+positions, receipt-delayed blue points, solver catch-up deduplication and reference
+clearing. Python includes real HTTP mixed arm gate-event
 plus admitted-row packets (the former 409), more than 12 windows and verified
 restoration. `demo/arm-conductor/test_proposal_spread.py` imports only pure nominal
 model logic, checks six distinct proposals and independence from covariance scale.

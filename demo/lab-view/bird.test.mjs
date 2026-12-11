@@ -34,8 +34,8 @@ assert.equal(tick(60,0,null).ready,false);assert.equal(tick(100,0,null).ready,tr
 assert.equal(tick(110,.02).action,null);assert.equal(tick(150,.02).action,'view');
 assert.equal(tick(200,.02,'site').action,null); // dragging held click onto Move never fires
 assert.equal(tick(210,0).action,null);assert.equal(tick(250,0).ready,true);
-assert.equal(tick(260,.02,null).action,null);assert.equal(tick(300,.02,null).action,null);
-assert.equal(tick(350,.02,'site').action,null); // off-panel down edge was consumed
+assert.equal(tick(260,.02,null).clicked,false);assert.deepEqual(tick(300,.02,null),{action:null,clicked:true,ready:false});
+assert.deepEqual(tick(350,.02,'site'),{action:null,clicked:false,ready:false}); // off-panel down edge was consumed
 // Hysteresis band preserves release and press qualification; chatter never latches permanently.
 tick(360,0);tick(380,.006);assert.equal(tick(400,0).ready,true);
 tick(410,.008);tick(430,.006);assert.equal(tick(450,.008,'site').action,'site');

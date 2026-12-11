@@ -51,12 +51,12 @@ export class BirdIntent {
  constructor(){this.reset();}
  reset(){this.armed=false;this.openAt=null;this.closeAt=null;this.last=null;this.id=null;}
  update(now,cursor,target,id){
-  if(!cursor||id==null||!Number.isFinite(cursor.depth)||!Number.isFinite(now)){this.reset();return {action:null,ready:false};}
+  if(!cursor||id==null||!Number.isFinite(cursor.depth)||!Number.isFinite(now)){this.reset();return {action:null,clicked:false,ready:false};}
   if(id!==this.id||this.last!==null&&(now<=this.last||now-this.last>BIRD_POLICY.maximum_gap_ms)){this.reset();this.id=id;}
   this.last=now;
   if(cursor.depth<BIRD_POLICY.release_depth_m){this.closeAt=null;this.openAt??=now;if(now-this.openAt>=BIRD_POLICY.debounce_ms)this.armed=true;}
-  else if(cursor.depth>BIRD_POLICY.select_depth_m){this.openAt=null;if(this.armed){this.closeAt??=now;if(now-this.closeAt>=BIRD_POLICY.debounce_ms){this.armed=false;this.closeAt=null;return {action:target??null,ready:false};}}}
+  else if(cursor.depth>BIRD_POLICY.select_depth_m){this.openAt=null;if(this.armed){this.closeAt??=now;if(now-this.closeAt>=BIRD_POLICY.debounce_ms){this.armed=false;this.closeAt=null;return {action:target??null,clicked:true,ready:false};}}}
   // The band between release and select preserves state, as true hysteresis.
-  return {action:null,ready:this.armed};
+  return {action:null,clicked:false,ready:this.armed};
  }
 }

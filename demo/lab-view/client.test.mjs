@@ -13,10 +13,10 @@ const wire={points_local_m:{a:[0,0,0],b:[1,1,-1],c:[0,1,0],box_FBR:[.5,0,0]},seg
 const T=[[1,0,0,.3],[0,1,0,.4],[0,0,1,-.5],[0,0,0,1]],reference={id:'r',generation:0,type:'local-floor'},estimate={session:'s',reference,T_quest_vantage:T,nullity:0,solver_status:'STATIONARY'};
 assert.ok(current(estimate,'s',reference));assert.equal(wireGeometry(wire,estimate,'s',reference)[0].vertices[0],.3);
 assert.deepEqual(wireGeometry(wire,estimate,'s',{...reference,generation:1}),[]);assert.deepEqual(wireGeometry(wire,{...estimate,nullity:1},'s',reference),[]);
-async function fixture({badReceipt=false,networkFailure=false,phase='preparing',lateStart=false,noXR=false,unresolved=false,restoreFailure=false,previousRun=false,estimateStatus="STATIONARY",estimateNullity=0,dock=null}={}){
+async function fixture({badReceipt=false,networkFailure=false,phase='preparing',lateStart=false,noXR=false,unresolved=false,restoreFailure=false,previousRun=false,estimateStatus="STATIONARY",estimateNullity=0,dock=null,estimateAbsent=false,holdReceipts=false}={}){
  const sequenceOffset=phase==='active'?10:0;
  const nodes=Object.fromEntries(['start','view','site','mode','capture','feature','done','exit','export','sessionMode','siteMode','assignment','overview','provenance','circularity','residuals','alignment','status','details','canvas','conductor','armUncertainty','nextPoint','restore','fresh','resetWarning','operator'].map(k=>[k,{disabled:false,value:'immersive-ar',textContent:'',appendChild(){}}]));nodes.start.disabled=true;nodes.siteMode.value='declared';nodes.operator.value='Test operator';
- const sounds=[],events={},resets={},uploads=[],downloads=[],timers=[],painted=[],stops=[],worldDraws=[];let callback,now=0,ended=0,finishStart,config,activeWindows=[];let conductorFail=false,movePending=false,completeMove;const conductorCalls=[];let proposal=1,estimateContext=true,revision=phase==='active'?1:0,referenceNotice=previousRun?{source_run:{path:'/previous/deck-run'},wallclock_ns:Date.now()*1e6}:null,restored=false;const contextActions=[];
+ const sounds=[],events={},resets={},uploads=[],downloads=[],timers=[],painted=[],stops=[],worldDraws=[];let callback,now=0,ended=0,finishStart,config,activeWindows=[],releaseReceipt;let conductorFail=false,movePending=false,completeMove;const conductorCalls=[];let proposal=1,estimateContext=true,revision=phase==='active'?1:0,referenceNotice=previousRun?{source_run:{path:'/previous/deck-run'},wallclock_ns:Date.now()*1e6}:null,restored=false;const contextActions=[];
  const cs=()=>({format:'labspace-arm-conductor-state-v1',live:false,commands:proposal>1?[{id:'command-1'}]:[],proposal:{id:`proposal-${proposal}`,xyz_m:[.3,.1,.2],why:'initial spread',predicted_grip_quest_m:[.4,.5,-.6],grip_prediction:{estimate_revision:1,uncertainty_status:'unavailable'}},estimate:config?{session:'s',reference:estimateContext?config.reference:{...config.reference,id:'old'},T_target_source:T,nullity:estimateNullity,status:estimateStatus,constraint:'1 pose(s): poorly constrained; provisional',rms_m:.01,views:3,revision:1}:null,reach:{A:[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]],b:[1,0,1,0,1,0]}});
  const identity=Array.from({length:16},(_,i)=>+(i%5===0));
  const p=(v=[0,1.6,0])=>({transform:{position:{x:v[0],y:v[1],z:v[2]},orientation:{x:0,y:0,z:0,w:1},matrix:identity,inverse:{matrix:identity}},emulatedPosition:false});
@@ -28,20 +28,20 @@ async function fixture({badReceipt=false,networkFailure=false,phase='preparing',
   else if(path==='/models')out={hand_fiducial:policy,hand_fiducial_sha256:'policy-hash',dock};
   else if(String(path).startsWith('http://localhost:18777')){conductorCalls.push({path,opt});if(conductorFail)throw Error('conductor unavailable');if(path.includes('/state?'))out=cs();else if(path.endsWith('/move')){if(movePending)await new Promise(r=>completeMove=r);proposal++;out={sent:true,command:{id:'command-1',send_ok:true,proposal:'proposal-1',sent_ms:1234}};}else {proposal++;out={proposal:cs().proposal};}}
   else if(path==='/resource')out={wire,sites:{'site-a':[0,0,0],'site-b':[.1,0,0]},guide:['box_FTL','box_FTR'],config_sha256:'hash',wire_sha256:'wire-hash',source_runs:{},circularity:'Same-data reconstruction',tip:{handedness:'left',profiles:['test-controller']},tip_sha256:'tip-hash',tip_accepted:true};
-  else if(path==='/estimate')out={session:'s',phase,reference:config?.reference,reference_notice:referenceNotice,restore_available:(revision>1||previousRun)&&!restored,fresh_comparisons:restored?[{rms_m:.04,max_joint_m:.05}]:[],result:config?{...estimate,hand_windows:activeWindows,reference:config.reference,rms_m:.01,iterations:2,revision:1,conditional_covariance:null,...(restored?{frame_continuity:{label:previousRun?'restored from previous run / pre-reset frame (assumed same)':'restored from pre-reset frame (assumed same)'}}:{})}:null,busy:false};
+  else if(path==='/estimate')out={session:'s',phase,reference:config?.reference,reference_notice:referenceNotice,restore_available:(revision>1||previousRun)&&!restored,fresh_comparisons:restored?[{rms_m:.04,max_joint_m:.05}]:[],result:config&&!estimateAbsent?{...estimate,hand_windows:activeWindows,reference:config.reference,rms_m:.01,iterations:2,revision:1,conditional_covariance:null,...(restored?{frame_continuity:{label:previousRun?'restored from previous run / pre-reset frame (assumed same)':'restored from pre-reset frame (assumed same)'}}:{})}:null,busy:false};
   else if(path==='/context-action'){const value=JSON.parse(opt.body);contextActions.push(value);if(restoreFailure)throw Error('lost context reply');referenceNotice=null;restored=value.context_action==='restore-deck';out={...value,scope:'deck only'};}
   else if(path==='/start'){restored=false;referenceNotice=previousRun?{source_run:{path:'/previous/deck-run'},wallclock_ns:Date.now()*1e6}:revision>0?{wallclock_ns:Date.now()*1e6}:null;config=JSON.parse(opt.body).configuration;if(lateStart)await new Promise(r=>finishStart=r);phase='active';out={...JSON.parse(opt.body),duration_s:300,remaining_s:300,context_revision:++revision,reference_notice:referenceNotice,next_sequence:uploads.length+sequenceOffset,command_unresolved:unresolved?'unknown':null};}
   else if(path==='/stop'){stops.push(JSON.parse(opt.body));out={phase:'closed'};}
   else if(path==='/events')out={};
-  else if(path==='/ingest'){const b=JSON.parse(opt.body);uploads.push(b);if(networkFailure)throw Error('network failure');out={session:b.session,owner:b.owner,seq:b.seq,records:b.records.length,sha256:badReceipt?'bad':createHash('sha256').update(opt.body).digest('hex')};}
+  else if(path==='/ingest'){const b=JSON.parse(opt.body);uploads.push(b);if(holdReceipts)await new Promise(r=>releaseReceipt=r);if(networkFailure)throw Error('network failure');out={session:b.session,owner:b.owner,seq:b.seq,records:b.records.length,sha256:badReceipt?'bad':createHash('sha256').update(opt.body).digest('hex')};}
   else throw Error(`Unexpected ${path}`);return {ok:true,json:async()=>out};
  }});
  const modules=new Map();async function load(url){if(!modules.has(url))modules.set(url,fs.readFile(new URL(url),'utf8').then(code=>new vm.SourceTextModule(code,{context:env,identifier:url})));return modules.get(url);}
  const entry=await load(new URL('./client.mjs',import.meta.url).href);await entry.link((name,ref)=>load(name.startsWith('./shared/')?new URL('../lab-transfer/'+name.slice(9),import.meta.url).href:name==='./stream.mjs'?new URL('../arm-view/stream.mjs',import.meta.url).href:new URL(['./geometry.mjs'].includes(name)?'../arm-view/'+name.slice(2):name==='./resource-view.mjs'?'../../vantage/resource-view.mjs':name,ref.identifier).href));await entry.evaluate();await pause();
  const hand=(side='left')=>({handedness:side,profiles:['hand'],targetRayMode:'tracked-pointer',hand:new Map(jointNames.map((name,i)=>[name,{name,i,side}]))});
- function frame(t,{invalid=false,emulated=false,headQ=[0,0,0,1],rightDistance=null,missingHead=false,birdClosed=null,rayX=-.458333,distort=false,shake=false}={}){now=t;const head=p();head.transform.orientation={x:headQ[0],y:headQ[1],z:headQ[2],w:headQ[3]};head.views=[{projectionMatrix:identity,transform:{inverse:{matrix:identity}}}];callback(t,{session:xr,getViewerPose:()=>missingHead?null:head,getPose:()=>p([rayX,1.25,0]),getJointPose:s=>({...p(s.side==='right'&&birdClosed!==null?(birdHand(undefined,birdClosed)[s.name]??[0,1,-.4]):s.side==='right'&&rightDistance!==null&&['thumb-tip','index-finger-tip'].includes(s.name)?[s.name==='thumb-tip'?0:rightDistance,1,-.4]:policy.template[s.name].map((v,i)=>v+[0,1,-.5][i]+Math.sin(t)*.00001+(distort&&s.name==='thumb-tip'&&i===0?.5:0)+(shake&&i===0?Math.sin(t)*.02:0))),radius:invalid?0:.01,emulatedPosition:emulated})});}
+ function frame(t,{invalid=false,emulated=false,headQ=[0,0,0,1],rightDistance=null,missingHead=false,birdClosed=null,birdOrigin=undefined,rayX=-.458333,distort=false,shake=false}={}){now=t;const head=p();head.transform.orientation={x:headQ[0],y:headQ[1],z:headQ[2],w:headQ[3]};head.views=[{projectionMatrix:identity,transform:{inverse:{matrix:identity}}}];callback(t,{session:xr,getViewerPose:()=>missingHead?null:head,getPose:()=>p([rayX,1.25,0]),getJointPose:s=>({...p(s.side==='right'&&birdClosed!==null?(birdHand(birdOrigin,birdClosed)[s.name]??[0,1,-.4]):s.side==='right'&&rightDistance!==null&&['thumb-tip','index-finger-tip'].includes(s.name)?[s.name==='thumb-tip'?0:rightDistance,1,-.4]:policy.template[s.name].map((v,i)=>v+[0,1,-.5][i]+Math.sin(t)*.00001+(distort&&s.name==='thumb-tip'&&i===0?.5:0)+(shake&&i===0?Math.sin(t)*.02:0))),radius:invalid?0:.01,emulatedPosition:emulated})});}
  async function journal(){for(let i=0;i<12;i++)await pause();nodes.export.onclick();return JSON.parse(await downloads.at(-1).text());}
- return {setWindows:w=>activeWindows=w,sounds,conductorCalls,contextActions,setConductorFail:v=>conductorFail=v,setContext:v=>estimateContext=v,setMovePending:v=>movePending=v,completeMove:()=>completeMove?.(),nodes,xr,events,resets,uploads,worldDraws,timers,painted,frame,hand,journal,stops,setNow:t=>now=t,finishStart:()=>finishStart?.(),get ended(){return ended;}};
+ return {setEstimateAbsent:v=>estimateAbsent=v,releaseReceipts:()=>{holdReceipts=false;releaseReceipt?.();},setWindows:w=>activeWindows=w,sounds,conductorCalls,contextActions,setConductorFail:v=>conductorFail=v,setContext:v=>estimateContext=v,setMovePending:v=>movePending=v,completeMove:()=>completeMove?.(),nodes,xr,events,resets,uploads,worldDraws,timers,painted,frame,hand,journal,stops,setNow:t=>now=t,finishStart:()=>finishStart?.(),get ended(){return ended;}};
 }
 const f=await fixture();assert.equal(f.conductorCalls.length,0);await f.nodes.start.onclick();await pause();assert.equal(f.conductorCalls.length,1);assert.match(f.conductorCalls[0].path,/client_ms=/);
 f.xr.inputSources=[f.hand()];f.frame(3100);f.nodes.view.onclick();for(let t=3200;t<=6300;t+=100)f.frame(t);let j=await f.journal();assert.ok(j.packets.flatMap(p=>JSON.parse(p.raw).records).some(r=>r.mode==='hand_fiducial'));
@@ -69,7 +69,7 @@ console.log('Right controller ray Move, press edge and stale-select refusal pass
 // Explicit active-run continuation is enabled; an unknown request remains latched.
 const resumed=await fixture({phase:'active',unresolved:true});assert.equal(resumed.nodes.start.disabled,false);assert.match(resumed.nodes.start.textContent,/Continue/);await resumed.nodes.start.onclick();await pause();resumed.frame(3100);resumed.nodes.feature.onclick();await resumed.timers.find(t=>t.ms===333).f();resumed.nodes.site.onclick();assert.equal(resumed.conductorCalls.filter(x=>x.path.endsWith('/move')).length,0);await resumed.nodes.done.onclick();
 // Free gestures cannot trigger anything. Bird pointing plus released-index/curl
-// selects New view without moving the head; repeating it stops, never deletes.
+// selects Start without moving the head; repeating it stops, never deletes.
 const ph=await fixture();await ph.nodes.start.onclick();ph.xr.inputSources=[ph.hand(),ph.hand('right')];
 for(let t=3100;t<=3400;t+=100)ph.frame(t,{rightDistance:.05});for(let t=3500;t<=3900;t+=100)ph.frame(t,{rightDistance:.01});assert.equal(rows(await ph.journal()).filter(r=>r.type==='view-begin').length,0);
 for(let t=4000;t<=4400;t+=100)ph.frame(t,{birdClosed:false});for(let t=4500;t<=4700;t+=100)ph.frame(t,{birdClosed:true});assert.equal(rows(await ph.journal()).filter(r=>r.type==='view-begin').length,1);assert.equal(ph.nodes.view.textContent,'Stop');
@@ -141,3 +141,51 @@ const selectedDraws=measured.worldDraws.filter(d=>d.count===150&&(Math.abs(d.ink
 assert.ok(selectedDraws.some(d=>Math.abs(d.vertices[0]-(.2-.003))<1e-6));assert.ok(selectedDraws.some(d=>Math.abs(d.vertices[0]-(.6-.003))<1e-6));
 measured.nodes.site.onclick();measured.worldDraws.length=0;measured.frame(3300);assert.equal(measured.worldDraws.filter(d=>d.count===150).length,1);measured.resets.reset();await pause();await pause();measured.worldDraws.length=0;measured.frame(3400);assert.equal(measured.worldDraws.filter(d=>d.count===150).length,0);await measured.nodes.done.onclick();
 console.log('All active selected-site windows, off-deck measured coordinates, restored color and reference reset clearing pass');
+
+// Start must be aimed. Once collecting, any Bird down edge stops and consumes
+// the aimed action. Positions and their blue points need no intervening UI/solve.
+const positions=await fixture({estimateAbsent:true});assert.doesNotMatch(positions.nodes.alignment.textContent,/\bviews?\b/i);assert.match(positions.nodes.alignment.textContent,/Start/);await positions.nodes.start.onclick();
+const left=positions.hand(),right=positions.hand('right');positions.xr.inputSources=[left,right];
+const off=[3,1.25,-.15],blue=f=>f.worldDraws.filter(d=>d.count===150&&Math.abs(d.ink[0]-.3)<1e-6&&Math.abs(d.ink[1]-.85)<1e-6);
+for(let t=3100;t<=3300;t+=100)positions.frame(t,{birdClosed:false,birdOrigin:off});
+for(let t=3400;t<=3600;t+=100)positions.frame(t,{birdClosed:true,birdOrigin:off});
+assert.equal(positions.nodes.view.textContent,'Start');
+for(let t=3700;t<=3900;t+=100)positions.frame(t,{birdClosed:false});
+for(let t=4000;t<=10700;t+=100)positions.frame(t,{birdClosed:true});
+assert.equal(positions.nodes.view.textContent,'Stop'); // held Start is one edge
+const captured=rows(await positions.journal()).filter(r=>r.mode==='hand_fiducial'),ids=[...new Set(captured.map(r=>r.view_id))];
+assert.ok(ids.length>=3);assert.equal(new Set(captured.map(r=>r.id)).size,captured.length);
+assert.ok(captured.every(r=>r.admission.accepted&&r.deck_orientation.pass));
+positions.worldDraws.length=0;positions.frame(10800,{birdClosed:true});assert.equal(blue(positions).length,ids.length);
+const first=captured.filter(r=>r.view_id===ids[0]),meanX=first.reduce((n,r)=>n+r.joints[0].position_m[0],0)/first.length;
+assert.ok(Math.abs(blue(positions)[0].vertices[0]-(meanX-.003))<1e-6);
+assert.match(positions.nodes.status.textContent,/positions/);assert.doesNotMatch(positions.nodes.status.textContent,/\bviews?\b/i);
+// A solver reply that catches up cannot double-draw the same recorded position.
+positions.setWindows([{id:ids[0],site:'site-a',placement_id:'placement-1',points_m:first[0].joints.map(j=>[0,1,2].map(k=>first.reduce((sum,r)=>sum+r.joints.find(v=>v.name===j.name).position_m[k],0)/first.length))}]);
+positions.setEstimateAbsent(false);await positions.timers.filter(t=>t.ms===1000).at(-1).f();positions.worldDraws.length=0;positions.frame(10850,{birdClosed:true});assert.equal(blue(positions).length,ids.length);
+// Stop works off panel even when the measured left hand has disappeared.
+positions.xr.inputSources=[right];
+for(let t=10900;t<=11100;t+=100)positions.frame(t,{birdClosed:false,birdOrigin:off});
+for(let t=11200;t<=11400;t+=100)positions.frame(t,{birdClosed:true,birdOrigin:off});
+assert.equal(positions.nodes.view.textContent,'Start');
+const stopped=rows(await positions.journal()).filter(r=>r.mode==='hand_fiducial').length;
+positions.xr.inputSources=[left,right];positions.worldDraws.length=0;
+positions.frame(11500,{birdClosed:true});assert.equal(blue(positions).length,ids.length);
+for(let t=11600;t<=13800;t+=100)positions.frame(t,{birdClosed:true});
+assert.equal(positions.nodes.view.textContent,'Start');assert.equal(rows(await positions.journal()).filter(r=>r.mode==='hand_fiducial').length,stopped);
+// Release then aim Start is required to resume. Clicking Next site while running
+// only stops; it does not relabel, switch to arm, dispatch or end the XR session.
+for(let t=13900;t<=14100;t+=100)positions.frame(t,{birdClosed:false});
+for(let t=14200;t<=14400;t+=100)positions.frame(t,{birdClosed:true});assert.equal(positions.nodes.view.textContent,'Stop');
+for(let t=14500;t<=14700;t+=100)positions.frame(t,{birdClosed:false,birdOrigin:[-.275,1.25,-.15]});
+for(let t=14800;t<=15000;t+=100)positions.frame(t,{birdClosed:true,birdOrigin:[-.275,1.25,-.15]});
+assert.equal(positions.nodes.view.textContent,'Start');assert.equal(rows(await positions.journal()).filter(r=>r.type==='site-selected').length,0);
+assert.equal(positions.ended,0);assert.equal(positions.conductorCalls.filter(x=>x.path.endsWith('/move')).length,0);
+positions.resets.reset();await pause();await pause();positions.worldDraws.length=0;positions.frame(15100);assert.equal(blue(positions).length,0);await positions.nodes.done.onclick();
+console.log('Aimed Bird Start, repeated automatic positions/blue points without solve, off-panel Stop with missing left hand, held edge/no secondary action and reference clearing pass');
+
+// Before an exact receipt, local admitted points are pending, never shown as saved.
+const pending=await fixture({holdReceipts:true,estimateAbsent:true});await pending.nodes.start.onclick();pending.xr.inputSources=[pending.hand()];pending.frame(3100);pending.nodes.view.onclick();
+for(let t=3200;t<=5300;t+=100)pending.frame(t);await pause();pending.worldDraws.length=0;pending.frame(5400);assert.equal(blue(pending).length,0);assert.match(pending.nodes.status.textContent,/awaiting receipt/);
+pending.nodes.view.onclick();pending.releaseReceipts();await pending.journal();pending.worldDraws.length=0;pending.frame(5500);assert.equal(blue(pending).length,1);assert.doesNotMatch(pending.nodes.status.textContent,/awaiting receipt/);await pending.nodes.done.onclick();
+console.log('Pending archive acknowledgement hides blue points; receipt completion after Stop displays the recorded position pass');

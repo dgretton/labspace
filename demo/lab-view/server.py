@@ -347,7 +347,7 @@ class Session(vantage.Session):
                 if old.get(unit) in fresh_units:
                     continue  # A fresh current-context window already supersedes this unit.
                 if name in groups:
-                    raise ValueError("Restored/fresh view ID conflict")
+                    raise ValueError("Restored/fresh position ID conflict")
                 groups[name] = self.project_restored(old, source, op)
                 groups[name]["mean"] = np.asarray(groups[name]["mean"])
             for name, old in source["probes"].items():
@@ -463,7 +463,7 @@ class Session(vantage.Session):
                 ),
                 "fresh_comparisons": deepcopy(list(self.fresh_comparisons.values())),
                 "comparison_status": (
-                    "First complete fresh view versus the frozen last pre-reset alignment (no refit)"
+                    "First complete fresh position versus the frozen last pre-reset alignment (no refit)"
                     if self.restore_baseline
                     else "No calculated restored baseline available yet; fresh fit is not a comparison"
                 )
@@ -563,7 +563,7 @@ class Session(vantage.Session):
             "rms_m": float(np.sqrt(np.mean(norms**2))),
             "max_joint_m": float(norms.max()),
             "mean_residual_m": residuals.mean(0).tolist(),
-            "meaning": "First complete fresh view minus frozen restored prediction, without refit. Includes tracking, shape and placement errors; not pure reset motion or independent validation.",
+            "meaning": "First complete fresh position minus frozen restored prediction, without refit. Includes tracking, shape and placement errors; not pure reset motion or independent validation.",
         }
         self.save_context_action(event)
         self.fresh_comparisons[group["id"]] = event
