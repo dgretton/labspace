@@ -517,7 +517,7 @@
     "pickup_point": "lower",
     "dropoff_point": "upper",
     "waypoint": {
-      "forward_of_pickup_m": 0.01,
+      "forward_of_pickup_m": 0.015,
       "height_fraction_pickup_to_dropoff": 0.6,
       "x": "same as pickup",
       "requirement": "Dana: a little front-ward, and at least halfway up the vertical rise from pickup to dropoff, so the ball path avoids the plate edge that a straight pickup->dropoff path would hit",

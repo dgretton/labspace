@@ -66,8 +66,8 @@ separate storage service, solver dependency or dock-targeted proposal path.
 (bottom point); **dropoff** = the upper configuration (top point). Named points
 (`transfer_points_dock_bottom()`):
 
-- **waypoint**: same X as pickup, `forward_of_pickup_m` (10 mm) front-ward of the pickup, and
-  `height_fraction_pickup_to_dropoff` (0.6) of the pickup→dropoff rise (must be ≥ 0.5). It keeps the
+- **waypoint**: same X as pickup, `forward_of_pickup_m` (15 mm, set by Dana after eyeballing) front-ward of the pickup, and
+  `height_fraction_pickup_to_dropoff` (0.6, confirmed by Dana) of the pickup→dropoff rise (must be ≥ 0.5). It keeps the
   ball clear of the plate edge that a straight pickup→dropoff path would hit. **Provisional**:
   check it visually in VR and adjust these two numbers.
 - **plate_lift** = **approach_near**: 20 mm above dropoff. **approach_far**: 80 mm front and 20 mm above
