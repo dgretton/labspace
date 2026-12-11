@@ -107,7 +107,9 @@ def contexts(model, posterior):
     return [values[key] for key in sorted(values)]
 
 
-def snapshot(model, posterior, *, context, condition, offset=0, geometry=None):
+def snapshot(
+    model, posterior, *, context, condition, offset=0, geometry=None, target=None
+):
     """Page original points, but condition on ALL supported evidence in the model."""
     if type(offset) is not int or offset < 0 or offset > 10000:
         raise ValueError("Bounded point page required")
@@ -127,18 +129,36 @@ def snapshot(model, posterior, *, context, condition, offset=0, geometry=None):
     waiting = dict(posterior.waiting)
     page = rows[offset : offset + MAX_DISPLAY_POINTS]
     definition = model.definition
-    pose = model.conditioned_frames(posterior, condition).get(frame["frame"])
+    projection = None
+    if target is not None:
+        if target not in frames:
+            raise ValueError("Unknown comparison target")
+        destination = frames[target]
+        declared = definition["conditions"][condition]["frames"]
+        for item in (frame, destination):
+            pose = declared.get(item["frame"])
+            if pose is None or (pose["reference"], pose["generation"]) != (
+                item["reference"],
+                item["generation"],
+            ):
+                raise ValueError("Comparison requires both exact declared references")
+        moments, projection = model.conditioned_pair(
+            posterior, condition, frame["frame"], destination["frame"]
+        )
+        projection["target"] = destination
+        projection["translation_axes"] = translation_axes(
+            projection["translation_covariance"]
+        )
+    else:
+        moments = model.conditioned_frames(posterior, condition)
+    pose = moments.get(frame["frame"])
     bound = pose is not None and (pose["reference"], pose["generation"]) == (
         frame["reference"],
         frame["generation"],
     )
     feature_points, objects = {}, []
     if bound:
-        values, axes = np.linalg.eigh(np.asarray(pose["translation_covariance"]))
-        if values.min() < -1e-12:
-            raise ValueError("Conditional translation covariance is indefinite")
-        # Only display roundoff below zero is clamped; model covariance is retained.
-        pose["translation_axes"] = (axes * np.sqrt(np.maximum(values, 0))).T.tolist()
+        pose["translation_axes"] = translation_axes(pose["translation_covariance"])
         rotation = np.asarray(pose["rotation"])
         translation = vector(pose["translation_mean"])
         transform = lambda point: (rotation @ vector(point) + translation).tolist()
@@ -194,6 +214,7 @@ def snapshot(model, posterior, *, context, condition, offset=0, geometry=None):
         "best": posterior.best,
         "tied": list(posterior.tied),
         "frame_pose": pose if bound else None,
+        "projection": projection,
         "points": points,
         "features": feature_points,
         "objects": objects,
@@ -203,5 +224,13 @@ def snapshot(model, posterior, *, context, condition, offset=0, geometry=None):
         "geometry_sha256": None
         if geometry is None
         else hashlib.sha256(canonical(geometry)).hexdigest(),
-        "meaning": "One conditional interpretation in the original evidence frame; virtual inspection, not physical XR registration. Translation covariance is conditional on the declared model, not a predictive error bound.",
+        "meaning": "Original coordinates retained. Optional projection is a model-derived relationship under one finite condition, not measured physical registration. Its translation covariance includes frame cross covariance, not predictive point noise or physical confidence.",
     }
+
+
+def translation_axes(covariance):
+    values, axes = np.linalg.eigh(np.asarray(covariance))
+    if values.min() < -1e-12:
+        raise ValueError("Conditional translation covariance is indefinite")
+    # Clamp only display roundoff; retain the original covariance unchanged.
+    return (axes * np.sqrt(np.maximum(values, 0))).T.tolist()

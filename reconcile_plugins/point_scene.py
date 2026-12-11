@@ -368,7 +368,7 @@ class PointSceneModel:
             result.update(interpretation(self._d["site_profile"], posterior))
         return result
 
-    def conditioned_frames(self, posterior, condition_id):
+    def _frame_moments(self, posterior, condition_id, pair=None):
         """Frame translation moments conditional on ONE finite interpretation.
 
         Reconstruct from original evidence and prior. This is not a Nestbox pose,
@@ -394,8 +394,10 @@ class PointSceneModel:
         result = json.loads(canonical(condition["frames"]))
         for frame, pose in result.items():
             pose["basis"] = "conditioned" if frame in frames else "prior"
+        cross_covariance = np.zeros((3, 3))
+        factors = {}
         if not rows:
-            return result
+            return result, cross_covariance
         if width <= MAX_LATENTS:
             triangular = self._reduction(
                 condition_id,
@@ -415,6 +417,8 @@ class PointSceneModel:
                     vector(pose["translation_mean"]) + root @ mean[at : at + n]
                 ).tolist()
                 loading = root @ inverse[at : at + n]
+                if pair and frame in pair:
+                    factors[frame] = loading
                 pose["translation_covariance"] = (loading @ loading.T).tolist()
                 at += n
         else:
@@ -452,6 +456,8 @@ class PointSceneModel:
             for frame, root in translations.items():
                 cross = loadings[frame] @ root.T
                 projected = solve_triangular(chol, cross, lower=True)
+                if pair and frame in pair:
+                    factors[frame] = projected.T
                 pose = result[frame]
                 pose["translation_mean"] = (
                     vector(pose["translation_mean"]) + projected.T @ whitened
@@ -462,4 +468,46 @@ class PointSceneModel:
                 pose["translation_covariance"] = (
                     (covariance + covariance.T) / 2
                 ).tolist()
-        return result
+        if pair and all(frame in factors for frame in pair):
+            cross_covariance = factors[pair[0]] @ factors[pair[1]].T
+            if width > MAX_LATENTS:
+                cross_covariance = -cross_covariance
+        return result, cross_covariance
+
+    def conditioned_frames(self, posterior, condition_id):
+        """Translation moments for one finite condition, from original evidence."""
+        return self._frame_moments(posterior, condition_id)[0]
+
+    def conditioned_pair(self, posterior, condition_id, source, target):
+        """Conditional source-to-target transform, retaining joint translation error.
+
+        Rotations are fixed by this finite condition. This is neither a mixture
+        average nor a predictive measurement covariance or physical registration.
+        Explicit frame priors are independent; shared measurement errors can create
+        posterior cross covariance. Only the requested pair's block is retained.
+        """
+        frames, cross = self._frame_moments(posterior, condition_id, (source, target))
+        a, b = frames[source], frames[target]
+        if source == target:
+            rotation, translation, covariance = np.eye(3), np.zeros(3), np.zeros((3, 3))
+            cross = np.asarray(a["translation_covariance"])
+        else:
+            rotation = np.asarray(b["rotation"]) @ np.asarray(a["rotation"]).T
+            translation = vector(b["translation_mean"]) - rotation @ vector(
+                a["translation_mean"]
+            )
+            covariance = (
+                np.asarray(b["translation_covariance"])
+                + rotation @ np.asarray(a["translation_covariance"]) @ rotation.T
+                - cross.T @ rotation.T
+                - rotation @ cross
+            )
+            covariance = (covariance + covariance.T) / 2
+        return frames, {
+            "rotation": rotation.tolist(),
+            "translation_mean": translation.tolist(),
+            "translation_covariance": covariance.tolist(),
+            "source_target_covariance": cross.tolist(),
+            "source_basis": a["basis"],
+            "target_basis": b["basis"],
+        }

@@ -5,7 +5,7 @@ import {webcrypto,createHash} from 'node:crypto';
 import {SceneView} from './state.mjs';
 import {hand as birdHand} from './interaction.test.mjs';
 import {FIT_JOINTS} from '../demo/lab-view/bird.mjs';
-import {SpatialView,geometry,pickRay,translated,bounds} from './spatial.mjs';
+import {SpatialView,geometry,pickRay,translated,bounds,displayPoint,pickReach,Orbit} from './spatial.mjs';
 const replies=JSON.parse(await fs.readFile(process.argv[2],'utf8'));
 const appState=JSON.parse(await fs.readFile(process.argv[3],'utf8'));
 const spatialReplies=JSON.parse(await fs.readFile(process.argv[4],'utf8'));
@@ -14,7 +14,8 @@ const siteReplies=JSON.parse(await fs.readFile(process.argv[6],'utf8'));
 const captureReplies=JSON.parse(await fs.readFile(process.argv[7],'utf8'));
 const pagedReplies=JSON.parse(await fs.readFile(process.argv[8],'utf8'));
 const setupReplies=JSON.parse(await fs.readFile(process.argv[9],'utf8'));
-const allSpatial=[...pagedReplies.pages,...Object.values(spatialReplies).flat(),...revisionReplies.spatial,...siteReplies.spatial,...captureReplies.spatial];
+const comparisonReplies=JSON.parse(await fs.readFile(process.argv[10],'utf8'));
+const allSpatial=[...comparisonReplies.spatial,comparisonReplies.prior,...pagedReplies.pages,...Object.values(spatialReplies).flat(),...revisionReplies.spatial,...siteReplies.spatial,...captureReplies.spatial];
 const clone=structuredClone,pause=()=>new Promise(r=>setTimeout(r,5));
 const appModel=new SceneView();appModel.accept(appState,0);assert.ok(appModel.calculation(0));
 const model=new SceneView();model.accept(replies.first,0);
@@ -38,7 +39,7 @@ async function fixture(initial=replies.first,uuids=[],setupMode=false){
  const ctx={fillRect(){},fillText(t){painted.push(t);},beginPath(){},moveTo(){},lineTo(){},stroke(){},arc(){},fill(){}};nodes.sceneCanvas.getContext=()=>ctx;
  const gl=new Proxy({drawArrays(){draws++;},getShaderParameter:()=>true,getProgramParameter:()=>true,getAttribLocation:()=>0,makeXRCompatible:async()=>{}},{get:(o,k)=>o[k]??(()=>({}))});nodes.canvas.getContext=()=>gl;
  const xr={inputSources:[],visibilityState:'visible',renderState:{baseLayer:{framebuffer:{},getViewport:()=>({x:0,y:0,width:100,height:100})}},addEventListener:(k,f)=>events[k]=f,requestReferenceSpace:async()=>({addEventListener:(k,f)=>resets[k]=f}),updateRenderState(){},requestAnimationFrame:f=>callback=f,end:async()=>{ended++;events.end?.();}};
- const env=vm.createContext({console,JSON,Error,Date,URLSearchParams,Float32Array,Uint8Array,TextDecoder,TextEncoder,crypto:{subtle:webcrypto.subtle,randomUUID:()=>uuids.shift()??revisionReplies.request.operation_id},btoa:s=>Buffer.from(s,'binary').toString('base64'),AbortSignal,structuredClone,performance:{now:()=>now,timeOrigin:1000000},setTimeout:(f,ms)=>{timers.push({f,ms});},setInterval:f=>intervals.push(f),XRWebGLLayer:class{},document:{getElementById:id=>nodes[id],createElement:tag=>tag==='canvas'?{getContext:()=>ctx}:node()},navigator:{xr:{requestSession:async(mode,options)=>{assert.equal(mode,'immersive-ar');assert.deepEqual(Array.from(options.requiredFeatures),['local-floor']);return xr;}}},fetch:async(path,options={})=>{requests.push({path,options});if(fail)throw Error('offline');if(path==='/state')return new Response(JSON.stringify(current));if(path.startsWith('/spatial?')){const q=new URL('http://test'+path).searchParams;const value=allSpatial.find(v=>v.basis_sha256===q.get('basis')&&v.context.key===q.get('context')&&v.condition===q.get('condition')&&v.offset===Number(q.get('offset')));if(!value)throw Error('No actual spatial reply');return new Response(JSON.stringify(value));}if(path==='/session')return new Response(JSON.stringify({token:'explicit-test-token'}));if(path==='/observations'){assert.equal(options.method,'POST');assert.equal(options.headers['X-Labspace-Token'],'explicit-test-token');return new Response(JSON.stringify({added:true,sha256:'c'.repeat(64)}));}if(path==='/packets'){const value=JSON.parse(options.body),raw=Buffer.from(value.packet_base64,'base64');assert.equal(options.headers['Content-Type'],'application/json');return new Response(JSON.stringify({accepted:true,added:Object.keys(value.uncertainties).length,selected:Object.keys(value.uncertainties).length,sha256:createHash('sha256').update(raw).digest('hex')}));}if(path==='/capture-scene'){assert.equal(setupMode,true);assert.deepEqual(JSON.parse(options.body),setupReplies.proposal);return new Response(JSON.stringify(setupReplies.preview));}if(path==='/configuration'){assert.deepEqual(JSON.parse(options.body),setupMode?setupReplies.preview.request:revisionReplies.request);if(revisionLoss){revisionLoss=false;throw Error('Lost durable acknowledgement');}return new Response(JSON.stringify(setupMode?setupReplies.ack:revisionReplies.ack));}if(path==='/xr-observations'&&holdCapture)return await new Promise(resolve=>{finishCapture=()=>{const d=JSON.parse(options.body);resolve(new Response(JSON.stringify({accepted:true,added:true,sha256:createHash('sha256').update(options.body).digest('hex'),frame:d.profile.frame,group:d.profile.group,reference:d.sample.reference,generation:d.sample.generation,native_time_ns:String(Math.round(d.sample.callback_timestamp_ms*1e6)),id:'fixture-ack'})));};});if(path==='/resume')return new Response(JSON.stringify({resumed:true}));throw Error('Unexpected route');}});
+ const env=vm.createContext({console,JSON,Error,Date,URLSearchParams,Float32Array,Uint8Array,TextDecoder,TextEncoder,crypto:{subtle:webcrypto.subtle,randomUUID:()=>uuids.shift()??revisionReplies.request.operation_id},btoa:s=>Buffer.from(s,'binary').toString('base64'),AbortSignal,structuredClone,performance:{now:()=>now,timeOrigin:1000000},setTimeout:(f,ms)=>{timers.push({f,ms});},setInterval:f=>intervals.push(f),XRWebGLLayer:class{},document:{getElementById:id=>nodes[id],createElement:tag=>tag==='canvas'?{getContext:()=>ctx}:node()},navigator:{xr:{requestSession:async(mode,options)=>{assert.equal(mode,'immersive-ar');assert.deepEqual(Array.from(options.requiredFeatures),['local-floor']);return xr;}}},fetch:async(path,options={})=>{requests.push({path,options});if(fail)throw Error('offline');if(path==='/state')return new Response(JSON.stringify(current));if(path.startsWith('/spatial?')){const q=new URL('http://test'+path).searchParams;const value=allSpatial.find(v=>v.basis_sha256===q.get('basis')&&v.context.key===q.get('context')&&v.condition===q.get('condition')&&v.offset===Number(q.get('offset'))&&(v.projection?.target.key??null)===q.get('target'));if(!value)throw Error('No actual spatial reply');return new Response(JSON.stringify(value));}if(path==='/session')return new Response(JSON.stringify({token:'explicit-test-token'}));if(path==='/observations'){assert.equal(options.method,'POST');assert.equal(options.headers['X-Labspace-Token'],'explicit-test-token');return new Response(JSON.stringify({added:true,sha256:'c'.repeat(64)}));}if(path==='/packets'){const value=JSON.parse(options.body),raw=Buffer.from(value.packet_base64,'base64');assert.equal(options.headers['Content-Type'],'application/json');return new Response(JSON.stringify({accepted:true,added:Object.keys(value.uncertainties).length,selected:Object.keys(value.uncertainties).length,sha256:createHash('sha256').update(raw).digest('hex')}));}if(path==='/capture-scene'){assert.equal(setupMode,true);assert.deepEqual(JSON.parse(options.body),setupReplies.proposal);return new Response(JSON.stringify(setupReplies.preview));}if(path==='/configuration'){assert.deepEqual(JSON.parse(options.body),setupMode?setupReplies.preview.request:revisionReplies.request);if(revisionLoss){revisionLoss=false;throw Error('Lost durable acknowledgement');}return new Response(JSON.stringify(setupMode?setupReplies.ack:revisionReplies.ack));}if(path==='/xr-observations'&&holdCapture)return await new Promise(resolve=>{finishCapture=()=>{const d=JSON.parse(options.body);resolve(new Response(JSON.stringify({accepted:true,added:true,sha256:createHash('sha256').update(options.body).digest('hex'),frame:d.profile.frame,group:d.profile.group,reference:d.sample.reference,generation:d.sample.generation,native_time_ns:String(Math.round(d.sample.callback_timestamp_ms*1e6)),id:'fixture-ack'})));};});if(path==='/resume')return new Response(JSON.stringify({resumed:true}));throw Error('Unexpected route');}});
  const modules=new Map();async function load(url){if(!modules.has(url))modules.set(url,fs.readFile(new URL(url),'utf8').then(code=>new vm.SourceTextModule(code,{context:env,identifier:url})));return modules.get(url);}
  const entry=await load(new URL('./app.mjs',import.meta.url).href);await entry.link((name,ref)=>load(name.startsWith('./shared/')?new URL('../demo/lab-transfer/'+name.slice(9),import.meta.url).href:new URL(name,ref.identifier).href));await entry.evaluate();await pause();
  const identity=Array.from({length:16},(_,i)=>+(i%5===0));
@@ -220,3 +221,49 @@ const pendingSetup=staleSetup.nodes.prepareCaptureScene.onclick();await staleSet
 assert.match(staleSetup.nodes.captureSceneStatus.textContent,/changed while loading/);
 assert.equal(staleSetup.requests.filter(r=>r.path==='/capture-scene').length,1);
 console.log('Actual capture-setup HTTP preview -> live descriptor, explicit priors, no preview writes/capture, review/apply/exact retry, reset invalidation and overlapping-action guards pass.');
+
+// Fresh real HTTP pair conditioning -> actual shared desktop/XR drawing and picking.
+const comparison=comparisonReplies.spatial.find(v=>v.condition==='b'&&v.projection),originalComparison=comparisonReplies.spatial.find(v=>v.condition==='b'&&!v.projection);
+const comparisonState=new SceneView();comparisonState.accept(comparisonReplies.state,0);
+const cv=new SpatialView();cv.accept(comparison,comparisonState,0,0);
+assert.deepEqual(comparison.points,originalComparison.points);
+const sourcePoint=comparison.points[0],projectedPoint=displayPoint(comparison,sourcePoint.point),copyBefore=JSON.stringify(comparison);
+const cg=geometry(comparison,sourcePoint.id);
+assert.deepEqual(cg.markers.find(m=>m.label===sourcePoint.entity+' / '+sourcePoint.slot).point_m,projectedPoint);
+assert.equal(pickReach(comparison,{origin:projectedPoint.map((v,i)=>v+(i===2?.3:0)),direction:[0,0,-1],range:1}).id,sourcePoint.id);
+assert.equal(JSON.stringify(comparison),copyBefore);
+for(const change of [v=>v.projection.target.reference='wrong',v=>v.projection.rotation[0][0]=99,v=>v.projection.translation_mean[0]=NaN,v=>v.projection.translation_covariance[0][0]=-1,v=>v.projection.target_basis='certain',v=>v.frame_pose=null]){const bad=clone(comparison);change(bad);assert.throws(()=>cv.accept(bad,comparisonState,0,0));}
+cv.accept(comparison,comparisonState,0,6000);assert.equal(cv.current(comparisonState,0),null);
+const compareUI=await fixture(comparisonReplies.state,[sample.session,sample.clock.slice('xr-display-'.length),comparison.projection.target.reference]);
+compareUI.nodes.sceneFrame.value=comparison.context.key;compareUI.nodes.sceneFrame.onchange();await pause();
+compareUI.nodes.sceneTarget.value=comparison.projection.target.key;compareUI.nodes.sceneTarget.onchange();await pause();
+assert.match(compareUI.nodes.spatialStatus.textContent,/model-derived comparison/);
+const stableWorking=compareUI.nodes.best.textContent;
+const targetProfile={...captured.profile,frame:comparison.projection.target.frame};
+setFile(compareUI.nodes.captureProfile,targetProfile);await compareUI.nodes.captureLoad.onclick();await compareUI.nodes.enter.onclick();
+compareUI.nodes.currentReference.checked=true;compareUI.nodes.currentReference.onchange();compareUI.frame(0);
+assert.ok(compareUI.painted.some(t=>t.includes('Current XR reference')));
+compareUI.xr.inputSources=[rightHand];const projectedOrigin=projectedPoint.map((v,i)=>v+(i===2?.3:0));
+for(const [t,closed] of [[20,false],[60,false],[80,true],[120,true]]){compareUI.setRightJoints(birdHand(projectedOrigin,closed));compareUI.frame(t);}
+const comparedOriginal=JSON.parse(compareUI.nodes.pointDetails.textContent);
+assert.deepEqual(comparedOriginal.point,sourcePoint.point);assert.deepEqual(comparedOriginal.displayed_point,projectedPoint);
+assert.equal(comparedOriginal.frame.reference,comparison.context.reference);assert.equal(comparedOriginal.displayed_frame.reference,comparison.projection.target.reference);
+assert.equal(compareUI.nodes.best.textContent,stableWorking);
+compareUI.resets.reset();compareUI.frame(140);assert.ok(compareUI.painted.some(t=>t.includes('No matching current XR reference')));
+assert.ok(compareUI.requests.every(r=>r.path==='/state'||r.path.startsWith('/spatial?')));
+compareUI.nodes.sceneTarget.value='';compareUI.nodes.sceneTarget.onchange();await pause();assert.doesNotMatch(compareUI.nodes.spatialStatus.textContent,/model-derived comparison/);
+await compareUI.nodes.exit.onclick();assert.equal(compareUI.ended,1);
+console.log('Actual pair HTTP -> conditional projection, original coordinates/details, Bird picking in target live reference, reset withholding, malformed/aged rejection and read-only alternatives pass.');
+
+// Presentation stays fixed while a different original page is requested in the
+// same display reference, including the temporary absence of an HTTP reply.
+const canvasContext={fillRect(){},fillText(){},beginPath(){},moveTo(){},lineTo(){},stroke(){},arc(){},fill(){}};
+const camera=new Orbit({addEventListener(){},getContext:()=>canvasContext},()=>{});
+camera.update(comparison,null);camera.distance=9;const centerBefore=[...camera.center];camera.update(null,null);
+camera.update({...comparison,context:comparison.projection.target},null);assert.equal(camera.distance,9);assert.deepEqual(camera.center,centerBefore);
+const birdCompare=await fixture(comparisonReplies.state);await birdCompare.nodes.enter.onclick();birdCompare.xr.inputSources=[rightHand];
+for(const [t,closed] of [[0,false],[40,false],[60,true],[100,true]]){birdCompare.setRightJoints(birdHand([.1375,1.25,-.15],closed));birdCompare.frame(t);}await pause();
+assert.ok(birdCompare.requests.at(-1).path.includes('target='));
+const comparisonRequests=birdCompare.requests.length;birdCompare.frame(120);birdCompare.frame(180);await pause();assert.equal(birdCompare.requests.length,comparisonRequests);
+assert.ok(birdCompare.requests.every(r=>r.path==='/state'||r.path.startsWith('/spatial?')));await birdCompare.nodes.exit.onclick();
+console.log('Comparison navigation uses fresh Bird edges; camera holds across source changes/HTTP gaps in the same display reference.');

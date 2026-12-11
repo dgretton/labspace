@@ -99,10 +99,15 @@ class Handler(BaseHTTPRequestHandler):
             self._send(self.server.runtime.status())
         elif path == "/spatial":
             try:
-                query = parse_qs(urlsplit(self.path).query, strict_parsing=True)
-                if set(query) != {"basis", "context", "condition", "offset"} or any(
-                    len(v) != 1 for v in query.values()
-                ):
+                query = parse_qs(
+                    urlsplit(self.path).query,
+                    strict_parsing=True,
+                    keep_blank_values=True,
+                )
+                if set(query) not in (
+                    {"basis", "context", "condition", "offset"},
+                    {"basis", "context", "condition", "offset", "target"},
+                ) or any(len(v) != 1 for v in query.values()):
                     raise ValueError("Exact spatial query required")
                 self._send(
                     self.server.runtime.spatial(
@@ -110,6 +115,7 @@ class Handler(BaseHTTPRequestHandler):
                         context=query["context"][0],
                         condition=query["condition"][0],
                         offset=int(query["offset"][0]),
+                        target=query.get("target", [None])[0],
                     )
                 )
             except (ValueError, KeyError) as error:

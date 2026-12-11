@@ -134,7 +134,7 @@ An independent `InputReader` checks authorized history and exact calculation bas
 
 Availability failures back off using the components' existing 1–30 s schedules. Current remote-based details disappear when reads expire; owned local evidence can continue to be interpreted during outages. Permission, history, schema or unexpected failures clear the runtime's remote readers, posterior projection and calculation and latch visible refusal. After correction, the explicit **Resume** action clears baselines and re-derives; reconnect alone cannot clear the refusal. Local queue history remains ordinary research data with its existing retention/disposal duties. Caller-held copies have their own duties.
 
-The desktop and XR panel present the same application state. XR entry is explicit and does not start capture. The optional foreground collector below binds its own originals to the actual live reference object. Older recordings remain virtual. Hidden/missing viewer poses clear controls/display, and reset stops capture and replaces its reference identity. No reset continuity or physical accuracy is inferred. Existing bounded acquisition pages are unchanged.
+The desktop and XR panel present the same application state. XR entry is explicit and does not start capture. The optional foreground collector below binds its own originals to the actual live reference object. Older recordings remain virtual unless explicitly compared into the current reference through the supported model relationship below. Hidden/missing viewer poses clear controls/display, and reset stops capture and replaces its reference identity. No reset continuity or physical accuracy is inferred. Existing bounded acquisition pages are unchanged.
 
 ## Bounds and verification
 
@@ -149,7 +149,7 @@ The integration tests also exercise early numerical progress with pending delive
 ```sh
 python -m pytest -q scene_app/test_runtime.py scene_app/test_configuration.py \
   scene_app/test_spatial.py scene_app/test_sites.py scene_app/test_capture.py \
-  scene_app/test_capture_setup.py
+  scene_app/test_capture_setup.py scene_app/test_comparison.py
 # The browser test takes actual replies produced by these HTTP checks:
 node --experimental-vm-modules scene_app/client.test.mjs \
   /new-test-folder/test_http_owned_authority_lost0/actual-http-replies.json \
@@ -159,7 +159,8 @@ node --experimental-vm-modules scene_app/client.test.mjs \
   /new-test-folder/test_actual_site_app_revision_0/actual-site-http.json \
   /new-test-folder/test_browser_originals_actual_0/actual-capture-http.json \
   /new-test-folder/test_http_spatial_pages_keep_f0/actual-paged-http.json \
-  /new-test-folder/test_actual_http_prepare_apply0/actual-capture-setup-http.json
+  /new-test-folder/test_actual_http_prepare_apply0/actual-capture-setup-http.json \
+  /new-test-folder/test_actual_http_comparison_re0/actual-comparison-http.json
 ```
 
 Next integration work includes calibrated live sensor-model/time bindings, richer application conditions and registration across independently acquired references. Foreground capture can now display originals in its own still-live reference, as below. It does not supply those broader missing models or relationships. The reusable reasoner stays Nestbox-free. This is a continuous executable workflow, not completed headset-on autonomy, live calibration, deployment, private custody or physical verification.
@@ -531,8 +532,72 @@ registration. Hidden/missing viewer clears drawing and interaction. Exit/reload
 leaves the continuous application running. No actual headset entry was performed
 in software verification. The explicit current-reference mode described above can
 draw samples from this same live collector reference without the presentation
-translation. Registration across different references and a calibrated live sensor
-model remain separate work.
+translation. The conditional comparison below can project another reference into that live
+reference. Measured physical registration and a calibrated live sensor model
+remain separate work.
+
+### Comparing independently recorded references
+
+Choose an **Original frame**, then **Display in reference** to project those
+originals into another declared reference under the inspected finite condition.
+Orange marks projected originals; their stored coordinates, source IDs and native
+times remain unchanged and appear beside the derived display coordinates when
+picked. Gold features and declared objects follow the same relationship. Changing
+the original frame with the same display reference keeps the orbit camera, so the
+recordings can be inspected in the same coordinate system. This does not overlay
+a second page of measurements, register new frames, publish a claim, edit a model
+or select an interpretation. Returning to **Original coordinates** is explicit.
+
+Both frame/reference/generation triples must match the chosen condition exactly.
+Unsupported original contexts remain inspectable without comparison. A comparison
+request with an absent, unsupported or malformed target refuses; there is no silent
+identity or original-coordinate fallback. Empty declared frames are available with
+their explicit prior and labelled **prior**. All supported original evidence informs
+the relationship, including evidence outside the displayed 256-point page.
+
+For the point model's `p_frame = R_frame p_gauge + t_frame`, the conditional
+source-to-target relationship is `R = R_target R_source^T` and
+`t = mean_target - R mean_source`. `PointSceneModel.conditioned_pair` reconstructs
+the frame moments and the requested source/target cross-covariance block from the
+existing joint Gaussian reduction. Its relative translation covariance is
+`C_target + R C_source R^T - C_target,source R^T - R C_source,target`.
+Shared errors therefore retain their cancellation or correlation; adding the two
+marginal covariances would be incorrect. The existing high-latent dense profile is
+also supported. A frame compared with itself has exactly identity/zero relative
+covariance. The likelihood, original priors and all alternative modes are unchanged.
+
+The purple contour now represents **conditional relative translation** for this
+one condition, in target coordinates. It is not predictive point noise, independent
+uncertainty for each displayed feature, continuous rotation uncertainty, calibrated
+confidence, or a physical survey. Displayed points themselves participated in the
+inference, so the contour must not be read as their independent error envelope.
+Only display axes clamp tiny negative covariance roundoff; original moments remain.
+
+The existing `/spatial` query accepts an optional `target=CONTEXT_KEY` and returns
+`projection` or null alongside the untouched source page. The result binds both
+exact contexts to the same model/basis/condition/geometry and authorized read;
+validation before and after projection, refusal clearing, local-only scope and
+reply-age limits remain. The browser also checks the intended target, proper
+rotation and finite covariance/axes; old or delayed responses cannot change the
+chosen reference. No new cache, store, transport or numerical service is introduced.
+
+XR's **Compare reference** control cycles the explicit display choice. Virtual
+inspection remains the default. The current-reference option uses zero presentation
+offset only when the **target** (or original context without comparison) matches
+both the collector descriptor and the actual live reference object. A model-derived
+relationship is still conditional, even when drawn there. Reset/re-entry/mismatch
+withholds geometry, with no virtual fallback; it does not retag an old sample.
+Bird and controller picking use the displayed coordinates while exposing original
+source coordinates. Reference/condition/page/basis changes clear held intent.
+
+Verification uses new synthetic scenes and actual HTTP authority/app/leases/solver:
+early partial estimates, subsequent revision, reverse arrival, reconstruction,
+permission clearing, prior-only frames, shared-error cancellation, independent
+Gaussian oracles for both numerical profiles and full-evidence paging. Actual
+client/shared-renderer checks cover projection, original details, Bird selection,
+current-reference matching/reset and malformed/aged replies. No headset entry or
+physical registration was performed. Existing point, condition, response and
+single-owner latency limits remain; this adds one requested 3×3 cross block.
 
 ### Declared lab geometry
 

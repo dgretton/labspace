@@ -478,7 +478,7 @@ class SceneRuntime:
             else hashlib.sha256(canonical(self._geometry)).hexdigest(),
         }
 
-    def spatial(self, *, basis, context, condition, offset=0):
+    def spatial(self, *, basis, context, condition, offset=0, target=None):
         self._ready()
         if (
             self._spatial is None
@@ -499,6 +499,7 @@ class SceneRuntime:
             context=context,
             condition=condition,
             offset=offset,
+            target=target,
             geometry=self._geometry,
         )
         # Rendering work can age the authorized read just like a calculation.
