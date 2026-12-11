@@ -13,16 +13,19 @@ let models,armGate,deckGate,conductorTimer,armMissing=false,lastGateReason=null,
 const bird=new Bird(),birdIntent=new BirdIntent();
 let pointerState=null,controllerTarget=null,controllerPress=null;
 // At most 128 current-reference positions. Packet receipts precede blue display.
-let recordedPositions=[];
+let recordedPositions=[],positionCatalog=null,positionBasis=null,curatedIds=new Set(),editingDeck=false,editIndex=0,targetIndex=0;
+const editTargets=()=>siteMode==='infer'?Object.keys(resource.sites).map((_,i)=>`placement-${i+1}`):Object.keys(resource.sites);
+const editPosition=()=>positionCatalog?.[editIndex%Math.max(1,positionCatalog.length)];
+function editStatus(){const p=editPosition();return p?`Position ${editIndex+1}/${positionCatalog.length} · ${p.id.slice(0,10)}\nCurrent: ${siteMode==='infer'?p.placement_id:p.site} · ${p.record_count} original rows\nTarget: ${editTargets()[targetIndex]}\nRelabel changes interpretation; Exclude keeps raw data`:'No complete positions in this reference';}
 const controllers=new ControllerView();
 const $=id=>document.getElementById(id),owner=crypto.randomUUID(),reference={id:crypto.randomUUID(),type:'local-floor',generation:0};
 const controls=['view','site','mode','capture','feature','done'],resetControls=['restore','fresh'];
 let referenceNotice=null,restoreAvailable=false,restoring=false,freshComparison=null,contextRequest=null,contextReadGeneration=0;
 const panelControls=()=>referenceNotice?[...controls,...resetControls]:controls;
-const labels=()=>[...(mode==='arm'?[armGate?.armedAt!==null?'Stop':'Ready','Move','Deck','Skip','Status',doneArmedAt!==null?'Confirm Done':'Done']:[positionId?'Stop':'Start',siteMode==='infer'?'Placement':'Next site','Mode','Capture','Arm',doneArmedAt!==null?'Confirm Done':'Done']),...(referenceNotice?['Restore deck','Keep fresh']:[])];
+const labels=()=>[...(editingDeck?['Previous','Next','Target','Relabel','Exclude','Back']:mode==='arm'?[armGate?.armedAt!==null?'Stop':'Ready','Move','Deck','Skip','Status',doneArmedAt!==null?'Confirm Done':'Done']:[positionId?'Stop':'Start',siteMode==='infer'?'Placement':'Next site','Mode',mode==='hand'?'Positions':'Capture','Arm',doneArmedAt!==null?'Confirm Done':'Done']),...(referenceNotice?['Restore deck','Keep fresh']:[])];
 function buttons(){for(const [i,c] of controls.entries())$(c).textContent=labels()[i];}
 let doneArmedAt=null,shutdownPromise=null;
-function cancelDone(){doneArmedAt=null;$('done').textContent='Done';}
+function cancelDone(){doneArmedAt=null;$('done').textContent=editingDeck?'Back':'Done';}
 let resource,info,stream,xr,ref,draw,active=false,ended=false,starting=false,xrEnded=false,exitPromise,exitFailure=null,startReceipt;
 let mode='hand',siteIndex=0,featureIndex=0,positionId=null,positionCount=0,collectionStart=0,captureRequested=false,lastSource=null,lastPositions=null,lastSample=-Infinity;
 let began=0,settled=0,lastFrame=null,aim={control:null,ready:false},aimAt=-Infinity,timer,pollTimer,result=null,rows=[],events=[],stopReason='',notice='Seat hand fiducial upright; handoff, then Start';
@@ -76,16 +79,24 @@ function visibility(){
 }
 function action(name){
  if(!active)return;
- if(name!=='done')cancelDone();
+ if(name!=='done'||editingDeck)cancelDone();
  if(!visibility()||restoring||performance.now()<settled+3000)return;
  birdIntent.reset();controllerTarget=null;controllerPress=null;draw.clearAim();
+ if(resetControls.includes(name)){editingDeck=false;buttons();void contextAction(name);return;}
+ if(editingDeck){
+  if(name==='done'){editingDeck=false;buttons();return;}
+  if(name==='view')editIndex=(editIndex+Math.max(1,positionCatalog?.length??0)-1)%Math.max(1,positionCatalog?.length??0);
+  if(name==='site')editIndex=(editIndex+1)%Math.max(1,positionCatalog?.length??0);
+  if(name==='mode')targetIndex=(targetIndex+1)%editTargets().length;
+  if(name==='capture'||name==='feature')void editDeck(name==='capture'?'relabel':'exclude');
+  notice=editStatus();buttons();return;
+ }
  if(name==='done'){
   const t=performance.now();
   if(doneArmedAt!==null&&t-doneArmedAt<4000){cancelDone();return stop('Operator Done');}
   doneArmedAt=t;$('done').textContent='Confirm Done';notice='Done ends the run: select Confirm Done within 4 s';
   setTimeout(()=>{if(doneArmedAt===t)cancelDone();},4000);return;
  }
- if(resetControls.includes(name)){void contextAction(name);return;}
  if(mode==='arm'&&['view','site','capture','feature'].includes(name)){
   if(name==='view'){
    if(armGate.armedAt!==null){event('arm-view-stopped',{accepted:armGate.accepted});clearCollection('Explicit Stop');notice='Arm collection stopped; saved rows retained. Ready starts a fresh window';buttons();return;}
@@ -113,6 +124,7 @@ function action(name){
  }
  if(name==='feature'){clearCollection('Arm selected');mode='arm';notice='Arm: Move, then Ready after completion';event('mode-selected',{mode});buttons();}
  if(name==='capture'){
+  if(mode==='hand'){clearCollection('Review saved positions');editingDeck=true;editIndex=0;targetIndex=siteIndex;notice=editStatus();buttons();return;}
   if(mode!=='probe'){notice='Choose Probe mode first';return;}
   captureRequested=true;notice=`Capture requested: ${feature()}`;
  }
@@ -149,7 +161,7 @@ function stop(reason,close=true){
 async function poll(){
  if(ended)return;const readGeneration=contextReadGeneration;
  try{const e=await request('/estimate');if(e.session!==info.session)throw Error('Run replaced');if(e.phase==='closed'){if(active)throw Error('Run closed');$('alignment').textContent='Session closed; estimates are historical in its archive.';return;}
-  if(!ended&&readGeneration===contextReadGeneration&&!restoring&&!contextChanging){if(e.reference?.id===reference.id&&!contextChanging&&!restoring){referenceNotice=e.reference_notice??null;restoreAvailable=!!e.restore_available;freshComparison=e.fresh_comparisons?.at(-1)??null;resetButtons();}estimateBusy=!!e.busy;estimateError=e.error??null;assignment=e.assignment??null;$('assignment').textContent=[...(resource?.site_warnings??[]),describeAssignment(assignment)].join('\n');result=current(e.result,info.session,reference)?e.result:null;$('alignment').textContent=(e.result?`${e.result.solver_status} · ${(e.result.rms_m*1000).toFixed(1)} mm RMS · conditional model; physical accuracy unavailable`:e.historical_alignment?'Previous deck alignment retained in archive; new reference is unaligned':'No alignment yet. Aim Bird at Start to collect upright still positions automatically; any Bird click stops collection. Or Capture named points in Probe mode.')+`\n${e.busy?'Solving latest observations…':''} ${e.error??''}`;
+  if(!ended&&readGeneration===contextReadGeneration&&!restoring&&!contextChanging){if(e.reference?.id===reference.id&&!contextChanging&&!restoring){positionCatalog=e.positions??null;positionBasis=e.position_basis??null;curatedIds=new Set(e.curated_position_ids??[]);if(positionCatalog)editIndex=Math.min(editIndex,Math.max(0,positionCatalog.length-1));referenceNotice=e.reference_notice??null;restoreAvailable=!!e.restore_available;freshComparison=e.fresh_comparisons?.at(-1)??null;resetButtons();}estimateBusy=!!e.busy;estimateError=e.error??null;assignment=e.assignment??null;$('assignment').textContent=[...(resource?.site_warnings??[]),describeAssignment(assignment)].join('\n');result=current(e.result,info.session,reference)?e.result:null;$('alignment').textContent=(e.result?`${e.result.solver_status} · ${(e.result.rms_m*1000).toFixed(1)} mm RMS · conditional model; physical accuracy unavailable`:e.historical_alignment?'Previous deck alignment retained in archive; new reference is unaligned':'No alignment yet. Aim Bird at Start to collect upright still positions automatically; any Bird click stops collection. Or Capture named points in Probe mode.')+`\n${e.busy?'Solving latest observations…':''} ${e.error??''}`;
   $('alignment').textContent += `\n${e.result?.frame_continuity?.label??''}\n${freshComparison?`Fresh vs restored: ${(freshComparison.rms_m*1000).toFixed(1)} mm joint RMS; ${(freshComparison.max_joint_m*1000).toFixed(1)} mm worst joint. No refit; includes placement/tracking error.`:e.restore_receipt?(e.comparison_status??'Start fresh deck collection for comparison'):''}`;
   $('details').textContent=JSON.stringify({assignment,frame_continuity:e.result?.frame_continuity??null,fresh_comparisons:e.fresh_comparisons??[],comparison_status:e.comparison_status??null,...(e.result?{reference:e.result.reference,conditional_covariance:e.result.conditional_covariance,residuals:e.result.residuals,source_groups:e.result.source_groups,route_comparison:e.result.route_comparison,route_estimates:e.result.route_estimates}:{status:e.error??'Waiting for a still hand position or three noncollinear probe points'})},null,2);}
  }catch(e){result=null;estimateError=String(e);deckDrift.clear();if(!ended)status(`Deck estimate unreachable / stale: ${e}`);}
@@ -262,6 +274,7 @@ function tick(t,frame){
   const extra=head&&ready?overlays(now):{geometry:[],markers:[],armStatus:'Tracking/reference settling'};
   buttons();if(mode==='hand'&&positionId)message=[`HAND · ${siteLabel()} · ${notice}`,...deckGate.lines(),positionStatus(),'Any Bird click stops collection'].join('\n');
   if(mode==='arm'){const lines=conductor.lines();message=[`${lines[0]} · ${lines[2]}`,lines[1],lines[3],...armGate.lines()].join('\n');}
+  if(editingDeck)message=`Saved deck positions\n${editStatus()}\n${notice}`;
   const visual=head?controllers.update(frame,ref,resource.tip?.tip_in_grip_m):{geometry:[],warnings:[]},warning=[...warnings(now),...visual.warnings];
   status([message,...warning].join('\n'));draw(frame,ref,message,leftJoints&&ready&&mode!=='arm'?leftJoints.map(j=>j.position_m):[],{warnings:warning,controls:panelControls(),buttonLabels:labels(),control:aim.control,armed:aim.ready,markers:[...extra.markers,...(confirmation&&now<confirmation.until?[confirmation.marker]:[])],geometry:[...extra.geometry,...visual.geometry,...activeSiteGeometry(),...(pointerState?[crosses([pointerState.position],aim.ready?[.3,1,.5,1]:[.7,.6,1,1],.008),{vertices:[...pointerState.origin,...pointerState.position],color:[.7,.6,1,1]}]:controllerRay?[{vertices:[...controllerRay.origin,...(hit?.point??controllerRay.origin.map((v,i)=>v+controllerRay.direction[i]*1.5))],color:[.7,.6,1,1]}]:[]),...(mode==='arm'&&leftJoints&&ready?[crosses(leftJoints.map(j=>j.position_m),armGate.accepted&&!armMissing?[.3,1,.5,1]:[1,.68,.13,1])]:[])]});xr.requestAnimationFrame(tick);
  }catch(e){stop(String(e));}
@@ -272,25 +285,43 @@ function feedback(label,inputSource=null){
  try{if(audioContext?.state==='running'){const tone=audioContext.createOscillator(),gain=audioContext.createGain();tone.frequency.value=880;gain.gain.value=.06;tone.connect(gain);gain.connect(audioContext.destination);tone.start();tone.stop(audioContext.currentTime+.09);}}catch{}
 }
 function pointerAction(name,inputSource){const position=measurementPose&&[...measurementPose],before=mode==='arm'?armGate.armedAt:positionId;action(name);if(name==='view'&&position&&before!==(mode==='arm'?armGate.armedAt:positionId)){measurementPose=position;feedback(mode==='arm'?(armGate.armedAt!==null?'Ready — waiting':'Collection stopped'):(positionId?'Collection started':'Collection stopped'),inputSource);}}
-function activeSiteWindows(){return result&&current(result,info.session,reference)?(result.hand_windows??[]).filter(w=>siteMode==='infer'?w.placement_id===placement():w.site===site()):[];}
+function activeSiteWindows(){const windows=positionCatalog??(result&&current(result,info.session,reference)?result.hand_windows??[]:[]);return windows.filter(w=>siteMode==='infer'?w.placement_id===placement():w.site===site());}
 function activeSitePositions(){
  const positions=new Map(activeSiteWindows().map(w=>[w.id,w]));
- for(const p of recordedPositions)if(p.packet.ack&&(siteMode==='infer'?p.placement_id===placement():p.site===site()))positions.set(p.id,p);
+ for(const p of recordedPositions)if(!curatedIds.has(p.id)&&p.packet.ack&&(siteMode==='infer'?p.placement_id===placement():p.site===site()))positions.set(p.id,p);
  return [...positions.values()];
 }
-function activeSiteGeometry(){return mode==='arm'?[]:activeSitePositions().filter(w=>w.points_m?.length===25&&w.points_m.every(finite3)).map(w=>crosses(w.points_m,w.restored?[1,.55,.3,1]:[.3,.85,1,1],.003));}
+function activeSiteGeometry(){const positions=editingDeck?(editPosition()?[editPosition()]:[]):activeSitePositions();return mode==='arm'?[]:positions.filter(w=>w.points_m?.length===25&&w.points_m.every(finite3)).map(w=>crosses(w.points_m,editingDeck?[1,1,.3,1]:w.restored?[1,.55,.3,1]:[.3,.85,1,1],.003));}
 function positionStatus(){const pending=recordedPositions.filter(p=>!p.packet.ack).length;return `${activeSitePositions().length} saved positions at ${siteLabel()}${pending?` · ${pending} awaiting receipt`:''}`;}
 function configuration(){return {format:'labspace-deck-arm-view-v1',acquisition_id:owner,hand_fiducial_policy_sha256:models.hand_fiducial_sha256,reference:{...reference},resource_sha256:resource.config_sha256,axes:'Native WebXR Y-up metres xyzw',input_policy:BIRD_POLICY,panel_policy:{revision:'world-panel-bird-v2',deck_stop:'any right Bird click while collecting; aimed action consumed',selection:'exact button rectangle, no gaze latch or grace',controller:'right-controller-ray-dwell-and-fresh-press'},measurement_accept:'aimed Bird Start; repeated automatic deck positions; any Bird click stops deck; otherwise aimed Bird or controller actions; no free pinch',deck_gate:DECK_POLICY,tracking_interruption_policy:'fresh-reference-continue-v2',site_mode:siteMode,tip_sha256:resource.tip_sha256,tip_needs_review_accepted:resource.tip_accepted};}
 async function changeReference(){
  if(contextChanging||restoring||!active||ended)return;contextChanging=true;
  try{while(resetPending&&!ended){resetPending=false;const previous={...reference};contextReadGeneration++;freshComparison=null;restoreAvailable=false;
-  flush();event('tracking-reference-interruption',{previous_reference:previous});clearCollection('Reference reset');recordedPositions=[];controllers.reset();result=null;deckDrift.clear();armDrift.clear();await stream.drain();if(stream.failure||ended)return;
+  flush();event('tracking-reference-interruption',{previous_reference:previous});clearCollection('Reference reset');recordedPositions=[];positionCatalog=null;positionBasis=null;curatedIds=new Set();editingDeck=false;controllers.reset();result=null;deckDrift.clear();armDrift.clear();await stream.drain();if(stream.failure||ended)return;
   reference.id=crypto.randomUUID();reference.generation=0;draw?.reset();interruptionCount++;lastInterruptionEnd=performance.now();
   const receipt=await request('/start',{session:info.session,owner,previous_owner:owner,previous_context_revision:contextRevision,configuration:configuration()});
   if(receipt.session!==info.session||receipt.owner!==owner||receipt.next_sequence!==stream.startSequence+stream.packets.length)throw Error('Reference continuation receipt mismatch');
   contextRevision=receipt.context_revision;referenceNotice=receipt.reference_notice??{wallclock_ns:Date.now()*1e6};resetButtons();positionCount=0;lastFrame=null;lastSample=-Infinity;settled=performance.now();
   event('reference-context-begin',{previous_reference:previous,context_revision:contextRevision});notice='Reference reset: Restore deck assumes the same frame; Keep fresh acknowledges the warning. Arm windows stay historical';
  }}catch(e){stop(`Context delivery failed: ${e}`);}finally{contextChanging=false;resetButtons();}
+}
+async function editDeck(edit){
+ const position=editPosition();if(!position||!positionBasis||restoring||contextChanging||!active||ended)return;
+ const selected=position.id,binding={...reference},revision=contextRevision,basis=positionBasis;
+ restoring=true;contextReadGeneration++;clearCollection('Edit saved position');flush();resetButtons();
+ contextRequest=(async()=>{
+  try{
+   await stream.drain();if(stream.failure||ended||contextRevision!==revision)return;
+   const receipt=await request('/context-action',{session:info.session,owner,context_revision:revision,reference:binding,operation_id:crypto.randomUUID(),operator_label:$('operator').value.trim()||'unnamed local operator',context_action:'edit-deck',edit,target:edit==='relabel'?editTargets()[targetIndex]:null,position_ids:[selected],position_basis:basis});
+   if(receipt.session!==info.session||receipt.context_revision!==revision||!receipt.selected_basis)throw Error('Edit receipt mismatch');
+   event('context-action-acknowledged',{receipt});notice=edit==='relabel'?'Position relabeled; original measurements retained':'Position excluded from fit; original measurements retained';
+  }catch(e){notice=`Position edit not acknowledged: ${e}. Refresh state before another edit`;}
+  finally{
+   // Unknown acknowledgement must not leave stale blue data/fit visible.
+   result=null;positionCatalog=[];positionBasis=null;recordedPositions=[];
+   restoring=false;resetButtons();buttons();if(resetPending)void changeReference();else {clearTimeout(pollTimer);void poll();}
+  }
+ })();await contextRequest;
 }
 async function contextAction(name){
  if(restoring||contextChanging||!active||ended)return;

@@ -14,6 +14,13 @@ below remains an explicit supported component, not a requirement that the new
 reasoner wait for certainty or pass a current-Nestbox-estimate gate. No live model
 is silently migrated or invented.
 
+[RigidPositionsModel](rigid_positions.py) is a separate small full-hand model with
+explicit finite rotations/site assignments, correlated empirical errors and shared
+translation marginalization. The [mixed-position fixture and command](../devtools/README.md#independent-mixed-position-fixture)
+exercise the supplied mislabeled 2120i observations and superseding interpretations.
+It does not alter PointSceneModel, the continuous app's configured scene, or the
+bounded demo's existing infer-mode policy.
+
 ## Numerical placement gates
 
 `DeclaredSiteGates` connects Labspace's hand-fiducial calculations to the generic

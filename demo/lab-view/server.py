@@ -23,6 +23,8 @@ ARM = WEB.parent / "arm-view"
 sys.path.insert(0, str(VANTAGE))
 sys.path.insert(0, str(WEB))
 sys.path.insert(0, str(ROOT))
+from deck_edits import apply_edit, basis
+
 from lab_geometry.dock import declared_dock
 
 spec = importlib.util.spec_from_file_location("vantage_server", VANTAGE / "server.py")
@@ -77,6 +79,7 @@ class Session(vantage.Session):
         self.restore_baseline = None
         self.restore_revision = None
         self.fresh_comparisons = {}
+        self.position_edits = {}
         self.context_actions = {}
         self.action_bytes = 0
         (self.output / "contexts").mkdir()
@@ -200,7 +203,7 @@ class Session(vantage.Session):
             self.assignment_mode = c.get("site_mode", "declared")
             self.contexts.append(receipt)
             self.context_bytes += len(raw)
-            if self.groups or self.probes:
+            if self.groups or self.probes or self.position_edits:
                 self.restore_source = archived["deck_selection"]
             self.reference_notice = (
                 {
@@ -216,6 +219,7 @@ class Session(vantage.Session):
             self.restore_revision = None
             self.fresh_comparisons = {}
             receipt["reference_notice"] = deepcopy(self.reference_notice)
+            self.position_edits.clear()
             self.groups.clear()
             self.windows.clear()
             self.probes.clear()
@@ -275,7 +279,7 @@ class Session(vantage.Session):
             return {
                 k: deepcopy(v)
                 for k, v in event.items()
-                if k not in ("source", "request")
+                if k not in ("source", "request", "original_positions")
             }
 
     def _context_action(self, value):
@@ -292,7 +296,7 @@ class Session(vantage.Session):
             or type(value.get("context_revision")) is not int
             or value.get("context_revision") != len(self.contexts)
             or value.get("reference") != self.reference
-            or action not in ("restore-deck", "acknowledge-reset")
+            or action not in ("restore-deck", "acknowledge-reset", "edit-deck")
             or not isinstance(op, str)
             or not 1 <= len(op) <= 100
             or not isinstance(operator, str)
@@ -317,6 +321,7 @@ class Session(vantage.Session):
             raise ValueError("Move/Skip unresolved; restore is withheld")
         event = {
             "type": action,
+            "next_sequence": len(self.receipts),
             "operation_id": op,
             "request": request,
             "session": self.id,
@@ -330,6 +335,28 @@ class Session(vantage.Session):
                 "authenticated_person": False,
             },
         }
+        if action == "edit-deck":
+            groups, originals = apply_edit(
+                self.groups, request, self.config["sites"], self.assignment_mode
+            )
+            event.update(
+                original_positions=originals,
+                selected_basis=basis(groups),
+                scope="deck interpretation only; original rows retained",
+            )
+            receipt = self.save_context_action(
+                event
+            )  # Commit audit before changing selection.
+            for key in originals:
+                self.position_edits[key] = {
+                    "record_ids": originals[key]["record_ids"],
+                    "group": deepcopy(groups.get(key)),
+                }
+            self.groups = groups
+            self.result = self.assignment = self.solve_error = None
+            self.revision += 1
+            self.changed.set()
+            return receipt
         groups, probes = deepcopy(self.groups), deepcopy(self.probes)
         if action == "restore-deck":
             source = self.restore_source
@@ -441,6 +468,7 @@ class Session(vantage.Session):
                 "points_m": np.asarray(g["mean"]).tolist(),
                 "record_count": len(g["record_ids"]),
                 "restored": "frame_continuity" in g,
+                "interpretation": deepcopy(g.get("interpretation")),
             }
             for g in groups
         ]
@@ -452,6 +480,11 @@ class Session(vantage.Session):
                 **super().estimate(),
                 "historical_alignment": deepcopy(self.historical_alignment),
                 "context_count": len(self.contexts),
+                "position_basis": basis(self.groups),
+                "positions": self.result_metadata(list(self.groups.values()), [])[
+                    "hand_windows"
+                ],
+                "curated_position_ids": list(self.position_edits),
                 "reference_notice": deepcopy(self.reference_notice),
                 "restore_available": self.restore_source is not None
                 and self.restore_receipt is None,
@@ -485,6 +518,15 @@ class Session(vantage.Session):
             old_groups = deepcopy(self.groups)
             old_count = len(self.receipts)
             receipt = super().ingest(raw)
+            for key, edit in self.position_edits.items():
+                group = self.groups.get(key)
+                if group is not None and group["record_ids"] != edit["record_ids"]:
+                    self.stop("Edited position sources changed; raw retained")
+                    raise ValueError("Edited position source identity changed")
+                if edit["group"] is None:
+                    self.groups.pop(key, None)
+                elif group is not None:
+                    self.groups[key] = deepcopy(edit["group"])
             if len(self.receipts) != old_count:
                 # A new full window replaces restored windows for that site/placement.
                 # It is compared with the frozen restored fit before a fresh refit.

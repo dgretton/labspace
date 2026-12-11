@@ -257,11 +257,16 @@ def _load(path, config, session_type, vantage, ancestors, cache, budget):
             or a["reference"] != contexts[cr - 1]["configuration"]["reference"]
             or a["operation_id"] in operations
             or a["type"]
-            not in ("restore-deck", "acknowledge-reset", "fresh-versus-restored")
+            not in (
+                "restore-deck",
+                "acknowledge-reset",
+                "fresh-versus-restored",
+                "edit-deck",
+            )
         ):
             raise ValueError("Invalid source context action")
         operations.add(a["operation_id"])
-        if a["type"] == "restore-deck":
+        if a["type"] in ("restore-deck", "edit-deck"):
             request = a["request"]
             if (
                 any(
@@ -274,10 +279,12 @@ def _load(path, config, session_type, vantage, ancestors, cache, budget):
                     )
                 )
                 or request.get("owner") != contexts[cr - 1]["owner"]
-                or request.get("context_action") != "restore-deck"
+                or request.get("context_action") != a["type"]
                 or a.get("projection_version", 1) not in (1, 2)
             ):
                 raise ValueError("Source restore action/request binding differs")
+            if a["type"] == "edit-deck":
+                continue
             if cr in restores:
                 raise ValueError("Multiple restores in one source context")
             restores[cr] = a
@@ -291,6 +298,14 @@ def _load(path, config, session_type, vantage, ancestors, cache, budget):
         bindings[(*key, row["id"])] = row["clocks"]
         if row.get("placement_id"):
             placements[key] = row["placement_id"]
+    placement_options = {k: {v} for k, v in placements.items()}
+    for a in actions:
+        if a["type"] == "edit-deck" and a["request"].get("edit") == "relabel":
+            for gid in a["original_positions"]:
+                if a["request"]["target"].startswith("placement-"):
+                    placement_options.setdefault(
+                        (a["reference"]["id"], gid), set()
+                    ).add(a["request"]["target"])
     for i, c in enumerate(contexts):
         preceding = (
             snapshots[-1]
@@ -327,6 +342,7 @@ def _load(path, config, session_type, vantage, ancestors, cache, budget):
             vantage.Session.collect_observations(state, rows)
         if state.solve_error:
             raise ValueError(f"Source deck admission refused: {state.solve_error}")
+        prior = None
         if i + 1 in restores:
             action = restores[i + 1]
             supplied = action["source"]
@@ -360,6 +376,7 @@ def _load(path, config, session_type, vantage, ancestors, cache, budget):
                     bindings[(*key, rid)] = clock
                 if g.get("placement_id"):
                     placements[key] = g["placement_id"]
+                    placement_options.setdefault(key, set()).add(g["placement_id"])
             for p in prior["probes"].values():
                 bindings[(state.reference["id"], p["id"], p["id"])] = p["clocks"]
             unit = "placement_id" if state.assignment_mode == "infer" else "site"
@@ -386,6 +403,21 @@ def _load(path, config, session_type, vantage, ancestors, cache, budget):
                     ):
                         for key in ("source_session", "original_session", "source_run"):
                             continuity.pop(key, None)
+        edits = [
+            a
+            for a in actions
+            if a["context_revision"] == i + 1 and a["type"] == "edit-deck"
+        ]
+        if edits:
+            _replay_position_edits(
+                state,
+                packets[i],
+                c["next_sequence"],
+                [a for a in actions if a["context_revision"] == i + 1],
+                prior,
+                session_type,
+                vantage,
+            )
         snapshot = plain(
             {
                 "context_revision": i + 1,
@@ -398,9 +430,9 @@ def _load(path, config, session_type, vantage, ancestors, cache, budget):
             }
         )
         snapshots.append(snapshot)
-        if state.groups or state.probes:
+        if state.groups or state.probes or edits:
             latest = snapshot
-    if latest is None:
+    if latest is None or not (latest["groups"] or latest["probes"]):
         raise ValueError(
             "Source run has no complete deck windows or probe observations"
         )
@@ -441,6 +473,7 @@ def _load(path, config, session_type, vantage, ancestors, cache, budget):
         if not isinstance(result["source_groups"], list) or not result["source_groups"]:
             raise ValueError("Saved estimate has no fitted source groups")
         fitted_placements = {}
+        fitted_windows = {g["id"]: g for g in result.get("hand_windows", [])}
         for group in result["source_groups"]:
             key = (result["reference"]["id"], group["id"])
             if not group["record_ids"] or group["site"] not in (
@@ -452,10 +485,39 @@ def _load(path, config, session_type, vantage, ancestors, cache, budget):
                 if bindings.get((*key, rid)) != clock:
                     raise ValueError("Saved estimate source/clock coverage differs")
             if key in placements:
-                fitted_placements[placements[key]] = group["site"]
+                placement = fitted_windows.get(group["id"], {}).get(
+                    "placement_id", placements[key]
+                )
+                if placement not in placement_options[key]:
+                    raise ValueError(
+                        "Saved estimate placement has no original/edit binding"
+                    )
+                fitted_placements[placement] = group["site"]
         if result.get("placement_sites", fitted_placements) != fitted_placements:
             raise ValueError("Saved estimate placement/site binding differs")
         if result["reference"] == latest["reference"]:
+            if any(
+                a["type"] == "edit-deck" and a["reference"] == latest["reference"]
+                for a in actions
+            ):
+                current = {g["id"]: g["record_ids"] for g in latest["groups"].values()}
+                fitted = {
+                    g["id"]: g["record_ids"]
+                    for g in result["source_groups"]
+                    if g["site"] != "probe"
+                }
+                if current != fitted or any(
+                    fitted_windows.get(k, {}).get("interpretation")
+                    != g.get("interpretation")
+                    or fitted_windows.get(k, {}).get("placement_id")
+                    != g.get("placement_id")
+                    or (
+                        latest["site_mode"] == "declared"
+                        and fitted_windows.get(k, {}).get("site") != g["site"]
+                    )
+                    for k, g in latest["groups"].items()
+                ):
+                    continue  # Never reuse a fit of an older interpretation.
             result.setdefault("placement_sites", fitted_placements)
             latest["last_alignment"] = result
     latest["source_run"] = {
@@ -469,3 +531,73 @@ def _load(path, config, session_type, vantage, ancestors, cache, budget):
         raise ValueError("Verified source selection exceeds 1 MiB")
     cache[root] = latest
     return latest
+
+
+def _replay_position_edits(
+    state, packets, start_sequence, actions, prior, session_type, vantage
+):
+    """Replay ordered edits at their exact raw receipt boundary; never solve/write."""
+    from copy import deepcopy
+
+    from deck_edits import replay_edit
+
+    state.groups, state.windows, state.probes = {}, {}, {}
+    overrides = {}
+    relevant = [a for a in actions if a["type"] in ("restore-deck", "edit-deck")]
+    seqs = [a.get("next_sequence") for a in relevant]
+    if any(
+        type(n) is not int or not start_sequence <= n <= start_sequence + len(packets)
+        for n in seqs
+    ) or seqs != sorted(seqs):
+        raise ValueError("Invalid edit receipt boundary/order")
+
+    def consume(rows):
+        old = deepcopy(state.groups)
+        vantage.Session.collect_observations(state, rows)
+        for key, (ids, group) in overrides.items():
+            if key in state.groups and state.groups[key]["record_ids"] != ids:
+                raise ValueError("Edited source changed in archive")
+            if group is None:
+                state.groups.pop(key, None)
+            elif key in state.groups:
+                state.groups[key] = deepcopy(group)
+        for key, group in list(state.groups.items()):
+            if "frame_continuity" in group or (
+                key in old and group["record_ids"] == old[key]["record_ids"]
+            ):
+                continue
+            unit = "site" if state.assignment_mode == "declared" else "placement_id"
+            for k, g in list(state.groups.items()):
+                if "frame_continuity" in g and g.get(unit) == group.get(unit):
+                    del state.groups[k]
+
+    cursor = 0
+    for action in relevant:
+        target = action["next_sequence"] - start_sequence
+        while cursor < target:
+            consume(packets[cursor])
+            cursor += 1
+        if action["type"] == "edit-deck":
+            updated = replay_edit(
+                state.groups, action, state.config["sites"], state.assignment_mode
+            )
+            for key, g in action["original_positions"].items():
+                overrides[key] = (g["record_ids"], deepcopy(updated.get(key)))
+            state.groups = updated
+        else:
+            if prior is None:
+                raise ValueError("Missing restored source for edit replay")
+            unit = "site" if state.assignment_mode == "declared" else "placement_id"
+            fresh_units = {g.get(unit) for g in state.groups.values()}
+            for key, group in prior["groups"].items():
+                if group.get(unit) not in fresh_units:
+                    state.groups[key] = session_type.project_restored(
+                        state, group, action["source"], action["operation_id"]
+                    )
+            for key, p in prior["probes"].items():
+                if key not in state.probes:
+                    state.probes[key] = session_type.project_restored(
+                        state, p, action["source"], action["operation_id"]
+                    )
+    for rows in packets[cursor:]:
+        consume(rows)

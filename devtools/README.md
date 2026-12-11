@@ -84,3 +84,45 @@ PYTHONPATH=. python -m pytest -q devtools/test_site_chaos.py
 ```
 
 [Application workflow and bounds](../reconcile_plugins/README.md#site-application-runtime)
+
+
+## Independent mixed-position fixture
+
+```sh
+PYTHONPATH=/Users/rim/Dev/labspace /Users/rim/Dev/.venv-nestbox/bin/python -m devtools.reconcile_positions --fixture reconcile_plugins/fixtures/mixed-nest-2120i.json --output /tmp/mixed-positions-NEW.json
+```
+
+The command reads the [derived 2120i fixture](../reconcile_plugins/fixtures/mixed-nest-2120i.json)
+and creates a new output file; it never opens an authority database, network client,
+device or original acquisition directory. The fixture contains exact original
+window means, source IDs, clocks, references and source verification digest. Its
+raw declared labels are audit, not likelihood evidence. Output retains those audits,
+provisional superseding local interpretations and every prefix's conditional
+posterior. These are local interpretation records, not addressed Nestbox proposals.
+
+The [model](../reconcile_plugins/rigid_positions.py) enumerates 648 explicit conditions:
+72 five-degree rotations about Y-up times nine assignments of the two positions to
+three sites, including repeated sites. A shared translation is integrated with a
+common flat location prior. Full 25-joint covariance uses the existing empirical
+within/view/shape terms and a fixed factor of two on the independent blocks, the
+existing two-position profile. That scale stays fixed across prefixes. Shared
+shape errors are integrated jointly; means do not gain fictitious independent-row
+precision. Labels, previous decisions, saved fits and current Nestbox results never
+enter likelihoods. One position already gives a provisional answer with one-third
+marginals for absolute site; two favor 17-front then 17-rear. Reverse order and
+journal reconstruction give the same final posterior.
+
+The measured centroid displacement is 385.44 mm versus the declared 384 mm. The
+finite model assigns essentially all mass to front/rear (next joint assignment
+about 3.1e-93). That sharp number is **conditional on a restrictive orientation
+grid and uncalibrated empirical error model**, not calibrated physical confidence,
+independent validation or proof that unmodeled alternatives cannot occur. This is
+not a continuous rotation posterior or live sensor-noise migration. Evidence has
+static-position meaning; original native observation clocks are retained, without
+a time conversion. Unknown references wait while supported data proceeds.
+
+Model bounds: 3 positions of 25 joints, 3 sites, 4096 finite conditions, 75 shared
+shape loading columns, positive definite independent block, core 2 MiB definition
+and evidence limits. Dense likelihood cost is bounded here by 225 coordinates;
+no total-latency/heap guarantee. The reusable finite posterior core remains
+standard-library-only and Nestbox-free. This plugin uses existing NumPy/SciPy.

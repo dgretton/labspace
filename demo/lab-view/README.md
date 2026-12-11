@@ -126,7 +126,7 @@ robot connection, selects live mode or sends a move. Only the wearer's explicit
 **Move** posts the current proposal to that conductor.
 
 Choose AR or VR and **Enter and Start**. In deck mode use **Start/Stop**, **Next site**,
-**Mode** (deck hand/probe), **Capture**, **Arm**, **Done**. Probe feature selection
+**Mode** (deck hand/probe), **Positions** (hand) or **Capture** (probe), **Arm**, **Done**. Probe feature selection
 advances after a touch; the desktop **Next probe point** also advances it. In arm
 mode the same panel has **Ready**, **Move**, **Deck**, **Skip**, **Status**, **Done**.
 Done first becomes **Confirm Done** for four seconds; a second deliberate selection
@@ -159,6 +159,33 @@ The click that starts collection cannot also stop it, and holding a click cannot
 restart it. Stop before selecting the next site with Bird, then aim at Start again.
 Desktop/controller buttons remain explicit; a desktop site change clears incomplete
 samples and continues under the new label. Stop retains all recorded data.
+
+**Positions** stops collection and opens the saved-position editor. Previous/Next
+highlights one original 25-joint position in yellow; Target cycles the declared
+sites (or placement IDs in infer mode). Relabel changes its interpretation; Exclude
+removes it from the active fit. Back returns to collection controls. Both actions
+save an attributed superseding context action before changing selection. Original
+packets, labels, clocks, coordinates and earlier estimates remain in the archive.
+A current owner/reference and exact position-selection hash are required; changed
+state asks for refresh. Acknowledgement failure clears the stale display and reads
+the current state, without automatically repeating the edit. There is no Undo
+button; exclusion preserves evidence for deliberate later interpretation.
+
+An edit invalidates the old fit and runs the existing worker on the revised selection.
+Current positions are displayed independently of solver completion. Explicit new-run
+restoration replays edits at their exact packet receipt boundaries; excluding all
+positions cannot resurrect an older context. Old fits of a different interpretation
+are not used as comparison baselines. A position's original row membership must stay
+fixed once edited. Edits use existing action bounds (2048 actions, 2 MiB each,
+16 MiB total; request 16 KiB), not a second persistence system. Existing source/run
+bounds still apply. Operator labels are supplied text, not authenticated identities.
+
+Infer mode still groups by **placement ID**, scores its latest window and requires
+its existing heuristic assignment. It does not discover two nests hidden under one
+placement label. Use Positions to split/reassign their placement IDs, or relabel in
+declared mode. The independent [mixed-position posterior fixture](../../devtools/README.md#independent-mixed-position-fixture)
+compares alternatives without that gate or any Nestbox fit; it is not silently
+installed as the bounded demo's live interpretation model.
 
 Each position contains a complete, non-overlapping stillness window of original
 rows. The existing `view_id` wire field identifies that position; it is not an
