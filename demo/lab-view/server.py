@@ -566,13 +566,18 @@ class Session(vantage.Session):
         self.save_context_action(event)
         self.fresh_comparisons[group["id"]] = event
 
+    @staticmethod
+    def _arm_row(r):
+        # Gate events also carry role "arm" (163); only arm HAND rows are arm measurements.
+        return r.get("role") == "arm" and r.get("kind") != "event"
+
     def estimation_rows(self, rows):
-        return [r for r in rows if r.get("role") != "arm"]
+        return [r for r in rows if not self._arm_row(r)]
 
     def validate(self, rows):
         super().validate(self.estimation_rows(rows))
         for r in rows:
-            if r.get("role") != "arm":
+            if not self._arm_row(r):
                 continue
             if (
                 r.get("kind") != "hand"

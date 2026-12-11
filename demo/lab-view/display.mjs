@@ -64,12 +64,12 @@ const line=(a,b)=>[...a,...b];
 export function crosses(points,color,size=.005){return {color,vertices:points.flatMap(p=>[0,1,2].flatMap(k=>line(p.map((v,i)=>v-(i===k?size:0)),p.map((v,i)=>v+(i===k?size:0)))))};}
 export function armGeometry(T,reach,ghost,why=''){
  const geometry=[],markers=[],P=p=>point(T,p),square=[[-.25,-.25,-.05],[.25,-.25,-.05],[.25,.25,-.05],[-.25,.25,-.05]];
- geometry.push({color:[.75,.75,.95,1],vertices:square.flatMap((p,i)=>line(P(p),P(square[(i+1)%4])))});
+ geometry.push({color:[1,.85,0,1],vertices:square.flatMap((p,i)=>line(P(p),P(square[(i+1)%4])))}); // Dana: bold yellow 2D base square, 0.5 m, 5 cm below the solved origin
  for(let k=0;k<3;k++){
   const end=[0,0,0];end[k]=.35;const wings=[-1,1].map(sign=>end.map((v,i)=>v-(i===k?.035:0)+(i===(k+1)%3?sign*.02:0)));
   geometry.push({color:[[1,.3,.3,1],[.3,1,.4,1],[.3,.6,1,1]][k],vertices:[...line(P([0,0,0]),P(end)),...wings.flatMap(w=>line(P(end),P(w)))]});markers.push({point_m:P(end),label:['arm X','arm Y','arm Z'][k]});
  }
- const poly=polyhedron(reach);if(poly)geometry.push({color:[.42,.5,.65,1],vertices:poly.edges.flatMap(e=>e.flatMap(i=>P(poly.vertices[i])))});
+ const poly=polyhedron(reach); // still computed for the panel's reach-vertex uncertainty; not drawn (Dana: no reach prism)
  const points=Object.values(ghost??{});if(points.length===25&&points.every(finite3)){geometry.push(crosses(points,[.4,.45,.55,1],.008));markers.push({point_m:points[0],label:`Proposal: ${why}`});}
  return {geometry,markers,poly};
 }
