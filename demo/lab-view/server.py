@@ -33,6 +33,7 @@ spec.loader.exec_module(vantage)
 class Session(vantage.Session):
     MAX_HAND_WINDOWS = 128  # Rolling deck collection; standalone Vantage remains 12.
     MAX_DURATION = 43200  # New combined page only; original viewers keep their limits.
+    MAX_PREPARE = 43200  # Dana: a fresh run must still be startable whenever she returns to the headset.
 
     def __init__(
         self,
