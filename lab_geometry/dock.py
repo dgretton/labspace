@@ -23,7 +23,7 @@ def _vector(value):
     return list(value)
 
 
-def declared_dock(*, carrier_position=24, nest=4, seat_offset_m=(0, 0, 0), config=None):
+def declared_dock(*, carrier_position=23, nest=4, seat_offset_m=(0, 0, 0), config=None):
     if type(carrier_position) is not int or not 1 <= carrier_position <= 64:
         raise ValueError("Dock carrier position must be an integer from 1 to 64")
     if type(nest) is not int or not 0 <= nest <= 4:

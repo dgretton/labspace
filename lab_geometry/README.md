@@ -8,7 +8,7 @@ Nestbox, acquiring data or generating commands. Future reconciler models can con
 the declared resource explicitly; this adapter does not create observations/factors.
 
 The placement chain is Vantage → carrier position/nest → dock bottom. Default:
-**carrier position 24, nest 4**. Carrier positions 1–64 increase right (+X) by
+**carrier position 23, nest 4**. Carrier positions 1–64 increase right (+X) by
 22.5 mm; nests **0 rear … 4 front/door** increase +Z by 96 mm. These X/Z differences
 match the existing 17-front, 17-rear and 4-second-from-front hand sites.
 
@@ -24,7 +24,7 @@ The plane normal in Vantage is **[0.004724116, 0.999637225, −0.026516065]**.
 For `dx=(carrier−17)*.0225` and `dz=(nest−4)*.096`, the base center is
 `anchor + [dx, −(nx*dx+nz*dz)/ny, dz]`. The entire bottom lies on that plane;
 its door direction is +Z projected into the plane, with a proper orthonormal rotation.
-Default carrier24/nest4 center is approximately **[0.637565, 0.182428, −0.197849] m**.
+Default carrier23/nest4 center is approximately **[0.615065, 0.182535, −0.197849] m**.
 The optional seating correction shifts the entire dock in Vantage right/up/front,
 within ±10 m per axis, without changing observations or the deck fit.
 

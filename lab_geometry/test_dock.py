@@ -77,7 +77,7 @@ def test_grid_matches_declared_hand_site_differences_and_offset():
     assert default["placement_sha256"] != corrected["placement_sha256"]
     np.testing.assert_allclose(
         np.array(default["T_vantage_dock_bottom"])[:3, 3],
-        [0.6375649143424689, 0.1824282830564566, -0.19784901974951247],
+        [0.6150649143424689, 0.1825346139141731, -0.19784901974951247],
     )
 
 
@@ -115,7 +115,7 @@ for(const time of [10,1010,2010,4010]){
  assert.equal(g.geometry.length,5);assert.equal(g.markers.length,5);
  assert.deepEqual(g.geometry[0].vertices.slice(0,3),point(displayed,d.outline_vantage_m[0]));
  assert.ok(g.geometry.every(x=>x.vertices.every(Number.isFinite)));
- assert.match(g.markers[0].label,/carrier 24 nest 4/);
+ assert.match(g.markers[0].label,/carrier 23 nest 4/);
 }
 assert.equal(dockGeometry({...d,accepted_for_motion:true},I).geometry.length,0);
 assert.equal(dockGeometry({...d,pickup_points_vantage_m:{}},I).geometry.length,0);
@@ -146,14 +146,14 @@ def test_calibration_plane_chain_and_every_base_corner():
     assert c["plane_rms_m"] == pytest.approx(
         np.sqrt(np.mean(((plane - centre) @ n) ** 2))
     )
-    for carrier, nest in [(17, 4), (24, 4), (25, 0), (4, 3)]:
+    for carrier, nest in [(17, 4), (23, 4), (24, 4), (25, 0), (4, 3)]:
         placed = declared_dock(carrier_position=carrier, nest=nest)
         bottom = np.array(placed["outline_vantage_m"])
         np.testing.assert_allclose((bottom - centre) @ n, 0, atol=1e-14)
         assert (
             np.mean(bottom, axis=0)[1] > 0.16
         )  # measured carrier, not old deck y=.093
-    assert declared_dock()["carrier_position"] == 24
+    assert declared_dock()["carrier_position"] == 23
     assert declared_dock()["nest"] == 4
 
 
