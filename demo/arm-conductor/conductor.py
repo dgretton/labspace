@@ -188,14 +188,13 @@ class Conductor:
         p = (
             self._expected(xyz) @ T[:3, :3].T + T[:3, 3]
         )  # world points (chart is about the headset origin)
-        s2 = self.policy["view_sigma_m"] ** 2
-        H = np.zeros((6, 6))
-        for q in p:
-            J = self._J(q)
-            H += J.T @ J / s2
-        # Heuristic for ranking only: the 25 joints of one view share that view's bias, so count a view
-        # as ~one measurement's worth. Not the actual shared view/shape error model.
-        return H / len(p)
+        # Ranking heuristic only. Errors are dominated by each view's shared bias (one whole-hand offset per
+        # view), so a view is worth about one point, at the hand centroid, with the per-view sigma. Within-view
+        # shape adds almost nothing that differs between candidates; counting it made every candidate look
+        # equally informative, so the move penalty kept re-proposing the current pose.
+        q = p.mean(0)
+        J = self._J(q)
+        return J.T @ J / self.policy["view_sigma_m"] ** 2
 
     def _roi_points_world(self, T):
         if self.roi_quest is not None:
@@ -250,7 +249,14 @@ class Conductor:
                 int(np.argmax(d))
             ], "spread (no usable covariance yet)"
         T = np.asarray(est["T_target_source"])
-        H0 = np.linalg.inv(C)
+        # Rank against the views already taken, under the SAME per-view model as the candidates. The solve's
+        # conditional covariance treats every joint and row as independent and is far overconfident
+        # (mm-level vs 1-2 cm real error), which made every candidate look worthless and the move
+        # penalty re-propose the current pose. The fit still supplies T (where the hand will be).
+        H0 = sum(
+            (self._info(np.asarray(k["xyz_m"]), T) for k in self.commands),
+            np.eye(6) * 1e-9,
+        )
         roi = self._roi_points_world(T)
         last = (
             np.asarray(self.commands[-1]["xyz_m"])
