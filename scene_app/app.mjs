@@ -4,13 +4,15 @@ import {pose,transformPoint} from './shared/point.mjs';
 import {SpatialView,Orbit,geometry,bounds,pickRay,translated} from './spatial.mjs';
 import {HandCapture} from './capture.mjs';
 import {ScenePointer} from './interaction.mjs';
+import {CaptureSetup} from './capture_setup.mjs';
 const $=id=>document.getElementById(id),state=new SceneView(),controls=['condition','frame','exit'];
 const spatial=new SpatialView();let spatialRequest=0,contextChoice='',conditionChoice='',pointOffset=0,virtualOffset=null,virtualContext=null,pointAim=null;
 const orbit=new Orbit($('sceneCanvas'),id=>{spatial.selected=id;renderSpatial();});
 let xr=null,ref=null,gl=null,draw=null,attempt=0,lastFrame=null,aim=null,delay=1000;
-let pendingRevision=null,revisionBusy=false;
+let pendingRevision=null,revisionBusy=false,setupBusy=false;
+const captureSetup=new CaptureSetup();
 const capture=new HandCapture(send,renderCapture),pointer=new ScenePointer();
-function renderCapture(){ $('captureStatus').textContent=capture.notice;$('captureContext').textContent=capture.descriptor()?JSON.stringify(capture.descriptor(),null,2):'Open XR with a loaded profile to obtain a new reference descriptor.';$('captureStart').disabled=!capture.profile||!capture.referenceSpace||capture.session?.visibilityState!=='visible'||capture.active||capture.busy||!!capture.pending;$('captureStop').disabled=!capture.active;$('captureRetry').disabled=!capture.pending||capture.busy;$('captureExport').disabled=!capture.pending;$('captureClear').disabled=capture.busy||!capture.pending; }
+function renderCapture(){ renderCaptureSetup(); $('captureStatus').textContent=capture.notice;$('captureContext').textContent=capture.descriptor()?JSON.stringify(capture.descriptor(),null,2):'Open XR with a loaded profile to obtain a new reference descriptor.';$('captureStart').disabled=!capture.profile||!capture.referenceSpace||capture.session?.visibilityState!=='visible'||capture.active||capture.busy||!!capture.pending;$('captureStop').disabled=!capture.active;$('captureRetry').disabled=!capture.pending||capture.busy;$('captureExport').disabled=!capture.pending;$('captureClear').disabled=capture.busy||!capture.pending; }
 
 const conditionLabel=(p,id)=>p?.interpretation.condition_labels?.[id]??id;
 function renderSpatial(){
@@ -41,6 +43,7 @@ $('previousPoints').onclick=()=>{pointOffset=Math.max(0,pointOffset-256);spatial
 $('nextPoints').onclick=()=>{pointOffset=spatial.value?.next_offset??0;spatial.clear();void refreshSpatial();};
 $('fitScene').onclick=()=>{orbit.fit();virtualOffset=null;};
 function render(){
+ renderCaptureSetup();
  const now=performance.now(),v=state.value,p=state.posterior(now);
  $('connection').textContent=state.current(now)?v.state+' · '+v.reason:state.error||'Waiting for a current reply';
  $('binding').textContent=v?`${v.binding.scope} · ${v.binding.origin} · scene r${v.configuration.revision} ${v.configuration.scene_sha256.slice(0,12)}`:'';
@@ -85,13 +88,13 @@ $('resume').onclick=async()=>{try{await send('/resume',new Uint8Array());$('ack'
 async function submitRevision(){
  if(!pendingRevision||revisionBusy)return;
  revisionActivity(true);
- try{const ack=await send('/configuration',pendingRevision.raw,'application/json');if(ack.accepted!==true||ack.operation_id!==pendingRevision.id)throw Error('Revision acknowledgement differs');state.expectConfiguration(ack);spatial.clear();render();$('revisionAck').textContent=`Revision ${ack.revision} durably accepted; originals and old claims retained.`;pendingRevision=null;}
- catch(e){$('revisionAck').textContent=e.message+' · acknowledgement unresolved; retain files and explicitly retry the exact request or clear this retry. No automatic retry.';}
+ try{const ack=await send('/configuration',pendingRevision.raw,'application/json');if(ack.accepted!==true||ack.operation_id!==pendingRevision.id)throw Error('Revision acknowledgement differs');state.expectConfiguration(ack);spatial.clear();render();$('revisionAck').textContent=`Revision ${ack.revision} durably accepted; originals and old claims retained.`;if(pendingRevision.source==='capture-setup')$('captureSceneStatus').textContent=$('revisionAck').textContent;pendingRevision=null;}
+ catch(e){$('revisionAck').textContent=e.message+' · acknowledgement unresolved; retain files and explicitly retry the exact request or clear this retry. No automatic retry.';if(pendingRevision?.source==='capture-setup')$('captureSceneStatus').textContent=$('revisionAck').textContent;}
  finally{revisionActivity(false);}
 }
-function revisionActivity(busy){revisionBusy=busy;$('applyRevision').disabled=busy||!!pendingRevision;$('retryRevision').disabled=busy||!pendingRevision;$('clearRevision').disabled=busy;}
+function revisionActivity(busy){revisionBusy=busy;$('applyRevision').disabled=busy||!!pendingRevision;$('retryRevision').disabled=busy||!pendingRevision;$('clearRevision').disabled=busy;renderCaptureSetup();}
 $('applyRevision').onclick=async()=>{
- if(revisionBusy||pendingRevision)return;revisionActivity(true);
+ if(revisionBusy||pendingRevision||setupBusy)return;revisionActivity(true);
  try{if(!state.current(performance.now()))throw Error('A current application state is required');
  const read=async(id,required)=>{const f=$(id).files[0];if(!f){if(required)throw Error('Choose an explicit scene file');return null;}if(f.size>2*1024*1024)throw Error('Configuration file exceeds 2 MiB');return JSON.parse(await f.text());};
  const scene=await read('sceneFile',true),geometry=await read('geometryFile',false),id=crypto.randomUUID();
@@ -103,6 +106,41 @@ $('applyRevision').onclick=async()=>{
 };
 $('retryRevision').onclick=()=>submitRevision();
 $('clearRevision').onclick=()=>{if(revisionBusy)return;pendingRevision=null;revisionActivity(false);$('revisionAck').textContent='Retry cleared locally; any accepted revision remains. Check current scene revision before submitting another.';};
+function setupAvailable(){return state.current(performance.now())&&!capture.active&&!capture.busy&&!capture.pending&&!revisionBusy&&!pendingRevision;}
+function renderCaptureSetup(){
+ const valid=captureSetup.preview&&captureSetup.matches(capture.descriptor(),state.value?.configuration,ref);
+ if(captureSetup.preview&&!valid){captureSetup.clear();$('captureSceneReview').textContent='';$('captureSceneStatus').textContent='Reference or model changed; prepare again.';}
+ $('prepareCaptureScene').disabled=setupBusy||!setupAvailable()||!capture.descriptor();
+ $('applyCaptureScene').disabled=setupBusy||!setupAvailable()||!valid;
+ $('exportCaptureScene').disabled=!valid;
+ $('captureSceneFile').disabled=setupBusy||revisionBusy||!!pendingRevision;
+}
+$('captureSceneFile').onchange=()=>{if(setupBusy||revisionBusy||pendingRevision)return;captureSetup.clear();$('captureSceneReview').textContent='';$('captureSceneStatus').textContent='Declaration changed; prepare again.';renderCaptureSetup();};
+$('prepareCaptureScene').onclick=async()=>{
+ if(setupBusy||!setupAvailable())return;
+ setupBusy=true;captureSetup.clear();$('captureSceneReview').textContent='';renderCaptureSetup();
+ try{
+  const descriptor=capture.descriptor(),configuration=state.value.configuration,reference=ref;
+  const bytes=await fileBytes('captureSceneFile',2*1024*1024);
+  if(!setupAvailable()||reference!==ref||JSON.stringify(descriptor)!==JSON.stringify(capture.descriptor())||JSON.stringify(configuration)!==JSON.stringify(state.value.configuration))throw Error('Reference or model changed while loading; prepare again');
+  const raw=captureSetup.begin(descriptor,configuration,reference,JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)),crypto.randomUUID()),began=performance.now();
+  const value=await send('/capture-scene',raw,'application/json');
+  if(!setupAvailable())throw Error('Application or capture changed while preparing');
+  captureSetup.accept(value,capture.descriptor(),state.value.configuration,ref,performance.now()-began);
+  $('captureSceneReview').textContent=JSON.stringify(value.review,null,2);
+  $('captureSceneStatus').textContent='Prepared only. Review the supplied priors, then apply or export the complete revision. Validation is repeated on application.';
+ }catch(e){captureSetup.clear();$('captureSceneStatus').textContent=e.message;}
+ finally{setupBusy=false;renderCaptureSetup();}
+};
+$('applyCaptureScene').onclick=async()=>{
+ if(setupBusy||!setupAvailable())return;
+ try{pendingRevision={...captureSetup.request(capture.descriptor(),state.value.configuration,ref),source:'capture-setup'};captureSetup.clear();capture.stop('Model application requested; start capture explicitly afterwards');clearAim();await submitRevision();}
+ catch(e){$('captureSceneStatus').textContent=e.message;}
+ renderCaptureSetup();
+};
+$('exportCaptureScene').onclick=()=>{
+ try{const request=captureSetup.request(capture.descriptor(),state.value?.configuration,ref),url=URL.createObjectURL(new Blob([request.raw],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='labspace-prepared-scene-revision.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){$('captureSceneStatus').textContent=e.message;}
+};
 function blank(){if(gl&&xr?.renderState.baseLayer){gl.bindFramebuffer(gl.FRAMEBUFFER,xr.renderState.baseLayer.framebuffer);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);}}
 function clearAim(){pointer.reset();aim=null;pointAim=null;lastFrame=null;draw?.clearAim();}
 function ended(session){if(xr!==session)return;capture.close();xr=null;ref=null;draw=null;gl=null;clearAim();$('enter').disabled=false;$('exit').disabled=true;$('xrStatus').textContent='XR view closed; scene application continues.';}

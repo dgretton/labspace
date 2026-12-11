@@ -19,6 +19,7 @@ from reconcile_plugins.point_scene_selection import PointSceneSelection
 from reconcile_plugins.selection import SelectionReconciler
 from reconcile_view.estimates import EstimateInspection
 from scene_app import configuration
+from scene_app.capture_setup import prepare as prepare_capture_scene
 from scene_app.spatial import contexts, geometry_config, snapshot
 
 EMPTY = CorrespondenceInputs((), (), None)
@@ -261,6 +262,52 @@ class SceneRuntime:
             configuration.digest(record["request"]),
             ack,
         )
+
+    def prepare_capture_scene(self, value):
+        """Review a complete model for a collector reference without accepting it.
+
+        Reuse current original evidence and normal model validation, never the fit.
+        The result must still be explicitly submitted through revise_scene.
+        """
+        self._ready()
+        if self._revision_failed:
+            raise ValueError(
+                "Reopen application to inspect an unresolved revision write"
+            )
+        self._busy = True
+        try:
+            revision, review = prepare_capture_scene(
+                self._model.definition, self._geometry, self._configuration, value
+            )
+            _, policy, _ = self._build_configuration(revision)
+            current = self._reader.current_inputs() if not self._blocked else None
+            if not self._blocked and self._reader.status()["delivery"] == "stale":
+                raise ValueError(
+                    "Authorized inputs aged before preparing capture scene"
+                )
+            inputs = current if current is not None else EMPTY
+            policy.prepare(inputs, local_observations=self._outbox.observations())
+            if current is not None and self._reader.current_inputs() is None:
+                raise ValueError("Authorized inputs aged while preparing capture scene")
+            review.update(
+                validation_scope="local-and-authorized"
+                if current is not None
+                else "local-only",
+                application_refused=self._blocked,
+            )
+            result = {
+                "format": "labspace-capture-scene-preview-v1",
+                "configuration": dict(self._configuration),
+                "request": revision,
+                "review": review,
+            }
+            if len(canonical(result)) > 2 * 1024 * 1024:
+                raise ValueError(
+                    "Complete capture preview exceeds 2 MiB; no truncation"
+                )
+            return result
+        finally:
+            self._busy = False
 
     def revise_scene(self, value):
         """Durably accept an explicit model, then reinterpret all known originals.

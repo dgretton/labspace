@@ -148,7 +148,8 @@ The integration tests also exercise early numerical progress with pending delive
 
 ```sh
 python -m pytest -q scene_app/test_runtime.py scene_app/test_configuration.py \
-  scene_app/test_spatial.py scene_app/test_sites.py scene_app/test_capture.py
+  scene_app/test_spatial.py scene_app/test_sites.py scene_app/test_capture.py \
+  scene_app/test_capture_setup.py
 # The browser test takes actual replies produced by these HTTP checks:
 node --experimental-vm-modules scene_app/client.test.mjs \
   /new-test-folder/test_http_owned_authority_lost0/actual-http-replies.json \
@@ -157,7 +158,8 @@ node --experimental-vm-modules scene_app/client.test.mjs \
   /new-test-folder/test_http_lost_revision_reply_0/actual-revision-http.json \
   /new-test-folder/test_actual_site_app_revision_0/actual-site-http.json \
   /new-test-folder/test_browser_originals_actual_0/actual-capture-http.json \
-  /new-test-folder/test_http_spatial_pages_keep_f0/actual-paged-http.json
+  /new-test-folder/test_http_spatial_pages_keep_f0/actual-paged-http.json \
+  /new-test-folder/test_actual_http_prepare_apply0/actual-capture-setup-http.json
 ```
 
 Next integration work includes calibrated live sensor-model/time bindings, richer application conditions and registration across independently acquired references. Foreground capture can now display originals in its own still-live reference, as below. It does not supply those broader missing models or relationships. The reusable reasoner stays Nestbox-free. This is a continuous executable workflow, not completed headset-on autonomy, live calibration, deployment, private custody or physical verification.
@@ -566,3 +568,73 @@ independently assembled dense Gaussian checks cover shared uncertainty floors,
 zero covariance,10,000 points, paging and the high-latent fallback. Browser/shared
 renderer checks and an actual labelled synthetic desktop preview exercise point
 inspection and alternative geometry. Tests make no calibrated-live-model claim.
+
+## Set up a new capture reference
+
+**Set up this capture reference** connects the foreground collector to the existing
+rigid-site scene revision path. Load the capture profile and open XR to obtain its
+actual descriptor, then supply a small explicit declaration containing only:
+
+- `position`: the placement's `label` and complete `site_priors` keyed by existing
+  site IDs. The collector's current `group` identifies this placement.
+- `frame_priors`: one entry for **every** existing `site_profile.frame_hypotheses`
+  ID, each containing `rotation` (proper3×3), `translation_mean` (metres) and
+  `translation_covariance` (proper Gaussian3×3, square metres), with exactly the
+  meanings used by the [point model](../reconcile/POSTERIOR.md). Supply these from
+  justified setup assumptions; neither a previous fit nor the headset supplies them.
+
+Click **Prepare model for current reference**. The server copies the current site
+profile, explicitly sets this placement and each hypothesis's selected frame prior,
+then fills only the reference ID and generation from the collector descriptor.
+It validates the complete expanded model against the fixed numerical definition
+and available original evidence. It does not copy an old pose prior or create a
+frame, clock map, sensor uncertainty, reference transform or observation. All other
+positions, frames, hypothesis priors, sites, template and shared errors remain.
+The native clock ID is retained in the review; this static site model does not use
+it to manufacture a mapped time.
+
+Review the previous and proposed frame priors/position before clicking **Apply
+prepared model**. The complete ordinary revision can also be exported as JSON.
+Preparation does not change the working interpretation, queue, claims, selection
+or journal. Applying uses the same protected `/configuration` route and durable
+journal as a full scene file, and repeats validation against then-available originals.
+Original evidence, including any now-waiting older reference, remains exact.
+Replacing one numerical frame's reference does **not** keep both references supported:
+use another frame already present in the fixed definition when both should remain
+modelled independently. No physical relationship between them is inferred.
+
+Existing declared geometry is preserved in its exact gauge coordinates; only its
+scene-hash binding changes. It supplies no evidence. The review identifies this
+preservation. Invalid geometry, missing frame priors, unallocated frames, incomplete
+site priors, unsupported models and complete-expansion bounds refuse without a
+write. This helper supports rigid-site profiles; the complete scene-file workflow
+remains available for other point scenes.
+
+Capture must be stopped and its pending sample resolved before preparation or
+application. Applying leaves capture stopped. Reset, re-entry, a changed descriptor,
+a new model revision or a changed declaration invalidates the prepared proposal.
+Replies taking more than5seconds are discarded. Unknown application acknowledgement
+uses the existing **Retry exact request**, even after a reference reset: that retry
+names the original proposed model and cannot retag it to the new reference. There
+is no automatic retry. A page close loses an unexported prepared proposal/pending
+retry; durable accepted revisions reconstruct normally.
+
+Python `SceneRuntime.prepare_capture_scene(value)` and protected JSON
+`POST /capture-scene` return the same complete proposal. The request has
+`format: "labspace-capture-scene-setup-v1"`, `operation_id`,
+`expected_scene_sha256`, `descriptor` (exact `frame`, `reference`, `generation`,
+`group`, `clock`) and the `declaration` above. Preparation is read-only despite
+using POST for its explicit bounded body. Request and complete preview are each
+at most2MiB; no truncated model is offered. Existing revision/model/history limits
+also apply. Local-only validation is marked; a permission refusal remains latched
+through preparation and application until explicit Resume. Later evidence can
+still reveal incompatibility. This helper is not calibrated registration or an
+automatic reference-discovery system.
+
+New software tests use actual browser-generated synthetic originals and real
+HTTP authority/app/lease paths. They assert read-only preparation, early alignment
+while new-reference points wait, immediate independent progress after revision,
+later Front-to-Rear revision, reverse-arrival equivalence, original/history
+preservation, outage/restart and exact lost-ack recovery. Browser/shared-renderer
+checks use those real HTTP replies and synthetic reference objects; no headset or
+physical capture is exercised.

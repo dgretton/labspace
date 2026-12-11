@@ -29,6 +29,7 @@ ASSETS.update(
         "/state.mjs": (ROOT / "state.mjs", "text/javascript"),
         "/spatial.mjs": (ROOT / "spatial.mjs", "text/javascript"),
         "/capture.mjs": (ROOT / "capture.mjs", "text/javascript"),
+        "/capture_setup.mjs": (ROOT / "capture_setup.mjs", "text/javascript"),
         "/interaction.mjs": (ROOT / "interaction.mjs", "text/javascript"),
         "/demo/lab-view/bird.mjs": (
             ROOT.parent / "demo/lab-view/bird.mjs",
@@ -137,6 +138,7 @@ class Handler(BaseHTTPRequestHandler):
             "/packets",
             "/resume",
             "/configuration",
+            "/capture-scene",
             "/xr-observations",
         ):
             self.send_error(404)
@@ -154,7 +156,13 @@ class Handler(BaseHTTPRequestHandler):
             )
             if not 0 <= length <= maximum or (
                 path
-                in ("/observations", "/packets", "/configuration", "/xr-observations")
+                in (
+                    "/observations",
+                    "/packets",
+                    "/configuration",
+                    "/xr-observations",
+                    "/capture-scene",
+                )
                 and length == 0
             ):
                 raise ValueError("Bounded explicit body required")
@@ -166,7 +174,8 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/resume" and length != 0:
                 raise ValueError("Resume has no body")
             if (
-                path in ("/packets", "/configuration", "/xr-observations")
+                path
+                in ("/packets", "/configuration", "/xr-observations", "/capture-scene")
                 and self.headers.get("Content-Type") != "application/json"
             ):
                 raise ValueError("Explicit JSON envelope required")
@@ -178,6 +187,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._send({"resumed": True})
             elif path == "/configuration":
                 self._send(self.server.runtime.revise_scene(json.loads(raw)))
+            elif path == "/capture-scene":
+                self._send(self.server.runtime.prepare_capture_scene(json.loads(raw)))
             elif path == "/xr-observations":
                 self._send(self.server.runtime.ingest_webxr(raw))
             elif path == "/packets":
