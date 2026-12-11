@@ -134,6 +134,9 @@ class Conductor:
             [P[0], Q[1], Q[2]],
             mid,
         ]
+        if self.policy.get("initial_xyz"):
+            # Declared starting poses (e.g. Dana's hand-placed easy-to-track poses), arm frame metres.
+            initial = [np.asarray(c, float) for c in self.policy["initial_xyz"]]
         self.initial = [np.asarray(c) for c in initial if ok and reach.contains(c)]
         self.lock = threading.RLock()
         # Process-local history must never reuse IDs after restart: watched packets
