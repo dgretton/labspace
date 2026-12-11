@@ -26,3 +26,6 @@ assert.ok(displayPoint(point(T,q),T,I).every((v,i)=>Math.abs(v-q[i])<1e-14));
 assert.ok(displayPoint(point(T,q),T,half).every((v,i)=>Math.abs(v-point(half,q)[i])<1e-14));
 assert.equal(displayPoint([NaN,0,0],T,I),null);
 console.log('Finite provisional output stays visible with actual state; nullity/binding/rigid validity remain explicit; grip follows display-only drift');
+
+const next=Object.fromEntries(Array.from({length:25},(_,i)=>[String(i),[i/100,1,-1]])),now=Object.fromEntries(Object.entries(next).map(([k,p])=>[k,p.map(x=>x+.2)]));
+const both=armGeometry(T,box,next,'next if Move',now);assert.deepEqual(both.geometry.at(-1).color,[1,.3,.9,1]);assert.deepEqual(both.markers.at(-1).point_m,now['0']);assert.match(both.markers.at(-1).label,/last move/);assert.deepEqual(both.geometry.at(-2).color,[.4,.45,.55,1]);

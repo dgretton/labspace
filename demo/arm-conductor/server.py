@@ -155,13 +155,16 @@ def main():
     )
     a = ap.parse_args()
     config, model, template, noise = conductor.nominal(config=a.model_config)
+    policy = {}
     if a.reach:
         r = json.loads(a.reach.read_text())
         reach = conductor.Reach(r["A"], r["b"])
+        if r.get("initial_xyz"):
+            policy["initial_xyz"] = r["initial_xyz"]
     else:
         lo, hi = np.asarray(config["command_bounds_m"])
         reach = conductor.Reach.box(lo, hi)
-    c = conductor.Conductor(model, template, noise, reach)
+    c = conductor.Conductor(model, template, noise, reach, policy=policy)
     arm = Arm(a.live, ssh_host=a.roarm_ssh_host)
     stop = threading.Event()
     threading.Thread(

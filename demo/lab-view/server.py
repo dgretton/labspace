@@ -33,6 +33,7 @@ spec.loader.exec_module(vantage)
 class Session(vantage.Session):
     MAX_HAND_WINDOWS = 128  # Rolling deck collection; standalone Vantage remains 12.
     MAX_DURATION = 43200  # New combined page only; original viewers keep their limits.
+    MAX_PREPARE = 43200  # Dana: a fresh run must still be startable whenever she returns to the headset.
 
     def __init__(
         self,
@@ -692,7 +693,7 @@ def main():
         help="Offer explicit deck restoration from one verified previous run (read only)",
     )
     p.add_argument("--seconds", type=int, default=43200)
-    p.add_argument("--prepare-seconds", type=int, default=600)
+    p.add_argument("--prepare-seconds", type=int, default=43200)
     p.add_argument("--port", type=int, default=18778)
     p.add_argument("--dock-carrier-position", type=int, default=23)
     p.add_argument("--dock-nest", type=int, default=4, help="0=rear; 4=front/door")

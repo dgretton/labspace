@@ -175,9 +175,27 @@ def inverse(command, firmware):
     distance = np.hypot(r, z)
     if r <= 1e-8 or not abs(a - b) + 1e-8 < distance < a + b - 1e-8:
         raise ValueError("Unreachable or singular command; not clamped")
+    yaw = np.arctan2(c[1], c[0])
+    limit = firmware.get("base_limit_rad")
+    if limit is not None and (not np.isfinite(limit) or not 0 < limit <= np.pi / 2):
+        raise ValueError("Invalid base limit")
+    if limit is not None and abs(yaw) > limit:
+        # Labspace RoArm IK (roarm/leanback_ik.py): keep |base| <= limit and lean back (negative reach).
+        yaw -= np.sign(yaw) * np.pi
+        r = -r
+    if limit is not None and abs(yaw) > limit + 1e-9:
+        raise ValueError("Beyond the base limit; not clamped")
     bend = np.arccos((distance**2 - a * a - b * b) / (2 * a * b))
     elevation = np.arctan2(z, r) + np.arctan2(b * np.sin(bend), a + b * np.cos(bend))
-    return np.array([np.arctan2(c[1], c[0]), elevation, bend])
+    smin = firmware.get("shoulder_min_rad")
+    if smin is not None:
+        if not np.isfinite(smin) or not -np.pi <= smin <= 0:
+            raise ValueError("Invalid shoulder limit")
+        # Firmware shoulder angle (0 = upper link vertical, + forward); see roarm/leanback_ik.py.
+        shoulder = np.pi / 2 - elevation - firmware.get("shoulder_link_offset_rad", 0.0)
+        if shoulder < smin:
+            raise ValueError("Beyond the lean-back shoulder limit; not clamped")
+    return np.array([yaw, elevation, bend])
 
 
 def forward(angles, physical):

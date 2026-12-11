@@ -1,18 +1,21 @@
 import asyncio
 import json
-import serial
-import time
-import asyncio
-import json
-import serial
-import threading
+import math
 import os
+import threading
+import time
+
+import leanback_ik
+import serial
 import serial.tools
 import serial.tools.list_ports
+
 
 class RoArmServer:
     CMD_XYZT_DIRECT_CTRL = 1041
     CMD_XYZT_GOAL_CTRL = 104
+    CMD_JOINTS_RAD_CTRL = 102
+    CMD_FEEDBACK = 105
 
     def __init__(self, host, port, usb_ports, baud_rate, print_read=False):
         self.host = host
@@ -23,6 +26,14 @@ class RoArmServer:
         self.active_serial_port = None
         self.serial_lock = threading.RLock()
         self._prev_xyz = None
+        self.command_lock = asyncio.Lock()
+        # Our own IK (|base| <= 90 deg, lean back behind the base); XYZ interface unchanged.
+        config_path = os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "leanback_ik.json"
+        )
+        self.ik_cfg = leanback_ik.load_config(
+            config_path if os.path.exists(config_path) else None
+        )
 
         if print_read:
             # Start the serial reading thread
@@ -32,19 +43,25 @@ class RoArmServer:
 
     def _ensure_serial(self):
         system_usbs = [usb.device for usb in serial.tools.list_ports.comports()]
-        system_usbs.extend(['/dev/' + d for d in os.listdir('/dev') if 'usb' in d.lower()])
+        system_usbs.extend(
+            ["/dev/" + d for d in os.listdir("/dev") if "usb" in d.lower()]
+        )
         if self.active_serial_port not in system_usbs:
-            print(f"Active serial port {self.active_serial_port} is not in system USBs. Closing serial port.")
+            print(
+                f"Active serial port {self.active_serial_port} is not in system USBs. Closing serial port."
+            )
             try:
                 self.serial is not None and self.serial.close()
-            except Exception:
-                pass
+            except OSError as exc:
+                print(f"Serial close failed: {exc}")
             self.serial = None
         while self.serial is None:
             for usb_port in self.usb_ports:
-                print(f'Attempting to open serial port {usb_port}.')
+                print(f"Attempting to open serial port {usb_port}.")
                 try:
-                    self.serial = serial.Serial(usb_port, baudrate=self.baud_rate, dsrdtr=None, timeout=.1)
+                    self.serial = serial.Serial(
+                        usb_port, baudrate=self.baud_rate, dsrdtr=None, timeout=0.1
+                    )
                     self.serial.setRTS(False)
                     self.serial.setDTR(False)
                     self.active_serial_port = usb_port
@@ -58,15 +75,15 @@ class RoArmServer:
     def send_serial(self, command):
         self._ensure_serial()
         with self.serial_lock:
-            self.serial.write(command.encode() + b'\n')
+            self.serial.write(command.encode() + b"\n")
 
     def read_serial(self):
         self._ensure_serial()
         while True:
             with self.serial_lock:
-                data = self.serial.readline().decode('utf-8')
+                data = self.serial.readline().decode("utf-8")
                 if data:
-                    print(f"Received from arm: {data}", end='')
+                    print(f"Received from arm: {data}", end="")
             time.sleep(0.1)
 
     async def handle_client(self, reader, writer):
@@ -78,8 +95,7 @@ class RoArmServer:
             message = json.loads(data.decode())
             print(f"Received from client: {message}")
 
-            with self.serial_lock:
-                response = await self.process_command(message)
+            response = await self.process_command(message)
 
             writer.write(json.dumps(response).encode())
             await writer.drain()
@@ -87,110 +103,214 @@ class RoArmServer:
         writer.close()
 
     async def process_command(self, command):
-        if command['type'] == 'move_xyzt_interp':
-            return await self.move_xyzt_interp(command['x'], command['y'], command['z'], command['grip_angle'], command['speed'])
-        elif command['type'] == 'move_xyzt':
-            return await self.move_xyzt(command['x'], command['y'], command['z'], command['grip_angle'])
+        # A threading.RLock cannot serialize coroutines sharing one event-loop thread.
+        async with self.command_lock:
+            return await self._process_command(command)
+
+    async def _process_command(self, command):
+        if not isinstance(command, dict):
+            return {
+                "status": "error",
+                "outcome": "refused-before-dispatch",
+                "message": "Command must be an object",
+            }
+        if command.get("type") in ("move_xyzt_interp", "move_xyzt"):
+            required = ("x", "y", "z", "grip_angle") + (
+                ("speed",) if command["type"] == "move_xyzt_interp" else ()
+            )
+            if any(
+                isinstance(command.get(k), bool)
+                or not isinstance(command.get(k), (int, float))
+                or not math.isfinite(command[k])
+                for k in required
+            ):
+                return {
+                    "status": "error",
+                    "outcome": "refused-before-dispatch",
+                    "message": "Finite XYZ, grip and speed required",
+                }
+        if command.get("type") == "move_xyzt_interp":
+            return await self.move_joints_to_xyz(
+                command["x"],
+                command["y"],
+                command["z"],
+                command["grip_angle"],
+                command["speed"],
+            )
+        elif command.get("type") == "move_xyzt":
+            return await self.move_joints_to_xyz(
+                command["x"], command["y"], command["z"], command["grip_angle"], 0.25
+            )
+        elif command.get("type") == "feedback":
+            fb = self.feedback()
+            return {
+                "status": "success" if fb else "error",
+                "reported": fb,
+                "message": "arm feedback (T:105)" if fb else "no feedback reply",
+            }
         return {"status": "error", "message": "Unknown command"}
 
-    async def move_xyzt_interp(self, x, y, z, t, speed):
-        # Convert meters to millimeters
-        x_mm = x * 1000
-        y_mm = y * 1000
-        z_mm = z * 1000
+    def feedback(self, timeout=1.5):
+        """Read-only position query (T:105). Returns metres/radians as reported by the firmware, or None."""
+        self._ensure_serial()
+        with self.serial_lock:
+            self.serial.reset_input_buffer()
+            self.serial.write(json.dumps({"T": self.CMD_FEEDBACK}).encode() + b"\n")
+            t0 = time.monotonic()
+            while time.monotonic() - t0 < timeout:
+                line = self.serial.readline().decode("utf-8", errors="replace").strip()
+                try:
+                    d = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(d, dict) or d.get("T") != 1051:
+                    continue
+                if not all(
+                    isinstance(d.get(k), (int, float))
+                    and not isinstance(d[k], bool)
+                    and math.isfinite(d[k])
+                    for k in ("x", "y", "z", "b", "s", "e", "t")
+                ):
+                    continue
+                return {
+                    "x_m": d["x"] / 1000,
+                    "y_m": d["y"] / 1000,
+                    "z_m": d["z"] / 1000,
+                    "base_rad": d["b"],
+                    "shoulder_rad": d["s"],
+                    "elbow_rad": d["e"],
+                    "hand_rad": d["t"],
+                    "load": {k: d.get(k) for k in ("torB", "torS", "torE", "torH")},
+                }
+        return None
 
-        arm_command = json.dumps({
-            "T": self.CMD_XYZT_GOAL_CTRL,
-            "x": x_mm,
-            "y": y_mm,
-            "z": z_mm,
-            "t": t,
-            "spd":speed
-        })
-
+    async def move_joints_to_xyz(self, x, y, z, t, speed):
+        """XYZ in (metres, arm frame), joints out: our IK, then one T:102 joint command at a speed-derived rate."""
+        try:
+            if (
+                any(
+                    isinstance(v, bool)
+                    or not isinstance(v, (int, float))
+                    or not math.isfinite(v)
+                    for v in (x, y, z, t, speed)
+                )
+                or speed <= 0
+                or not 0 <= t <= math.pi
+            ):
+                raise ValueError(
+                    "Finite XYZ, hand in [0, pi], and positive speed required"
+                )
+            base, shoulder, elbow = leanback_ik.inverse(
+                x * 1000, y * 1000, z * 1000, self.ik_cfg
+            )
+        except ValueError as e:
+            return {
+                "status": "error",
+                "outcome": "refused-before-dispatch",
+                "message": f"Refused x:{x}m, y:{y}m, z:{z}m: {e}",
+            }
+        before = self.feedback()
+        if before:
+            dq = max(
+                abs(base - before["base_rad"]),
+                abs(shoulder - before["shoulder_rad"]),
+                abs(elbow - before["elbow_rad"]),
+            )
+        else:
+            dq = math.pi
+        omega = min(
+            1.5, max(0.05, speed if speed else 0.25) / 0.3
+        )  # rad/s for the largest joint move
+        duration = dq / omega
+        spd = max(20, int(omega * 4096 / (2 * math.pi)))  # servo steps/s
+        arm_command = json.dumps(
+            {
+                "T": self.CMD_JOINTS_RAD_CTRL,
+                "base": base,
+                "shoulder": shoulder,
+                "elbow": elbow,
+                "hand": t,
+                "spd": spd,
+                "acc": 10,
+            }
+        )
+        # Once dispatched, an exception leaves the outcome unknown; do not retry.
         self.send_serial(arm_command)
-
-        # Wait for a short time to allow the arm to process the command
-        await asyncio.sleep(0.1)
-
-        data = ''
-        for _ in range(4):
-            data += self.serial.readline().decode('utf-8').strip()
-        print(f"Received from arm: {data}", end='')
-
-        estimated_time = self.estimate_time(x, y, z, speed)
-        await asyncio.sleep(estimated_time)
-
+        await asyncio.sleep(duration + 1.0)
+        after = self.feedback()
         self.remember_position(x, y, z)
+        return {
+            "status": "success",
+            "message": f"Joint command sent for x:{x}m, y:{y}m, z:{z}m, t:{t}rad; arrival unverified",
+            "arrival_verified": False,
+            "ik": "leanback |base|<=90deg",
+            "joints_cmd_rad": [base, shoulder, elbow, t],
+            "spd": spd,
+            "duration_s": duration,
+            "before": before,
+            "reported": after,
+        }
 
-        print(f'sending response: {{"status": "success", "message": "Moved arm to x:{x}m, y:{y}m, z:{z}m, t:{t}rad", "response": {data}}}')
-        return {"status": "success", "message": f"Moved arm to x:{x}m, y:{y}m, z:{z}m, t:{t}rad", "device_message": data}
+    async def move_xyzt_interp(self, x, y, z, t, speed):
+        return await self.process_command(
+            {
+                "type": "move_xyzt_interp",
+                "x": x,
+                "y": y,
+                "z": z,
+                "grip_angle": t,
+                "speed": speed,
+            }
+        )
 
     async def move_xyzt(self, x, y, z, t):
-        # Convert meters to millimeters
-        x_mm = x * 1000
-        y_mm = y * 1000
-        z_mm = z * 1000
+        return await self.process_command(
+            {"type": "move_xyzt", "x": x, "y": y, "z": z, "grip_angle": t}
+        )
 
-        arm_command = json.dumps({
-            "T": self.CMD_XYZT_DIRECT_CTRL,
-            "x": x_mm,
-            "y": y_mm,
-            "z": z_mm,
-            "t": t,
-            "spd":0.25
-        })
-
-        self.send_serial(arm_command)
-
-        # Wait for a short time to allow the arm to process the command
-        await asyncio.sleep(0.1)
-
-        data = ''
-        for _ in range(4):
-            data += self.serial.readline().decode('utf-8').strip()
-        print(f"Received from arm: {data}", end='')
-
-        estimated_time = self.estimate_time(x, y, z)
-        await asyncio.sleep(estimated_time)
-
-        self.remember_position(x, y, z)
-
-        return {"status": "success", "message": f"Moved arm to x:{x}m, y:{y}m, z:{z}m, t:{t}rad"}
-    
     def estimate_time(self, x, y, z, speed=None):
         if speed is None or speed > 0.25:
             speed = 0.25
-        if speed < 0.001:
-            speed = 0.001
+        speed = max(speed, 0.001)
         if self._prev_xyz is None:
             return 10
         prev_x, prev_y, prev_z = self._prev_xyz
         estimated_time = 1
-        estimated_time += ((x - prev_x)**2 + (y - prev_y)**2 + (z - prev_z)**2)**0.5 / speed
+        estimated_time += (
+            (x - prev_x) ** 2 + (y - prev_y) ** 2 + (z - prev_z) ** 2
+        ) ** 0.5 / speed
         # add extra time if the arm has a negative x coordinate (reaching behind its base) and the y coordinate has changed sign
-        if x < 0 and prev_x >= 0 and y*prev_y < 0:
+        if x < 0 and prev_x >= 0 and y * prev_y < 0:
             estimated_time += 8
         estimated_time = min(estimated_time, 60)
         return estimated_time
-    
+
     def remember_position(self, x, y, z):
         self._prev_xyz = (x, y, z)
 
     async def run(self):
-        server = await asyncio.start_server(
-            self.handle_client, self.host, self.port)
+        server = await asyncio.start_server(self.handle_client, self.host, self.port)
 
         addr = server.sockets[0].getsockname()
-        print(f'Serving on {addr}')
+        print(f"Serving on {addr}")
 
         async with server:
             await server.serve_forever()
 
+
 if __name__ == "__main__":
     import sys
-    host = '0.0.0.0' if '--host' not in sys.argv else sys.argv[sys.argv.index('--host')+1]
-    usb_ports = ['/dev/ttyUSB0', '/dev/tty.usbserial-10'] if '--usb' not in sys.argv else sys.argv[sys.argv.index('--usb')+1].split(',')
+
+    host = (
+        "0.0.0.0"
+        if "--host" not in sys.argv
+        else sys.argv[sys.argv.index("--host") + 1]
+    )
+    usb_ports = (
+        ["/dev/ttyUSB0", "/dev/tty.usbserial-10"]
+        if "--usb" not in sys.argv
+        else sys.argv[sys.argv.index("--usb") + 1].split(",")
+    )
     roarm_server = RoArmServer(host, 8659, usb_ports, 115200)
     asyncio.run(roarm_server.run())
 

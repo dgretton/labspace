@@ -2,7 +2,10 @@
   "firmware_ik": {
     "upper_m": 0.23871261466457946,
     "forearm_m": 0.2801553415517898,
-    "shoulder_height_m": 0.0
+    "shoulder_height_m": 0.0,
+    "base_limit_rad": 1.5707963267948966,
+    "shoulder_min_rad": -1.7453292519943295,
+    "shoulder_link_offset_rad": 0.12600731876944798
   },
   "physical_fk": {
     "upper_m": 0.23871261466457946,

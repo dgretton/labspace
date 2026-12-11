@@ -112,10 +112,16 @@ class Conductor:
         g = self.policy["grid"]
         axes = [np.linspace(lo[k], hi[k], g[k]) for k in range(3)]
         self.candidates = (
-            np.array([c for c in itertools.product(*axes) if reach.contains(c)])
+            np.array(
+                [
+                    c
+                    for c in itertools.product(*axes)
+                    if reach.contains(c) and self._feasible(c)
+                ]
+            )
             if ok
             else np.zeros((0, 3))
-        )
+        ).reshape(-1, 3)
         self.reach_problem = (
             None if ok else "reach region infeasible or unbounded; no proposals"
         )
@@ -134,7 +140,14 @@ class Conductor:
             [P[0], Q[1], Q[2]],
             mid,
         ]
-        self.initial = [np.asarray(c) for c in initial if ok and reach.contains(c)]
+        if self.policy.get("initial_xyz"):
+            # Declared starting poses (e.g. Dana's hand-placed easy-to-track poses), arm frame metres.
+            initial = [np.asarray(c, float) for c in self.policy["initial_xyz"]]
+        self.initial = [
+            np.asarray(c)
+            for c in initial
+            if ok and reach.contains(c) and self._feasible(c)
+        ]
         self.lock = threading.RLock()
         # Process-local history must never reuse IDs after restart: watched packets
         # may still name a command issued by a previous conductor.
@@ -150,6 +163,14 @@ class Conductor:
         self.offsets = []  # server_ms - client_ms samples from polls (headset clock offset)
         self._new_rows = threading.Event()
         self._propose()
+
+    def _feasible(self, xyz):
+        """Only propose points the arm's IK accepts (reach, |base|, lean-back limit)."""
+        try:
+            self._expected(xyz)
+            return True
+        except ValueError:
+            return False
 
     # ---------------------------------------------------------------- proposals
     def _expected(self, xyz):
@@ -339,7 +360,8 @@ class Conductor:
             )  # HEADSET clock, the same clock as admitted rows
         try:
             reply = send(xyz)  # one attempt; never retried or replayed
-            ok = True
+            # Only an explicit pre-dispatch refusal establishes that no command was sent.
+            ok = not (isinstance(reply, dict) and reply.get("status") == "error")
         except Exception as e:  # noqa: BLE001 -- injected send has unknown failure types; never retry
             reply, ok = {"error": str(e), "outcome": "unknown"}, False
         with self.lock:
@@ -353,10 +375,22 @@ class Conductor:
                 "reply": reply,
                 "send_ok": ok,
             }
+            rep = reply.get("reported") if isinstance(reply, dict) else None
+            if (
+                ok
+                and isinstance(rep, dict)
+                and all(finite(rep.get(k)) for k in ("x_m", "y_m", "z_m"))
+            ):
+                # Where the arm says it went (firmware T:105 after the move); used for prediction.
+                cmd["xyz_reported_m"] = [rep["x_m"], rep["y_m"], rep["z_m"]]
             self.commands.append(cmd)
             self.in_flight = False
             self._propose()
-            return {"sent": True, "command": cmd}
+            refused = (
+                isinstance(reply, dict)
+                and reply.get("outcome") == "refused-before-dispatch"
+            )
+            return {"sent": not refused, "command": cmd}
 
     def skip(self, proposal_id):
         with self.lock:
@@ -484,7 +518,11 @@ class Conductor:
                     "command": {
                         "id": c["id"],
                         "frame": "arm-command",
-                        "xyz_m": c["xyz_m"],
+                        "xyz_m": c.get("xyz_reported_m", c["xyz_m"]),
+                        "requested_xyz_m": c["xyz_m"],
+                        "endpoint_basis": "firmware report at reply; gate-time pose unverified"
+                        if "xyz_reported_m" in c
+                        else "commanded endpoint",
                     },
                     "view": {"id": window, "direction_group": window},
                     "clocks": {"basis": "wallclock-ms", "sample_ms": t},
@@ -589,8 +627,36 @@ class Conductor:
                         "estimate_revision": self.estimate.get("revision"),
                         "uncertainty_status": "unavailable",
                     }
+            current = None
+            sent = self.commands[-1:] if not self.in_flight else []
+            sent = [k for k in sent if k.get("send_ok")]
+            if sent and self.estimate:
+                T = np.asarray(self.estimate["T_target_source"])
+                try:
+                    pts = (
+                        self._expected(
+                            sent[-1].get("xyz_reported_m", sent[-1]["xyz_m"])
+                        )
+                        @ T[:3, :3].T
+                        + T[:3, 3]
+                    )
+                except ValueError:
+                    pts = None  # Retain the report; never replace an unusable report with a guessed pose.
+                current = {
+                    "command_id": sent[-1]["id"],
+                    "estimate_revision": self.estimate.get("revision"),
+                    "endpoint_basis": "firmware report at reply (not gate-time arrival)"
+                    if "xyz_reported_m" in sent[-1]
+                    else "commanded endpoint",
+                    "xyz_m": sent[-1]["xyz_m"],
+                    "predicted_joints_quest_m": None
+                    if pts is None
+                    else dict(zip(self.template["names"], pts.tolist())),
+                    "status": "display only: where the current fit expects the hand after the last sent move",
+                }
             return {
                 "format": "labspace-arm-conductor-state-v1",
+                "current": current,
                 "instance": self.instance,
                 "proposal": prop,
                 "estimate": copy.deepcopy(self.estimate),

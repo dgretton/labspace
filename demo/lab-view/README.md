@@ -129,6 +129,9 @@ Choose AR or VR and **Enter and Start**. In deck mode use **Start/Stop**, **Next
 **Mode** (deck hand/probe), **Capture**, **Arm**, **Done**. Probe feature selection
 advances after a touch; the desktop **Next probe point** also advances it. In arm
 mode the same panel has **Ready**, **Move**, **Deck**, **Skip**, **Status**, **Done**.
+Done first becomes **Confirm Done** for four seconds; a second deliberate selection
+ends the run. Another action or tracking interruption cancels confirmation. Held
+Bird/controller presses do not count twice.
 Panel selection uses a **right-hand Sphere Fit Bird** cursor adapted from the
 supplied Dana Gretton/Aubrey Simonson implementation. Its fitted sphere, nonlinear
 range and scalar Kalman reach filter affect only the cursor. Direction and origin
@@ -410,3 +413,23 @@ clearing. Python includes real HTTP mixed arm gate-event
 plus admitted-row packets (the former 409), more than 12 windows and verified
 restoration. `demo/arm-conductor/test_proposal_spread.py` imports only pure nominal
 model logic, checks six distinct proposals and independence from covariance scale.
+
+
+## XR continuity and current arm prediction
+
+Ending XR (including **Exit XR**) drains the tab's original packets and any already
+in-flight command reply, then leaves the run active. A successful drain reloads the
+page into **Enter and Continue run**. Failed delivery keeps the tab available for
+Export. Done confirmation, original recording deadline and receipt/network failure
+remain terminal. A continuation opens a new reference and requires fresh Ready/Start;
+commands are never replayed. An intentional deck restore retains its explicit
+continuity assumption. The preparation window defaults to 12 hours for this page;
+starting late does not extend the active recording duration.
+
+A bright magenta **Expected now (last move)** ghost is bound to the latest successful
+command and current estimate revision; the dim ghost is the next proposal if Move is
+pressed. Neither ghost creates observations or correspondences. No current ghost is
+shown during a move or after an unknown/refused latest attempt. Arm rows still bind
+to the acknowledged command ID, never the next proposal. Firmware-reported XYZ, when
+supplied, is a nominal prediction input under the requested RoArm profile, not proof
+of arrival or a measurement at the later Ready window.

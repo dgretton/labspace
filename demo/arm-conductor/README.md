@@ -101,3 +101,31 @@ Expected hand joints and the optional predicted grip use this same transform.
 Original uncertainty/shared-error policy and command bounds remain unchanged.
 `accepted_for_motion: false` remains a model declaration, not a control interlock
 or motion authorization. No residual-fitted correction has been installed.
+
+
+## Lean-back XYZ profile and easy zone
+
+The stock-tip profile now matches the requested [RoArm lean-back IK](../../roarm/leanback_ik.py):
+base within ±90°, shoulder at least −100°, stock link lengths and the declared stock
+endpoint. XYZ remains the consumer interface; firmware joint commands stay inside
+[RoArm's server](../../roarm/roarm_server.py). The 17.5° mount pitch remains in CAD.
+The opt-in `--reach models/easy-zone-20261210.json` supplies Dana's three hand-placed
+XYZ positions and derived zone/starting poses; it is a declared tracking workspace,
+not collision clearance or hardware approval. Infeasible candidates are excluded.
+
+Only an explicit `refused-before-dispatch` reply establishes no dispatch. Other
+errors/transport loss retain unknown-outcome behavior, with no retry. The plugin
+serializes complete asynchronous requests, checks finite inputs/configuration and
+base/shoulder reach before serial access, and sends one T:102 command. Speed is a
+nominal joint-rate mapping from requested speed; it is not Cartesian interpolation
+or a checked collision-free path. The timed wait and subsequent T:105 report do not
+prove arrival, stop, grasp or release. No deployment/hardware verification was done
+by these integration tests.
+
+Command history retains both requested XYZ and any finite firmware-reported XYZ.
+Pairing remains by acknowledged command ID; the requested profile uses the report
+at command reply for nominal expected geometry when present. This is not a
+synchronized gate-time encoder observation or a new calibrated uncertainty model.
+The current magenta prediction carries command ID, endpoint basis and fit revision;
+next-proposal geometry is never measurement evidence. Original measured joints and
+all original command/reply history remain available.

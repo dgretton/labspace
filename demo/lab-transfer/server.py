@@ -27,11 +27,15 @@ def encoded(value):
 
 class Session:
     MAX_DURATION = 900
+    MAX_PREPARE = 900
 
     def __init__(self, output, duration=180, prepare=600, clock=time.monotonic):
-        if not 10 <= duration <= self.MAX_DURATION or not 10 <= prepare <= 900:
+        if (
+            not 10 <= duration <= self.MAX_DURATION
+            or not 10 <= prepare <= self.MAX_PREPARE
+        ):
             raise ValueError(
-                f"duration 10–{self.MAX_DURATION}; preparation 10–900 seconds"
+                f"duration 10–{self.MAX_DURATION}; preparation 10–{self.MAX_PREPARE} seconds"
             )
         self.output = Path(output)
         self.output.mkdir(parents=True, exist_ok=False)

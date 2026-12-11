@@ -19,8 +19,10 @@ const $=id=>document.getElementById(id),owner=crypto.randomUUID(),reference={id:
 const controls=['view','site','mode','capture','feature','done'],resetControls=['restore','fresh'];
 let referenceNotice=null,restoreAvailable=false,restoring=false,freshComparison=null,contextRequest=null,contextReadGeneration=0;
 const panelControls=()=>referenceNotice?[...controls,...resetControls]:controls;
-const labels=()=>[...(mode==='arm'?[armGate?.armedAt!==null?'Stop':'Ready','Move','Deck','Skip','Status','Done']:[positionId?'Stop':'Start',siteMode==='infer'?'Placement':'Next site','Mode','Capture','Arm','Done']),...(referenceNotice?['Restore deck','Keep fresh']:[])];
+const labels=()=>[...(mode==='arm'?[armGate?.armedAt!==null?'Stop':'Ready','Move','Deck','Skip','Status',doneArmedAt!==null?'Confirm Done':'Done']:[positionId?'Stop':'Start',siteMode==='infer'?'Placement':'Next site','Mode','Capture','Arm',doneArmedAt!==null?'Confirm Done':'Done']),...(referenceNotice?['Restore deck','Keep fresh']:[])];
 function buttons(){for(const [i,c] of controls.entries())$(c).textContent=labels()[i];}
+let doneArmedAt=null,shutdownPromise=null;
+function cancelDone(){doneArmedAt=null;$('done').textContent='Done';}
 let resource,info,stream,xr,ref,draw,active=false,ended=false,starting=false,xrEnded=false,exitPromise,exitFailure=null,startReceipt;
 let mode='hand',siteIndex=0,featureIndex=0,positionId=null,positionCount=0,collectionStart=0,captureRequested=false,lastSource=null,lastPositions=null,lastSample=-Infinity;
 let began=0,settled=0,lastFrame=null,aim={control:null,ready:false},aimAt=-Infinity,timer,pollTimer,result=null,rows=[],events=[],stopReason='',notice='Seat hand fiducial upright; handoff, then Start';
@@ -40,9 +42,10 @@ function waitingFor(now,ready,head,leftJoints){
 }
 function source(s){if(!sources.has(s))sources.set(s,++sourceCount);return {runtime_id:sources.get(s),handedness:s.handedness,profiles:[...s.profiles],target_ray_mode:s.targetRayMode};}
 function flush(){if(rows.length){const b=rows;rows=[];const count=stream.packets.length;stream.send(b);return stream.packets.length>count?stream.packets.at(-1):null;}return null;}
-function event(type,extra={}){const r={kind:'event',type,monotonic_ms:performance.now(),wallclock_ms:Date.now(),reference:{...reference},...extra};events.push(r);if(active)stream.send([r]);}
-function clearCollection(reason){armGate?.reset();deckGate?.reset();lastGateReason=null;armMissing=false;if(positionId)event('view-ended',{view_id:positionId,reason});positionId=null;lastSource=null;lastPositions=null;captureRequested=false;missingSince=null;positionRows=0;bird.reset();birdIntent.reset();pointerState=null;controllerTarget=null;controllerPress=null;confirmation=null;measurementPose=null;draw?.clearAim();aim={control:null,ready:false};aimAt=-Infinity;}
+function event(type,extra={}){const r={kind:'event',type,monotonic_ms:performance.now(),wallclock_ms:Date.now(),reference:{...reference},...extra};events.push(r);if(active||(ended&&dispatching))stream.send([r]);}
+function clearCollection(reason){cancelDone();armGate?.reset();deckGate?.reset();lastGateReason=null;armMissing=false;if(positionId)event('view-ended',{view_id:positionId,reason});positionId=null;lastSource=null;lastPositions=null;captureRequested=false;missingSince=null;positionRows=0;bird.reset();birdIntent.reset();pointerState=null;controllerTarget=null;controllerPress=null;confirmation=null;measurementPose=null;draw?.clearAim();aim={control:null,ready:false};aimAt=-Infinity;}
 function pauseTracking(reason){
+ cancelDone();
  if(mode==='hand'&&positionId){deckGate.pause(reason);lastGateReason=null;bird.reset();birdIntent.reset();pointerState=null;controllerTarget=null;controllerPress=null;draw?.clearAim();aim={control:null,ready:false};aimAt=-Infinity;}
  else clearCollection(reason);
 }
@@ -73,10 +76,16 @@ function visibility(){
 }
 function action(name){
  if(!active)return;
- if(name==='done'){stop('Operator Done');return;}
+ if(name!=='done')cancelDone();
  if(!visibility()||restoring||performance.now()<settled+3000)return;
- if(resetControls.includes(name)){void contextAction(name);return;}
  birdIntent.reset();controllerTarget=null;controllerPress=null;draw.clearAim();
+ if(name==='done'){
+  const t=performance.now();
+  if(doneArmedAt!==null&&t-doneArmedAt<4000){cancelDone();return stop('Operator Done');}
+  doneArmedAt=t;$('done').textContent='Confirm Done';notice='Done ends the run: select Confirm Done within 4 s';
+  setTimeout(()=>{if(doneArmedAt===t)cancelDone();},4000);return;
+ }
+ if(resetControls.includes(name)){void contextAction(name);return;}
  if(mode==='arm'&&['view','site','capture','feature'].includes(name)){
   if(name==='view'){
    if(armGate.armedAt!==null){event('arm-view-stopped',{accepted:armGate.accepted});clearCollection('Explicit Stop');notice='Arm collection stopped; saved rows retained. Ready starts a fresh window';buttons();return;}
@@ -114,13 +123,28 @@ const placement=()=>`placement-${siteIndex+1}`,siteLabel=()=>siteMode==='infer'?
 function raw(frame,t,s,extra){return {format:'labspace-vantage-acquisition-v1',id:crypto.randomUUID(),session:info.session,acquisition_id:owner,reference:{...reference},visibility:xr.visibilityState,tracking_interruption_count:interruptionCount,clocks:{time_origin_ms:performance.timeOrigin,callback_timestamp_ms:t,performance_now_ms:performance.now(),wallclock_ms:Date.now()},source:source(s),viewer:pose(frame.getViewerPose(ref)),...extra};}
 function hand(frame,s){const out=[];for(const [name,space] of s.hand){const p=frame.getJointPose(space,ref),v=pose(p);if(!v||!Number.isFinite(p.radius)||p.radius<=0)return null;out.push({name,...v,radius_m:p.radius});}if(out.length!==25||new Set(out.map(j=>j.name)).size!==25||out.every(j=>j.position_m.every((x,i)=>x===out[0].position_m[i])))return null;return out;}
 async function exitXR(){if(!xr||xrEnded)return;if(exitPromise)return exitPromise;exitPromise=(async()=>{try{await xr.end();xrEnded=true;exitFailure=null;}catch(e){exitFailure=String(e);status(`Exit failed: ${e}. Use Exit XR again.`);}finally{exitPromise=null;$('exit').disabled=xrEnded;}})();return exitPromise;}
-async function stop(reason){
- if(ended)return;ended=true;active=false;stopReason=reason;result=null;recordedPositions=[];clearTimeout(timer);clearTimeout(pollTimer);clearTimeout(conductorTimer);for(const c of [...controls,...resetControls])$(c).disabled=true;
- const exiting=exitXR();if(stream){flush();await stream.drain();}await exiting;await commandRequest;await contextRequest;
- try{await request('/stop',{session:info.session,owner,reason});}catch(e){notice=String(e);}
- const final={type:'final-state',reason,packets:stream?.packets.length??0,acknowledged:stream?.acknowledged??0,failure:stream?.failure??null,exitFailure,events};
- try{await request('/events',{session:info.session,owner,seq:startReceipt?.next_event_sequence??0,event:final});}catch(e){notice=`Final delivery failed: ${e}`;}
- $('alignment').textContent='Session ended; prior estimates are historical in the run archive.';status(`Stopped: ${reason}. Packets ${stream?.acknowledged??0}/${stream?.packets.length??0}. ${notice}`);
+function stop(reason,close=true){
+ if(shutdownPromise)return shutdownPromise;
+ ended=true;active=false;cancelDone();stopReason=reason;result=null;recordedPositions=[];
+ clearTimeout(timer);clearTimeout(pollTimer);clearTimeout(conductorTimer);
+ for(const c of [...controls,...resetControls])$(c).disabled=true;
+ shutdownPromise=(async()=>{
+  const exiting=exitXR();
+  // An already dispatched request is never replayed. Preserve its eventual reply
+  // event before the last drain, or retain the unresolved archived request.
+  await commandRequest;await contextRequest;
+  if(stream){flush();await stream.drain();}await exiting;
+  if(stream?.failure)close=true;
+  if(close)try{await request('/stop',{session:info.session,owner,reason});}catch(e){notice=String(e);}
+  const final={type:'final-state',reason,run_left_active:!close,packets:stream?.packets.length??0,acknowledged:stream?.acknowledged??0,failure:stream?.failure??null,exitFailure,events};
+  let delivered=true;
+  try{await request('/events',{session:info.session,owner,seq:startReceipt?.next_event_sequence??0,event:final});}catch(e){delivered=false;notice=`Final delivery failed: ${e}; Export retains this tab's data`;}
+  if(!close&&delivered)notice='XR ended; run left active. Reload, then Enter and Continue run.';
+  $('alignment').textContent='XR ended; estimates remain historical until a new reference is explicitly continued.';
+  status(`Stopped: ${reason}. Packets ${stream?.acknowledged??0}/${stream?.packets.length??0}. ${notice}`);
+  // Never navigate away while raw/command delivery is pending or failed.
+  if(!close&&delivered&&!stream?.failure&&!exitFailure)globalThis.location?.reload();
+ })();return shutdownPromise;
 }
 async function poll(){
  if(ended)return;const readGeneration=contextReadGeneration;
@@ -150,7 +174,9 @@ function overlays(now){
   // unsmoothed estimate, proposal and raw observations are never mutated.
   const ghost=s.proposal?.predicted_joints_quest_m;
   const mapped=ghost&&Object.values(ghost).length===25&&Object.values(ghost).every(finite3)&&Object.fromEntries(Object.entries(ghost).map(([n,q])=>[n,displayPoint(q,e.T_target_source,T)]));
-  const a=armGeometry(T,s.reach,mapped,s.proposal?.why);geometry.push(...a.geometry);markers.push(...a.markers);
+  const cur=s.current?.estimate_revision===e.revision?s.current.predicted_joints_quest_m:null;
+  const mappedNow=cur&&Object.values(cur).length===25&&Object.values(cur).every(finite3)&&Object.fromEntries(Object.entries(cur).map(([n,q])=>[n,displayPoint(q,e.T_target_source,T)]));
+  const a=armGeometry(T,s.reach,mapped,s.proposal?.why?`next if Move: ${s.proposal.why}`:'',mappedNow||null);geometry.push(...a.geometry);markers.push(...a.markers);
   markers.push({point_m:point(T,[0,0,0]),label:`Arm: ${estimateLabel(e)}`});
   const grip=s.proposal?.grip_prediction?.estimate_revision===e.revision&&displayPoint(s.proposal?.predicted_grip_quest_m,e.T_target_source,T);
   if(grip){geometry.push(crosses([grip],[1,.45,.9,1],.012));markers.push({point_m:grip,label:'Predicted grip (nominal; not measured)'});}
@@ -290,7 +316,7 @@ $('start').onclick=async()=>{
   const sessionMode=$('sessionMode').value;if(!['immersive-ar','immersive-vr'].includes(sessionMode))throw Error('Choose AR or VR');
   try{const Audio=globalThis.AudioContext??globalThis.webkitAudioContext;if(Audio){audioContext=new Audio();void audioContext.resume();}}catch{}
   xr=await navigator.xr.requestSession(sessionMode,{requiredFeatures:['local-floor','hand-tracking']});
-  xr.addEventListener('end',()=>{xrEnded=true;stop('XR ended');});xr.addEventListener('visibilitychange',()=>visibility());
+  xr.addEventListener('end',()=>{xrEnded=true;if(!ended)void stop('XR ended',false);});xr.addEventListener('visibilitychange',()=>visibility());
   ref=await xr.requestReferenceSpace('local-floor');ref.addEventListener('reset',()=>{resetPending=true;if(active)void changeReference();});
   xr.addEventListener('inputsourceschange',()=>{controllers.reset();pauseTracking('Sources changed; waiting for a fresh still pose');event('sources-changed');});
   const validController=e=>{const right=[...xr.inputSources].filter(s=>s.handedness==='right');return active&&visibility()&&right.length===1&&!right[0].hand&&right[0]===e.inputSource&&performance.now()-aimAt<=250&&aim.ready;};
@@ -308,7 +334,10 @@ $('start').onclick=async()=>{
  }catch(e){stop(String(e));}
 };
 for(const name of [...controls,...resetControls])$(name).onclick=()=>action(name);
-$('exit').onclick=()=>ended?exitXR():stop('Operator Exit XR');
+// When the server is restarted (new session id), reload as soon as no XR session is running, so the
+// operator always comes back to an enabled Start. While in XR, the 'end' handler reloads instead.
+(function watchServer(){setTimeout(async()=>{try{if(info&&!(xr&&!xrEnded)&&globalThis.location){const s=await request('/session');if(!ended&&s.session&&s.session!==info.session){location.reload();return;}}}catch{}watchServer();},3000);})();
+$('exit').onclick=()=>ended?exitXR():stop('Operator Exit XR',false);
 $('export').onclick=()=>{const data={format:'labspace-deck-arm-journal-v1',info,owner,reference,startReceipt,packets:stream?.packets??[],pending:[...(stream?.pending??[]),...rows],acknowledged:stream?.acknowledged??0,failure:stream?.failure??null,stopReason,exitFailure,events,resource_sha256:resource?.config_sha256};const u=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'})),a=document.createElement('a');a.href=u;a.download=`deck-arm-${info?.session??'unstarted'}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);};
 try{
  [info,resource,models]=await Promise.all([request('/session'),request('/resource'),request('/models')]);armGate=new ArmWindow(models.hand_fiducial);deckGate=new DeckCollection(models.hand_fiducial);referenceNotice=info.reference_notice??null;resetButtons();if(info.restore_site_mode){$('siteMode').value=info.restore_site_mode;$('siteMode').disabled=true;}overview($('overview'),resource.wire);
