@@ -136,6 +136,13 @@ def main():
     ap.add_argument("--port", type=int, default=18777)
     ap.add_argument("--live", action="store_true")
     ap.add_argument(
+        "--model-config",
+        type=Path,
+        default=None,
+        help="Arm model config (firmware_ik, physical_fk, T_tool_hand, noise, bounds) for "
+        "conductor.nominal(config=...); default is the synthetic example placeholder",
+    )
+    ap.add_argument(
         "--roarm-ssh-host",
         default="roarm",
         help="Configured local SSH alias for the live bridge",
@@ -146,7 +153,7 @@ def main():
         help="JSON with A, b (arm command frame, metres); default: model's box",
     )
     a = ap.parse_args()
-    config, model, template, noise = conductor.nominal()
+    config, model, template, noise = conductor.nominal(config=a.model_config)
     if a.reach:
         r = json.loads(a.reach.read_text())
         reach = conductor.Reach(r["A"], r["b"])

@@ -1,0 +1,75 @@
+{
+ "firmware_ik": {
+  "upper_m": 0.23871261466457946,
+  "forearm_m": 0.2801553415517898,
+  "shoulder_height_m": 0.0
+ },
+ "physical_fk": {
+  "upper_m": 0.23871261466457946,
+  "forearm_m": 0.2801553415517898,
+  "shoulder_height_m": 0.0
+ },
+ "T_tool_hand": [
+  [
+   0.0,
+   -1.0,
+   0.0,
+   0.0
+  ],
+  [
+   -1.0,
+   0.0,
+   0.0,
+   -0.001
+  ],
+  [
+   0.0,
+   0.0,
+   -1.0,
+   0.0
+  ],
+  [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ ],
+ "format": "labspace-arm-conductor-config-v1",
+ "description": "Dana 2026-12-10: command XYZ = midpoint of small bevel face at stock gripper tip (parts 1&2); custom gripper/ball seat extends ~30 mm beyond stock, so ball centre ~ +30 mm tool X. Forearm stock. CAD rotation from Astra 166. Candidate, not calibrated.",
+ "nominal_source": {
+  "url": "https://github.com/waveshareteam/roarm_m2/blob/c6ccc5bda2eb92df2f0850d3e63cc42b81557f4f/RoArm-M2_example/RoArm-M2_config.h",
+  "upper_components_mm": [
+   236.82,
+   30.0
+  ],
+  "forearm_components_mm": [
+   280.15,
+   1.73
+  ],
+  "meaning": "Effective lengths from EEMode 0 constants. Geometric elbow-up model, not a servo/firmware emulator. Command z is relative to shoulder, not an assumed floor."
+ },
+ "command_bounds_m": [
+  [
+   0.18,
+   -0.2,
+   0.04
+  ],
+  [
+   0.38,
+   0.2,
+   0.24
+  ]
+ ],
+ "noise": {
+  "jitter_scale": 1.0,
+  "shape_scale": 1.0,
+  "view_translation_rms_m": 0.02,
+  "view_rotation_scale": 1.0,
+  "shared_view_fraction": 0.5
+ },
+ "noise_note": "Existing conductor policy retained for comparison; empirically conditioned template and synthetic 20 mm view-error assumption are NOT a calibrated installed-arm uncertainty model.",
+ "cad_sha256": "546a827ec1d3ba0881173c253371999813dc9e86d95ea546e0a09cedd131cc23",
+ "mount_note": "t = a - R g with a=[+0.030,0,0] m (Dana's ~30 mm estimate), g=CAD ball centre [-1,-30,0] mm",
+ "accepted_for_motion": false
+}
