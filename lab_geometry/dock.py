@@ -23,21 +23,38 @@ def _vector(value):
     return list(value)
 
 
-def declared_dock(*, track=38, position=1, seat_offset_m=(0, 0, 0)):
-    if type(track) is not int or not 1 <= track <= 64:
-        raise ValueError("Dock track must be an integer from 1 to 64")
-    if type(position) is not int or not 1 <= position <= 5:
-        raise ValueError("Dock position must be an integer from 1 to 5 (front to back)")
+def declared_dock(*, carrier_position=24, nest=4, seat_offset_m=(0, 0, 0), config=None):
+    if type(carrier_position) is not int or not 1 <= carrier_position <= 64:
+        raise ValueError("Dock carrier position must be an integer from 1 to 64")
+    if type(nest) is not int or not 0 <= nest <= 4:
+        raise ValueError("Dock nest must be an integer from 0 (rear) to 4 (front)")
     offset = _vector(seat_offset_m)
     raw = RESOURCE.read_bytes()
     d = json.loads(raw)
     grid = d["carrier_grid"]
+    calibration = grid["calibration"]
+    config_path = (
+        Path(config)
+        if config is not None
+        else RESOURCE.parents[2] / "vantage/resources/vantage-20261207-conditional.json"
+    )
+    config_data = json.loads(config_path.read_bytes())
+    wire_hash = hashlib.sha256(
+        json.dumps(
+            config_data["wire"], sort_keys=True, separators=(",", ":"), allow_nan=False
+        ).encode()
+    ).hexdigest()
+    if wire_hash != calibration["wire_sha256"]:
+        raise ValueError(
+            "Dock calibration belongs to a different Vantage wire/frame/template"
+        )
     anchor = grid["anchor_vantage_m"]
-    seat = [
-        anchor[0] + (track - grid["anchor_track"]) * grid["track_pitch_m"],
-        anchor[1],
-        anchor[2] - (position - grid["anchor_position"]) * grid["position_pitch_m"],
-    ]
+    dx = (carrier_position - grid["anchor_carrier_position"]) * grid["carrier_pitch_m"]
+    dz = (nest - grid["anchor_nest"]) * grid["nest_pitch_m"]
+    n = calibration["plane_normal_vantage"]
+    # The supplied datum plane determines height and bottom orientation. Grid
+    # spacing is defined in native deck X/Z, not in an unrelated source frame.
+    seat = [anchor[0] + dx, anchor[1] - (n[0] * dx + n[2] * dz) / n[1], anchor[2] + dz]
     origin = [a + b for a, b in zip(seat, offset, strict=True)]
     R = d["T_carrier_dock_bottom_rotation"]
 
@@ -60,15 +77,17 @@ def declared_dock(*, track=38, position=1, seat_offset_m=(0, 0, 0)):
     }
     T = [R[i] + [origin[i]] for i in range(3)] + [[0, 0, 0, 1]]
     result = {
-        "format": "labspace-declared-dock-display-v1",
+        "format": "labspace-declared-dock-display-v2",
         "resource_sha256": hashlib.sha256(raw).hexdigest(),
-        "track": track,
-        "position": position,
+        "carrier_position": carrier_position,
+        "nest": nest,
+        "wire_sha256": wire_hash,
+        "calibration_plane": calibration,
         "seat_offset_vantage_m": offset,
         "carrier_seat_vantage_m": seat,
         "T_vantage_dock_bottom": T,
-        "label": f"dock (declared, approximate; track {track} position {position})",
-        "warning": "UNVERIFIED grid anchor and seating offset; slope cue height illustrative; display only",
+        "label": f"dock (declared, approximate; carrier {carrier_position} nest {nest})",
+        "warning": "Calibration-derived plane; nominal centered seating UNVERIFIED; slope cue height illustrative; display only",
         "accepted_for_motion": False,
         "uncertainty_status": "unavailable",
         "outline_vantage_m": [point(p) for p in corners],

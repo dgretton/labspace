@@ -178,7 +178,7 @@
   "T_datum_dock_bottom": null,
   "unresolved": [
     "Current physical dock/basket/cord state and transfer of this design to each mounting site",
-    "Dock-bottom centre/height/seating relation to the measured screw-divot datum",
+    "Exact physical dock seating/centering and uncertainty of transferred calibration plane; nominal plate-footprint centering is declared.",
     "Tracked hand-template alignment and relation to the separate solo-rig design frame; the old 5 mm design discrepancy is resolved there by 099",
     "Grip offset in tracked hand frame; local arm response and approach/clearance/stop"
   ],
@@ -194,48 +194,306 @@
     "status": "Separate source frame. No supplied transform, automatic join or hand template in this pickup frame."
   },
   "carrier_grid": {
-    "anchor_track": 17,
-    "anchor_position": 1,
+    "anchor_carrier_position": 17,
+    "anchor_nest": 4,
     "anchor_vantage_m": [
-      0.64,
-      0.093,
-      -0.235
+      0.4800649143424689,
+      0.18317260099088623,
+      -0.19784901974951247
     ],
-    "track_pitch_m": 0.0225,
-    "position_pitch_m": 0.096,
-    "anchor_status": "UNVERIFIED display placeholder near the declared deck front centre; not a measured carrier seat or calibrated track-17 origin.",
-    "directions": "Increasing track is Vantage +x_right; increasing position is Vantage -z_front, same grid transfer as hand-fiducial sites.",
-    "translation_source": {
-      "path": "../../vantage/resources/vantage-20261207-conditional.json",
-      "sha256": "6d7ce01c5fbeb85564c287168228c2c399b9b81c2cdb40bf8067ecc143c0726b",
-      "scope": "Track/position translation differences only; does not supply this placeholder carrier-seat anchor."
-    }
+    "carrier_pitch_m": 0.0225,
+    "nest_pitch_m": 0.096,
+    "directions": "Carrier position increases in Vantage +X/right; nest 0 rear through 4 front/door increases in +Z/front. Base height follows the transferred calibration plane.",
+    "anchor_status": "Carrier 17 nest 4 seat centre uses four-divot centroid in-plane and measured plane height; same rectangular footprint and centered seating declared by operator, no new seat survey.",
+    "calibration": {
+      "method": "12 receipt-checked stylus plane points and four divots; existing 130 hand alignment inverse, no new hand/solver fit",
+      "scope": "Display geometry only. Prior fitted hand alignment and accepted needs_review tip; not independent physical validation.",
+      "run_protocol_sha256": "109023e2970dc0f27cc901ddfa7e316ece07d085ec74da3fb5f3b6a6ad1237d6",
+      "run": "lab-bridge-3site-20261207/bridge-3site-20261207-155036",
+      "tip_path": "tips-20261207/tip-pooled3-20261207-1526.json",
+      "tip_sha256": "bf08018201b8dbaf36fd46bd0c99d7b644fb310534b7506eb1ead268976c7b83",
+      "alignment_path": "vantage-alignment-130/replay-final-v3/bridge-result.json",
+      "alignment_sha256": "a5afe207a44fd4636f58f2aa35035bc33efd2c5adc03225e8cf17a621495e263",
+      "config_sha256": "6d7ce01c5fbeb85564c287168228c2c399b9b81c2cdb40bf8067ecc143c0726b",
+      "wire_sha256": "3ee493810f2f2f018923835633ea4f01e71fb5bdd9157194b5e9a0fbfd301ba5",
+      "session": "82526223-074c-49f3-818a-a81c2405a1c0",
+      "reference": {
+        "generation": 0,
+        "id": "10dbb4c8-5254-41a2-88e9-bc59f42fccf2",
+        "type": "local-floor"
+      },
+      "T_source_vantage": [
+        [
+          0.9999963973899106,
+          -0.0010347608212349004,
+          -0.002476787686267132,
+          -0.5683183660058413
+        ],
+        [
+          0.00099831693327769,
+          0.999891884660757,
+          -0.014670458508862472,
+          0.8847296125237709
+        ],
+        [
+          0.0024917003232207214,
+          0.014667933037833298,
+          0.9998893154594147,
+          -0.3846114995471093
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "source_record_ids": [
+        "a1952762-702e-4e96-9a44-6bcc78c9c876",
+        "2be67184-1163-48a4-9cb1-8725bccb7ea2",
+        "c0893361-5c61-47b8-9f74-acf25a1ba2b7",
+        "7cead0d7-5ec4-4954-a7f5-6aa5f48e7112",
+        "c1670e32-94f9-4d44-88e7-d21863964e52",
+        "c5e3a3d2-02ec-4014-a358-0e4930dcb195",
+        "bad31d19-0cb5-4c20-9da8-139e8e1e58ac",
+        "ec9cc1a9-6811-4d16-90ba-c722b8470541",
+        "17073d8c-2f8b-4f55-97e1-4ff7bbfda8e8",
+        "bf8d1d6c-8d73-4ddc-989a-fa84f65d8669",
+        "6468a188-5840-4b15-a0aa-9c524f0cd62b",
+        "c19c0a53-75ba-4b44-853e-099d2c2fd1de",
+        "6c7fa9a2-f43c-4590-8568-f12ea3ef0134",
+        "99ccce6f-60df-4cbd-95a3-a0a758f878f4",
+        "db0c1bb4-ca6a-4b8f-8fe9-9d2d407e44be",
+        "eeeb3e2c-e096-4a45-8bb2-21d39bf874e9"
+      ],
+      "original_points_source_m": [
+        [
+          -0.14693011053942123,
+          1.0683871503733167,
+          -0.5423228514385618
+        ],
+        [
+          -0.031161354438178482,
+          1.0692233667914792,
+          -0.5392065617405051
+        ],
+        [
+          -0.028819938668359524,
+          1.0690465367112025,
+          -0.6145928399168447
+        ],
+        [
+          -0.1448971846028771,
+          1.0685670375362335,
+          -0.6182447046408159
+        ],
+        [
+          -0.07139698657419044,
+          1.071393645500645,
+          -0.576887227063824
+        ],
+        [
+          -0.07190761784393047,
+          1.0709635325213633,
+          -0.5533489109236729
+        ],
+        [
+          -0.10167335986838225,
+          1.0711480738057322,
+          -0.5565372426463866
+        ],
+        [
+          -0.055783129476279544,
+          1.072096658408904,
+          -0.5819819191864049
+        ],
+        [
+          -0.04722627211460896,
+          1.0716780921935156,
+          -0.5579315955015665
+        ],
+        [
+          -0.042615065487819605,
+          1.0705299645617776,
+          -0.5935034778883603
+        ],
+        [
+          -0.12346070031174372,
+          1.0715903540283631,
+          -0.5950432405734204
+        ],
+        [
+          -0.12689219926348014,
+          1.0720045019611077,
+          -0.5570187465269597
+        ],
+        [
+          -0.1030534611965381,
+          1.0718579232727161,
+          -0.5467035088300892
+        ],
+        [
+          -0.11293720224756548,
+          1.0709376882556687,
+          -0.572097051268641
+        ],
+        [
+          -0.0942341664893951,
+          1.0710680812796496,
+          -0.5961782040361561
+        ],
+        [
+          -0.06706566895952523,
+          1.070426125812281,
+          -0.5993575535491052
+        ]
+      ],
+      "points_vantage_m": [
+        [
+          0.4211771163723151,
+          0.18088834604640144,
+          -0.16143192521406174
+        ],
+        [
+          0.5369540550729271,
+          0.18165038861222318,
+          -0.15861498274893165
+        ],
+        [
+          0.5391074458613763,
+          0.18036539396442378,
+          -0.23399612184109614
+        ],
+        [
+          0.423021040063257,
+          0.17995249350976614,
+          -0.23735304919396033
+        ],
+        [
+          0.49662684559022946,
+          0.18330936946093856,
+          -0.19622366127065216
+        ],
+        [
+          0.4961744372009589,
+          0.1832250898096667,
+          -0.17268037577835138
+        ],
+        [
+          0.46640104227437473,
+          0.1833936453297427,
+          -0.17579733848396986
+        ],
+        [
+          0.5122286538211834,
+          0.18392142115222287,
+          -0.20136677522027305
+        ],
+        [
+          0.5208449886933919,
+          0.18384681442685952,
+          -0.17733416649511308
+        ],
+        [
+          0.5253663980417046,
+          0.18217227344049472,
+          -0.212896689045455
+        ],
+        [
+          0.44451827645066055,
+          0.18329361902223834,
+          -0.2142516002294421
+        ],
+        [
+          0.4411819489562768,
+          0.1842690136923831,
+          -0.1762288915523507
+        ],
+        [
+          0.4650461572906573,
+          0.18424908667502374,
+          -0.16597168870915974
+        ],
+        [
+          0.4550982600627932,
+          0.18296670767742218,
+          -0.1913244402773674
+        ],
+        [
+          0.4737413555986477,
+          0.18272451269900855,
+          -0.21545116400766146
+        ],
+        [
+          0.5009011923897917,
+          0.1820078792542975,
+          -0.21868803443485824
+        ]
+      ],
+      "plane_point_vantage_m": [
+        0.4831774630308892,
+        0.18328161938669152,
+        -0.1931845687920545
+      ],
+      "plane_normal_vantage": [
+        0.0047241157833969975,
+        0.9996372246978417,
+        -0.026516065478534103
+      ],
+      "plane_rms_m": 0.0004606266286048191,
+      "anchor_vantage_m": [
+        0.4800649143424689,
+        0.18317260099088623,
+        -0.19784901974951247
+      ],
+      "T_vantage_dock_bottom_rotation": [
+        [
+          -0.9999888334515109,
+          0.0001253090236823725,
+          0.0047241157833969975
+        ],
+        [
+          0.004725777426662925,
+          0.0265157693856032,
+          0.9996372246978417
+        ],
+        [
+          0.0,
+          0.9996483873200307,
+          -0.026516065478534103
+        ]
+      ],
+      "anchor_assumption": "Carrier 17 nest 4 seat centre uses four-divot centroid in-plane and measured plane height; same rectangular footprint and centered seating declared by operator, no new seat survey.",
+      "uncertainty_status": "unavailable; measured plane scatter omits tip, SLAM, hand/template and alignment uncertainty",
+      "accepted_for_motion": false
+    },
+    "operator_direction": "Dana, December 10: dock seats like the plate-footprint fiducials, on the measured calibration plane; default carrier 24, nest 4."
   },
   "default_placement": {
-    "track": 38,
-    "position": 1,
+    "carrier_position": 24,
+    "nest": 4,
     "seat_offset_vantage_m": [
       0,
       0,
       0
     ],
-    "status": "UNVERIFIED seating height and in-plane offset; zero is a placeholder, not a measured identity relation."
+    "status": "Nominal centered seating on transferred calibration plane; physical seating uncertainty unavailable."
   },
   "T_carrier_dock_bottom_rotation": [
     [
-      -1,
-      0,
-      0
+      -0.9999888334515109,
+      0.0001253090236823725,
+      0.0047241157833969975
     ],
     [
-      0,
-      0,
-      1
+      0.004725777426662925,
+      0.0265157693856032,
+      0.9996372246978417
     ],
     [
-      0,
-      1,
-      0
+      0.0,
+      0.9996483873200307,
+      -0.026516065478534103
     ]
   ],
   "wings_direction_dock_bottom": [

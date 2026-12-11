@@ -86,7 +86,7 @@ export function displayPoint(q,original,display){
 }
 export function dockGeometry(d,T){
  const empty={geometry:[],markers:[]};
- if(d?.format!=='labspace-declared-dock-display-v1'||!rigid(T)||!rigid(d.T_vantage_dock_bottom)||d.accepted_for_motion!==false)return empty;
+ if(d?.format!=='labspace-declared-dock-display-v2'||!rigid(T)||!rigid(d.T_vantage_dock_bottom)||d.accepted_for_motion!==false)return empty;
  for(const [key,n] of [['outline_vantage_m',4],['coupling_cue_vantage_m',4],['wings_arrow_vantage_m',2],['slope_arrow_vantage_m',2]])if(!Array.isArray(d[key])||d[key].length!==n||!d[key].every(finite3))return empty;
  const pickups=Object.entries(d.pickup_points_vantage_m??{});if(pickups.length!==2||!pickups.every(([,p])=>finite3(p)))return empty;
  const P=p=>point(T,p),closed=rows=>rows.flatMap((p,i)=>line(P(p),P(rows[(i+1)%rows.length])));

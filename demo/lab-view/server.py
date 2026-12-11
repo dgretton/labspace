@@ -37,8 +37,8 @@ class Session(vantage.Session):
         self,
         *args,
         restore_from=None,
-        dock_track=38,
-        dock_position=1,
+        dock_carrier_position=24,
+        dock_nest=4,
         dock_seat_offset_m=(0, 0, 0),
         **kwargs,
     ):
@@ -47,7 +47,10 @@ class Session(vantage.Session):
         from restore_source import load_source
 
         dock = declared_dock(
-            track=dock_track, position=dock_position, seat_offset_m=dock_seat_offset_m
+            carrier_position=dock_carrier_position,
+            nest=dock_nest,
+            seat_offset_m=dock_seat_offset_m,
+            config=kwargs["config"],
         )
         source = (
             load_source(restore_from, kwargs["config"], Session, vantage)
@@ -424,6 +427,20 @@ class Session(vantage.Session):
         metadata["placement_sites"] = {
             g["placement_id"]: g["site"] for g in groups if g.get("placement_id")
         }
+        # Capture from this solve's immutable group snapshot, never from the live
+        # collector after it has advanced. These are exactly the 25 window means
+        # consumed by the model, in their observed reference (no display drift).
+        metadata["hand_windows"] = [
+            {
+                "id": g["id"],
+                "site": g["site"],
+                "placement_id": g.get("placement_id"),
+                "points_m": np.asarray(g["mean"]).tolist(),
+                "record_count": len(g["record_ids"]),
+                "restored": "frame_continuity" in g,
+            }
+            for g in groups
+        ]
         return metadata
 
     def estimate(self):
@@ -641,6 +658,7 @@ class Handler(vantage.Handler):
             "display.mjs",
             "conductor-link.mjs",
             "arm-window.mjs",
+            "bird.mjs",
             "measurement-accept.mjs",
         }
         arm = {"geometry.mjs", "hand_fiducial.mjs", "arm-view/geometry.mjs"}
@@ -668,8 +686,8 @@ def main():
     p.add_argument("--seconds", type=int, default=43200)
     p.add_argument("--prepare-seconds", type=int, default=600)
     p.add_argument("--port", type=int, default=18778)
-    p.add_argument("--dock-track", type=int, default=38)
-    p.add_argument("--dock-position", type=int, default=1, help="1=front; 5=rear")
+    p.add_argument("--dock-carrier-position", type=int, default=24)
+    p.add_argument("--dock-nest", type=int, default=4, help="0=rear; 4=front/door")
     p.add_argument(
         "--dock-seat-offset-mm",
         type=float,
@@ -688,8 +706,8 @@ def main():
             a.prepare_seconds,
             config=a.config,
             restore_from=a.restore_from[0] if a.restore_from else None,
-            dock_track=a.dock_track,
-            dock_position=a.dock_position,
+            dock_carrier_position=a.dock_carrier_position,
+            dock_nest=a.dock_nest,
             dock_seat_offset_m=[v / 1000 for v in a.dock_seat_offset_mm],
         )
     except (ValueError, OSError) as exc:

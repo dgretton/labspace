@@ -103,6 +103,18 @@ export class PanelAnchor {
     return this.matrix();
   }
   matrix(){if(!this.position)return null;const c=Math.cos(this.yaw),s=Math.sin(this.yaw),[x,y,z]=this.position;return [c,0,-s,0,0,1,0,0,s,0,c,0,x,y,z,1];}
+  hit(ray,controls=['redo','plane','done']){
+    const m=this.matrix();if(!m||!ray)return null;
+    const normal=[m[8],m[9],m[10]],right=[m[0],m[1],m[2]],denom=dot(ray.direction,normal);
+    if(!Number.isFinite(denom)||Math.abs(denom)<1e-8)return null;
+    const t=dot(sub(this.position,ray.origin),normal)/denom;
+    if(!(t>0)||t>ray.range)return null;
+    const delta=sub(ray.origin.map((v,i)=>v+t*ray.direction[i]),this.position),x=dot(delta,right),y=delta[1];
+    // Exact painted rectangles, including gaps; no gaze latch or grace here.
+    const u=(x+.55)/1.1*1024,v=(.25-y)/.5*384,width=1024/controls.length,index=Math.floor(u/width);
+    if(index<0||index>=controls.length||u<index*width+8||u>(index+1)*width-8||v<300||v>376)return null;
+    return {control:controls[index],point:ray.origin.map((value,i)=>value+t*ray.direction[i]),distance:t};
+  }
   aim(head,now,controls=['redo','plane','done']){
     const layout=controls.join('/');
     if(this.layout!==layout||(this.aimAt!==null&&now-this.aimAt>INPUT_POLICY.max_frame_gap_ms))this.clearAim();

@@ -24,8 +24,8 @@ def test_http_models_and_exact_separate_config(tmp_path):
         tmp_path / "new",
         config=CONFIG,
         worker=False,
-        dock_track=30,
-        dock_position=2,
+        dock_carrier_position=30,
+        dock_nest=2,
         dock_seat_offset_m=[0.001, 0.02, -0.03],
     )
     listener = None
@@ -40,7 +40,7 @@ def test_http_models_and_exact_separate_config(tmp_path):
         ) as response:
             models = json.load(response)
         dock = models["dock"]
-        assert dock["track"] == 30 and dock["position"] == 2
+        assert dock["carrier_position"] == 30 and dock["nest"] == 2
         assert dock["seat_offset_vantage_m"] == [0.001, 0.02, -0.03]
         assert json.loads((state.output / "dock-display.json").read_bytes()) == dock
         raw = CONFIG.read_bytes()
@@ -65,8 +65,8 @@ def test_invalid_dock_before_output_or_worker(tmp_path, monkeypatch):
         )
 
     monkeypatch.setattr(server.vantage.Session, "__init__", forbidden)
-    with pytest.raises(ValueError, match="track"):
-        server.Session(tmp_path / "new", config=CONFIG, dock_track=0)
+    with pytest.raises(ValueError, match="carrier position"):
+        server.Session(tmp_path / "new", config=CONFIG, dock_carrier_position=0)
     assert not (tmp_path / "new").exists()
 
 
@@ -100,7 +100,7 @@ def test_cli_integer_flags_and_prestart_validation(tmp_path):
             str(CONFIG),
             "--output",
             str(tmp_path / "new"),
-            "--dock-track",
+            "--dock-carrier-position",
             "3.5",
         ],
         capture_output=True,

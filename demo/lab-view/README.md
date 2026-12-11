@@ -17,24 +17,36 @@ python demo/lab-view/server.py \
 The [declared dock resource](../../lab_geometry/README.md) is drawn once a deck
 estimate is available: gold bottom outline, cyan coupling-plane cue, orange
 wings/door arrow, green upward slope cue and pink lower/upper pickup markers.
-It follows the **same deck display drift** as the wireframe. The label includes
-the integer track/position; seating is visibly **UNVERIFIED**. Defaults are
-track **38**, position **1** (front), with a zero seating correction. Override at
-startup, for example:
+It follows the **same deck display drift** as the wireframe. The default is
+**carrier position 24, nest 4**; nests run **0 at the rear through 4 at the door**.
+Carrier positions use the same 22.5 mm X/right grid as the hand-fiducial sites;
+nests use 96 mm Z/front spacing. Override explicitly at startup:
 
 ```sh
-python demo/lab-view/server.py --config vantage/resources/vantage-20261207-conditional.json --output NEW-RUN --dock-track 38 --dock-position 1 --dock-seat-offset-mm 0 20 0
+python demo/lab-view/server.py --config vantage/resources/vantage-20261207-conditional.json --output NEW-RUN --dock-carrier-position 24 --dock-nest 4 --dock-seat-offset-mm 0 0 0
 ```
 
-The three corrections are **RIGHT UP FRONT**, in millimetres. This example lifts
-the nominal bottom by 20 mm; it is not a measured offset. The carrier anchor and
-seating remain explicit placeholders for local visual correction. CAD +Y points
-toward the wings/door; leveling its bottom yields the approximately 5° upward
-coupling direction cue toward Vantage +Z/front. Exact coupling height is unknown;
-the 35 mm cue height is illustrative. See the resource documentation for the
-coordinate arithmetic and limits. `dock-display.json` records this run's display
-parameters; the numerical `resource-config.json` is unchanged. Restoration of deck
-inputs does not import or silently adopt a previous run's dock display settings.
+The old `--dock-track` / `--dock-position` (1-based front-to-back) flags are replaced
+by these names; old flags refuse instead of silently changing meaning. The three
+optional corrections remain **RIGHT UP FRONT**, in millimetres.
+
+The base lies on the 12-point stylus calibration plane from the supplied 3-site
+fiducial run, transferred into Vantage using its **retained 130 hand alignment**.
+No old alignment was rerun. The four-divot centroid supplies the nominal centered
+carrier-17/nest-4 anchor. Same rectangular footprint/centered seating is the
+operator's declared model, not a fresh seat survey. The resource preserves the
+original points, reference, transform and hashes, including the accepted
+`needs_review` tip. Plane scatter (0.461 mm) omits tip/SLAM/template/alignment
+uncertainty and is not a physical accuracy bound. This replaces the old deck-height
+placeholder, about 90 mm too low for this carrier plane. A different wire/frame/
+template refuses startup before output creation; no reference identity is guessed.
+
+CAD +Y points toward the wings/door; the approximately 5° upward coupling cue is
+relative to the dock bottom, now oriented on that plane. Exact coupling height is
+unknown; its 35 mm cue height is illustrative. Seating remains visibly UNVERIFIED.
+See [lab geometry](../../lab_geometry/README.md) for arithmetic and limits.
+`dock-display.json` records this run's parameters; numerical `resource-config.json`
+is unchanged. Restored deck inputs do not import previous display settings.
 
 With an arm estimate, a pink **Predicted grip (nominal; not measured)** marker uses
 the conductor's current proposal, existing nominal kinematics and angled arm-mount
@@ -110,14 +122,23 @@ Choose AR or VR and **Enter and Start**. In deck mode use **New view**, **Next s
 **Mode** (deck hand/probe), **Capture**, **Arm**, **Done**. Probe feature selection
 advances after a touch; the desktop **Next probe point** also advances it. In arm
 mode the same panel has **Ready**, **Move**, **Deck**, **Skip**, **Status**, **Done**.
-While waiting for a deck hand view or arm Ready, a **right-hand pinch or right
-controller trigger accepts anywhere**, with no gaze/ray requirement and a usable
-left measurement pose. Pinch requires a fresh 200 ms open (>=40 mm), then 100 ms
-closed (<=25 mm) edge; held gestures do not repeat. Missing, stale or ambiguous
-sources refuse. Only the API-declared right source controls acceptance; tracking
-misclassification itself cannot be ruled out in software. An already aimed
-non-accept panel button takes precedence. **Move always requires an aimed press**.
-The left hand never gestures. Other controls retain the panel interaction.
+Panel selection uses a **right-hand Sphere Fit Bird** cursor adapted from the
+supplied Dana Gretton/Aubrey Simonson implementation. Its fitted sphere, nonlinear
+range and scalar Kalman filter affect only the cursor. Point at a button, dwell
+250 ms with the index released for 200 ms, then curl the index for 100 ms to
+select. The relevant depth thresholds are 5 mm released / 7 mm curled. Touching
+a button, a free pinch, head aiming, or a held curl does not click. **Move requires
+the same deliberate button selection**; the left measurement hand never controls it.
+A right controller uses its own ray with 250 ms dwell, then a fresh trigger press.
+Missing/ambiguous sources, source changes, lost tracking and >250 ms hand gaps reset
+intent. Unsupported/degenerate sphere fits and >8 m cursor range hide/refuse it.
+These UI thresholds are not sensor uncertainty or a physical precision claim.
+Actual wearer pointing/feel still needs local verification.
+
+**New view / Ready becomes Stop view** while waiting or after admission. Selecting
+it again stops that view; already saved measurements remain. A fresh action starts
+a new view. This prevents unintended continuous capture and allows deliberate
+repeated views. The controls stay in the same world-anchored panel.
 
 Acceptance gives a short tone when Web Audio is available, optional controller
 haptics, and a 1.2-second world-position marker near the measured wrist. The panel
@@ -138,11 +159,13 @@ at least 15 distinct-position samples spanning 1.9 seconds, every joint's p90 an
 latest displacement from its coordinatewise median <=4 mm. A failed stillness
 window keeps waiting. The panel shows live shape and stillness values. The entire
 passing window (up to 64 original rows) is uploaded once; later frames do not add
-overlapping views. Repeated Ready while waiting or after admission is a no-op.
+overlapping views. Stop view cancels waiting or closes the admitted view without
+deleting its rows.
 Move, Skip, Deck, Done or tracking interruption clears it. A transport reply and
 Ready are not measured arrival.
 
-Arm shape is report-only at 10 mm RMS: every saved row has `shape_status` and
+**Both deck hand New view and arm Ready use this same gate.** Shape is report-only
+at 10 mm RMS: every saved row has `shape_status` and
 `admission.shape` (RMS, maximum joint residual, worst joint, pass/threshold), plus
 the window's worst RMS status. The only shape refusal is RMS >30 mm, which clears
 the candidate window while Ready keeps waiting. This is Dana's provisional coarse
@@ -151,7 +174,19 @@ contains no labelled negative-control distribution with which to choose such a
 bound. The operator must check the joint crosses stay on the print; a still real
 hand that resembles the template cannot be guaranteed to fail. Original measured
 scatter remains in the rows; no covariance or kinematic model was retuned. Existing
-standalone arm-view/dock and deck policies are unchanged.
+standalone arm-view/dock and Vantage page policies are unchanged. A stationary
+print at the wrong site can pass: this gate does not validate the selected label.
+
+The selected site displays **all active solve-window means**, 25 joints per window,
+in their original observation coordinates: cyan fresh, orange restored. These are
+the exact means passed to the solve, not every raw row and not fitted predictions.
+The count is shown; changing site/reference changes the display. The server snapshots
+these windows with that calculation, so a late result cannot borrow newer inputs.
+
+Warnings appear in a separate amber world panel **above** the main controls/status
+panel, rather than covering its text. Long warnings wrap, with a desktop continuation
+notice when needed. Geometry and panels share a depth buffer: nearer hand points
+and other geometry occlude the panel, and geometry behind it stays behind it.
 
 The unresolved-request event must first receive its raw archive acknowledgement.
 Then Move is sent once with `{proposal_id, requested_ms: Date.now()}`. No pre-poll,
@@ -291,7 +326,7 @@ it as a failed command or stop. Transport/unknown-outcome handling is unchanged.
 ## Checks
 
 `node --experimental-vm-modules demo/lab-view/client.test.mjs` exercises the actual
-client and renderer, same-XR switching, Ready/command binding, right-trigger Move,
+client and renderer, same-XR switching, Ready/Stop and command binding, intentional Bird/controller selection,
 network/hidden/context failures, exact receipts and terminal boundaries.
 `display.test.mjs` covers proper rigid interpolation, steep transforms, polyhedron
 construction, display prior and covariance invariance under a distant origin.

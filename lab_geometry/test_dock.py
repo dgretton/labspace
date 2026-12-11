@@ -30,7 +30,10 @@ def test_original_cad_chain_and_slope():
     placed = declared_dock()
     R = np.array(placed["T_vantage_dock_bottom"])[:3, :3]
     assert np.linalg.det(R) == pytest.approx(1)
-    np.testing.assert_array_equal(R @ [0, 1, 0], [0, 0, 1])
+    np.testing.assert_allclose(
+        R[:, 2], d["carrier_grid"]["calibration"]["plane_normal_vantage"], atol=1e-14
+    )
+    assert R[2, 1] > 0.99
     a, b = np.array(placed["slope_arrow_vantage_m"])
     assert b[1] > a[1] and b[2] > a[2]  # up toward door, native Y-up
     assert not placed["accepted_for_motion"]
@@ -44,14 +47,18 @@ def test_grid_matches_declared_hand_site_differences_and_offset():
             RESOURCE.parents[2] / "vantage/resources/vantage-20261207-conditional.json"
         ).read_bytes()
     )
-    anchor = np.array(declared_dock(track=17)["carrier_seat_vantage_m"])
-    for track, position, name in [
-        (17, 5, "vantage-nest-17-rear"),
-        (4, 2, "vantage-nest-04-second-from-front"),
+    anchor = np.array(declared_dock(carrier_position=17)["carrier_seat_vantage_m"])
+    for carrier, nest, name in [
+        (17, 0, "vantage-nest-17-rear"),
+        (4, 3, "vantage-nest-04-second-from-front"),
     ]:
-        seat = declared_dock(track=track, position=position)["carrier_seat_vantage_m"]
+        seat = declared_dock(carrier_position=carrier, nest=nest)[
+            "carrier_seat_vantage_m"
+        ]
         np.testing.assert_allclose(
-            np.array(seat) - anchor, config["sites"][name], atol=1e-15
+            (np.array(seat) - anchor)[[0, 2]],
+            np.array(config["sites"][name])[[0, 2]],
+            atol=1e-15,
         )
     default = declared_dock()
     corrected = declared_dock(seat_offset_m=(0.01, 0.02, -0.03))
@@ -69,20 +76,21 @@ def test_grid_matches_declared_hand_site_differences_and_offset():
     assert default["resource_sha256"] == corrected["resource_sha256"]
     assert default["placement_sha256"] != corrected["placement_sha256"]
     np.testing.assert_allclose(
-        np.array(default["T_vantage_dock_bottom"])[:3, 3], [1.1125, 0.093, -0.235]
+        np.array(default["T_vantage_dock_bottom"])[:3, 3],
+        [0.6375649143424689, 0.1824282830564566, -0.19784901974951247],
     )
 
 
 @pytest.mark.parametrize(
     "kwargs",
     [
-        {"track": True},
-        {"track": 1.5},
-        {"track": 0},
-        {"track": 65},
-        {"position": 0},
-        {"position": 6},
-        {"position": "1"},
+        {"carrier_position": True},
+        {"carrier_position": 1.5},
+        {"carrier_position": 0},
+        {"carrier_position": 65},
+        {"nest": -1},
+        {"nest": 5},
+        {"nest": "1"},
         {"seat_offset_m": [0, float("nan"), 0]},
         {"seat_offset_m": [0, 0]},
         {"seat_offset_m": [0, True, 0]},
@@ -107,7 +115,7 @@ for(const time of [10,1010,2010,4010]){
  assert.equal(g.geometry.length,5);assert.equal(g.markers.length,5);
  assert.deepEqual(g.geometry[0].vertices.slice(0,3),point(displayed,d.outline_vantage_m[0]));
  assert.ok(g.geometry.every(x=>x.vertices.every(Number.isFinite)));
- assert.match(g.markers[0].label,/track 38 position 1/);
+ assert.match(g.markers[0].label,/carrier 24 nest 4/);
 }
 assert.equal(dockGeometry({...d,accepted_for_motion:true},I).geometry.length,0);
 assert.equal(dockGeometry({...d,pickup_points_vantage_m:{}},I).geometry.length,0);
@@ -122,3 +130,41 @@ console.log('Actual declared dock passes through the same displayed deck transfo
         check=True,
     )
     print(result.stdout)
+
+
+def test_calibration_plane_chain_and_every_base_corner():
+    d = json.loads(RESOURCE.read_bytes())
+    c = d["carrier_grid"]["calibration"]
+    T = np.array(c["T_source_vantage"])
+    transferred = (np.array(c["original_points_source_m"]) - T[:3, 3]) @ T[:3, :3]
+    np.testing.assert_allclose(transferred, c["points_vantage_m"], atol=1e-14)
+    plane = transferred[4:]
+    centre = plane.mean(0)
+    n = np.linalg.svd(plane - centre)[2][-1]
+    n *= np.sign(n[1])
+    np.testing.assert_allclose(n, c["plane_normal_vantage"], atol=1e-14)
+    assert c["plane_rms_m"] == pytest.approx(
+        np.sqrt(np.mean(((plane - centre) @ n) ** 2))
+    )
+    for carrier, nest in [(17, 4), (24, 4), (25, 0), (4, 3)]:
+        placed = declared_dock(carrier_position=carrier, nest=nest)
+        bottom = np.array(placed["outline_vantage_m"])
+        np.testing.assert_allclose((bottom - centre) @ n, 0, atol=1e-14)
+        assert (
+            np.mean(bottom, axis=0)[1] > 0.16
+        )  # measured carrier, not old deck y=.093
+    assert declared_dock()["carrier_position"] == 24
+    assert declared_dock()["nest"] == 4
+
+
+def test_calibration_refuses_different_frame_before_placement(tmp_path):
+    config = json.loads(
+        (
+            RESOURCE.parents[2] / "vantage/resources/vantage-20261207-conditional.json"
+        ).read_bytes()
+    )
+    config["wire"]["frame"]["origin_m"][0] += 0.1
+    path = tmp_path / "changed.json"
+    path.write_text(json.dumps(config))
+    with pytest.raises(ValueError, match="different Vantage"):
+        declared_dock(config=path)

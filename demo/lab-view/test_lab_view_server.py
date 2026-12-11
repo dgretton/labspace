@@ -133,6 +133,7 @@ def test_loopback_routes_only(tmp_path):
             "conductor-link.mjs",
             "hand_fiducial.mjs",
             "arm-window.mjs",
+            "bird.mjs",
             "measurement-accept.mjs",
             "arm-view/geometry.mjs",
             "geometry.mjs",
@@ -774,5 +775,57 @@ def test_comparison_archive_failure_closes_run_after_raw_commit(tmp_path):
         assert s.reason and s.estimate()["result"] is None
         assert (s.output / "packets/000001.json").read_bytes() == raw
         assert list(s.groups) == ["157-audit-fresh"]
+    finally:
+        s.close()
+
+
+def test_display_windows_bind_actual_solve_snapshot_and_restoration(tmp_path):
+    import numpy as np
+
+    s, arm, _ = setup(tmp_path)
+    try:
+        sites = list(s.config["sites"])
+        rows = [
+            row
+            for tag, site, shift in [
+                ("163-a", sites[0], (0, 0, 0)),
+                ("163-b", sites[0], (0.04, 0, 0)),
+                ("163-c", sites[1], (0, 0, 0)),
+            ]
+            for row in deck_rows(s, arm, tag=tag, site=site, shift=shift)
+        ]
+        original = current_packet(s, rows)
+        s.ingest(original)
+        s.thread = threading.Thread(target=s.work)
+        s.thread.start()
+        solved = wait_result(s)
+        shown = {g["id"]: g for g in solved["hand_windows"]}
+        assert set(shown) == {g["id"] for g in solved["source_groups"]}
+        for key, group in s.groups.items():
+            np.testing.assert_array_equal(shown[key]["points_m"], group["mean"])
+            assert shown[key]["record_count"] == len(group["record_ids"])
+            assert shown[key]["restored"] is False
+        np.testing.assert_allclose(
+            np.asarray(shown["163-b"]["points_m"])
+            - np.asarray(shown["163-a"]["points_m"]),
+            np.tile([0.04, 0, 0], (25, 1)),
+            atol=1e-12,
+        )
+        # No fitted transform or interpolation moves the observed crosses.
+        frozen = deepcopy(solved["hand_windows"])
+        s.start(continuation(s))
+        assert s.estimate()["result"] is None
+        s.context_action(context_action(s, op="163-restore"))
+        restored = wait_result(s)
+        assert all(w["restored"] for w in restored["hand_windows"])
+        assert [w["points_m"] for w in restored["hand_windows"]] == [
+            w["points_m"] for w in frozen
+        ]
+        s.ingest(current_packet(s, deck_rows(s, arm, tag="163-fresh", site=sites[0])))
+        fresh = wait_result(s)
+        assert {w["id"] for w in fresh["hand_windows"]} == {"163-fresh", "163-c"}
+        assert solved["hand_windows"] == frozen
+        assert (s.output / "packets/000000.json").read_bytes() == original
+        assert len(server.vantage.base.encoded(fresh["hand_windows"])) < 16384
     finally:
         s.close()
