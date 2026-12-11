@@ -58,3 +58,26 @@ The [combined viewer](../demo/lab-view/README.md) exposes startup placement flag
 saves `dock-display.json` with exact resource/placement hashes, and draws these
 primitives under the same displayed deck transform. There is no compatibility copy,
 separate storage service, solver dependency or dock-targeted proposal path.
+
+## Declared pickup/dropoff sequence (Dana, 2026-12-11)
+
+`transfer_sequence` in [dock.json](resources/dock.json) declares the ball/plate sequence in the
+`dock_bottom` frame (+Y front/door in the deck plane, +Z up). **Pickup** = the lower configuration
+(bottom point); **dropoff** = the upper configuration (top point). Named points
+(`transfer_points_dock_bottom()`):
+
+- **waypoint**: same X as pickup, `forward_of_pickup_m` (10 mm) front-ward of the pickup, and
+  `height_fraction_pickup_to_dropoff` (0.6) of the pickup→dropoff rise (must be ≥ 0.5). It keeps the
+  ball clear of the plate edge that a straight pickup→dropoff path would hit. **Provisional**:
+  check it visually in VR and adjust these two numbers.
+- **plate_lift** = **approach_near**: 20 mm above dropoff. **approach_far**: 80 mm front and 20 mm above
+  dropoff, giving a straight-line approach.
+
+Steps: move pickup (gripper open) → grip → waypoint → dropoff → plate_lift (pick up plate) →
+excursion (TBD, return) → approach_far → approach_near → dwell 20 s (plate stops oscillating) →
+dropoff (hold) → waypoint → release (the ball falls back to the pickup by itself).
+
+The combined viewer draws the waypoint and approach points (light-blue crosses) and the ball path
+through the sequence. Like the rest of this resource, the sequence is **display and declaration
+only**: `accepted_for_motion` is false, nothing generates arm commands from it, and its accuracy is
+bounded by the unverified dock seating.

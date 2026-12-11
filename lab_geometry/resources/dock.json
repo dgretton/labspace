@@ -510,5 +510,96 @@
       "path": "lab-cad-20261203/dock-side-view-onshape.png",
       "sha256": "fdf1645089ff3bb783d1476e74be87b6615b4b35c7b7516de3bbadaf9671dc86"
     }
+  },
+  "transfer_sequence": {
+    "status": "declared nominal sequence (Dana, 2026-12-11); display only until accepted_for_motion; waypoint parameters provisional, to be checked visually in VR",
+    "frame": "dock_bottom (+Y toward door/front in the deck plane, +Z up = deck-plane normal)",
+    "pickup_point": "lower",
+    "dropoff_point": "upper",
+    "waypoint": {
+      "forward_of_pickup_m": 0.01,
+      "height_fraction_pickup_to_dropoff": 0.6,
+      "x": "same as pickup",
+      "requirement": "Dana: a little front-ward, and at least halfway up the vertical rise from pickup to dropoff, so the ball path avoids the plate edge that a straight pickup->dropoff path would hit",
+      "minimum_height_fraction": 0.5
+    },
+    "offsets_m": {
+      "plate_lift_up": 0.02,
+      "approach_front": 0.08,
+      "approach_up": 0.02
+    },
+    "dwell_s": {
+      "settle_above_dropoff": 20.0
+    },
+    "steps": [
+      {
+        "n": 1,
+        "action": "move",
+        "to": "pickup",
+        "note": "gripper open"
+      },
+      {
+        "n": 2,
+        "action": "grip",
+        "note": "grab the ball at the pickup (bottom) point"
+      },
+      {
+        "n": 3,
+        "action": "move",
+        "to": "waypoint"
+      },
+      {
+        "n": 4,
+        "action": "move",
+        "to": "dropoff",
+        "note": "top point"
+      },
+      {
+        "n": 5,
+        "action": "move",
+        "to": "plate_lift",
+        "note": "pick up the plate: about 20 mm straight up"
+      },
+      {
+        "n": 6,
+        "action": "excursion",
+        "note": "go somewhere else (TBD), finish up, come back; not yet defined"
+      },
+      {
+        "n": 7,
+        "action": "move",
+        "to": "approach_far",
+        "note": "80 mm front (door-ward) and 20 mm above dropoff: ensures a straight-line approach"
+      },
+      {
+        "n": 8,
+        "action": "move",
+        "to": "approach_near",
+        "note": "20 mm above dropoff"
+      },
+      {
+        "n": 9,
+        "action": "dwell",
+        "seconds_key": "settle_above_dropoff",
+        "note": "let the plate stop oscillating"
+      },
+      {
+        "n": 10,
+        "action": "move",
+        "to": "dropoff",
+        "note": "do not release"
+      },
+      {
+        "n": 11,
+        "action": "move",
+        "to": "waypoint"
+      },
+      {
+        "n": 12,
+        "action": "release",
+        "note": "drop the ball; it falls back to the pickup point on its own"
+      }
+    ],
+    "accepted_for_motion": false
   }
 }

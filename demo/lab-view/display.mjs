@@ -91,10 +91,16 @@ export function dockGeometry(d,T){
  for(const [key,n] of [['outline_vantage_m',4],['coupling_cue_vantage_m',4],['wings_arrow_vantage_m',2],['slope_arrow_vantage_m',2]])if(!Array.isArray(d[key])||d[key].length!==n||!d[key].every(finite3))return empty;
  const pickups=Object.entries(d.pickup_points_vantage_m??{});if(pickups.length!==2||!pickups.every(([,p])=>finite3(p)))return empty;
  const P=p=>point(T,p),closed=rows=>rows.flatMap((p,i)=>line(P(p),P(rows[(i+1)%rows.length])));
+ // Declared pickup/dropoff sequence (display only): named points and the ball path through them.
+ const tp=d.transfer_points_vantage_m??{},names=['pickup','waypoint','dropoff','plate_lift','approach_far','approach_near'];
+ const hasTransfer=names.every(k=>finite3(tp[k]));
+ const path=hasTransfer?['pickup','waypoint','dropoff','plate_lift','approach_far','approach_near','dropoff','waypoint'].map(k=>tp[k]):[];
+ const transferGeometry=hasTransfer?[{color:[.3,.75,1,1],vertices:path.slice(1).flatMap((p,i)=>line(P(path[i]),P(p)))},crosses(['waypoint','approach_far','approach_near'].map(k=>P(tp[k])),[.3,.75,1,1],.006)]:[];
+ const transferMarkers=hasTransfer?[{point_m:P(tp.waypoint),label:'waypoint (declared, provisional)'},{point_m:P(tp.approach_far),label:'approach: 80 mm front, 20 mm up'},{point_m:P(tp.approach_near),label:'20 mm above dropoff / plate lift'}]:[];
  const arrow=([a,b])=>{const v=b.map((x,i)=>x-a[i]),n=norm(v);return n<1e-8?[]:[...line(P(a),P(b)),...[-1,1].flatMap(s=>line(P(b),P(b.map((x,i)=>x-v[i]*.012/n+(i===0?s*.008:0)))))];};
- return {geometry:[{color:[1,.75,.2,1],vertices:closed(d.outline_vantage_m)},{color:[.25,.9,.9,1],vertices:closed(d.coupling_cue_vantage_m)},{color:[1,.5,.1,1],vertices:arrow(d.wings_arrow_vantage_m)},{color:[.25,1,.65,1],vertices:arrow(d.slope_arrow_vantage_m)},crosses(pickups.map(([,p])=>P(p)),[1,.4,.9,1],.007)],markers:[
+ return {geometry:[{color:[1,.75,.2,1],vertices:closed(d.outline_vantage_m)},{color:[.25,.9,.9,1],vertices:closed(d.coupling_cue_vantage_m)},{color:[1,.5,.1,1],vertices:arrow(d.wings_arrow_vantage_m)},{color:[.25,1,.65,1],vertices:arrow(d.slope_arrow_vantage_m)},crosses(pickups.map(([,p])=>P(p)),[1,.4,.9,1],.007),...transferGeometry],markers:[
   {point_m:P(d.T_vantage_dock_bottom.slice(0,3).map(r=>r[3])),label:d.label},
   {point_m:P(d.wings_arrow_vantage_m[1]),label:'wings / door →; seating UNVERIFIED'},
   {point_m:P(d.slope_arrow_vantage_m[1]),label:'coupling slope cue ↑ toward door (nominal)'},
-  ...pickups.map(([name,p])=>({point_m:P(p),label:`${name} pickup (declared)`}))]};
+  ...pickups.map(([name,p])=>({point_m:P(p),label:`${name} pickup (declared)`})),...transferMarkers]};
 }

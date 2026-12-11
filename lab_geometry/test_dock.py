@@ -112,13 +112,15 @@ const I=[[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]], T=[[0,-1,0,3],[1,0,0,-2],[0,0
 const drift=new Drift();drift.update(I,'r',0);drift.update(T,'r',10);
 for(const time of [10,1010,2010,4010]){
  const displayed=drift.at(time),g=dockGeometry(d,displayed);
- assert.equal(g.geometry.length,5);assert.equal(g.markers.length,5);
+ assert.equal(g.geometry.length,7);assert.equal(g.markers.length,8);
  assert.deepEqual(g.geometry[0].vertices.slice(0,3),point(displayed,d.outline_vantage_m[0]));
  assert.ok(g.geometry.every(x=>x.vertices.every(Number.isFinite)));
  assert.match(g.markers[0].label,/carrier 23 nest 4/);
 }
 assert.equal(dockGeometry({...d,accepted_for_motion:true},I).geometry.length,0);
 assert.equal(dockGeometry({...d,pickup_points_vantage_m:{}},I).geometry.length,0);
+const {transfer_points_vantage_m:_omit,...noTransfer}=d;assert.equal(dockGeometry(noTransfer,I).geometry.length,5);
+assert.ok(dockGeometry(d,I).markers.some(m=>/waypoint/.test(m.label)));
 console.log('Actual declared dock passes through the same displayed deck transform at every drift step');
 """
     result = subprocess.run(
@@ -168,3 +170,37 @@ def test_calibration_refuses_different_frame_before_placement(tmp_path):
     path.write_text(json.dumps(config))
     with pytest.raises(ValueError, match="different Vantage"):
         declared_dock(config=path)
+
+
+def test_transfer_sequence_waypoint_and_offsets():
+    """Dana 2026-12-11: waypoint a little front-ward and at least halfway up the pickup->dropoff rise."""
+    from lab_geometry.dock import transfer_points_dock_bottom
+
+    d = json.loads(RESOURCE.read_bytes())
+    t = {k: np.array(v) for k, v in transfer_points_dock_bottom(d).items()}
+    pick, drop, way = t["pickup"], t["dropoff"], t["waypoint"]
+    assert drop[2] > pick[2]
+    assert way[2] >= pick[2] + 0.5 * (drop[2] - pick[2])  # at least halfway up
+    assert way[1] > pick[1]  # front-ward (+Y toward door)
+    np.testing.assert_allclose(t["plate_lift"] - drop, [0, 0, 0.020])
+    np.testing.assert_allclose(t["approach_far"] - drop, [0, 0.080, 0.020])
+    np.testing.assert_allclose(t["approach_near"] - drop, [0, 0, 0.020])
+    steps = d["transfer_sequence"]["steps"]
+    assert [s["n"] for s in steps] == list(range(1, len(steps) + 1))
+    assert [s.get("to") for s in steps if s["action"] == "move"] == [
+        "pickup", "waypoint", "dropoff", "plate_lift", "approach_far", "approach_near", "dropoff", "waypoint"]
+    assert any(s["action"] == "dwell" for s in steps) and d["transfer_sequence"]["dwell_s"]["settle_above_dropoff"] == 20
+    assert steps[-1]["action"] == "release" and not d["transfer_sequence"]["accepted_for_motion"]
+    placed = declared_dock()
+    R = np.array(placed["T_vantage_dock_bottom"])
+    for k, v in t.items():
+        np.testing.assert_allclose((R @ [*v, 1])[:3], placed["transfer_points_vantage_m"][k], atol=1e-12)
+
+
+def test_waypoint_below_halfway_refuses():
+    from lab_geometry.dock import transfer_points_dock_bottom
+
+    d = json.loads(RESOURCE.read_bytes())
+    d["transfer_sequence"]["waypoint"]["height_fraction_pickup_to_dropoff"] = 0.4
+    with pytest.raises(ValueError):
+        transfer_points_dock_bottom(d)

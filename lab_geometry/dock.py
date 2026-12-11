@@ -23,6 +23,31 @@ def _vector(value):
     return list(value)
 
 
+def transfer_points_dock_bottom(d):
+    """Named points of the declared pickup/dropoff sequence, in the dock_bottom frame (metres).
+
+    +Y is toward the door (front) in the deck plane and +Z is up (deck-plane normal).
+    Display/declaration only: nothing here is a motion command.
+    """
+    seq = d["transfer_sequence"]
+    pick = d["pickup_configurations"][seq["pickup_point"]]["point_dock_bottom_m"]
+    drop = d["pickup_configurations"][seq["dropoff_point"]]["point_dock_bottom_m"]
+    w, o = seq["waypoint"], seq["offsets_m"]
+    f = w["height_fraction_pickup_to_dropoff"]
+    if not w["minimum_height_fraction"] <= f <= 1 or w["forward_of_pickup_m"] < 0:
+        raise ValueError("Waypoint must be front-ward and at least the declared fraction of the rise")
+    waypoint = [pick[0], pick[1] + w["forward_of_pickup_m"], pick[2] + f * (drop[2] - pick[2])]
+    up = lambda p, dz: [p[0], p[1], p[2] + dz]  # noqa: E731
+    return {
+        "pickup": list(pick),
+        "waypoint": waypoint,
+        "dropoff": list(drop),
+        "plate_lift": up(drop, o["plate_lift_up"]),
+        "approach_far": [drop[0], drop[1] + o["approach_front"], drop[2] + o["approach_up"]],
+        "approach_near": up(drop, o["approach_up"]),
+    }
+
+
 def declared_dock(*, carrier_position=23, nest=4, seat_offset_m=(0, 0, 0), config=None):
     if type(carrier_position) is not int or not 1 <= carrier_position <= 64:
         raise ValueError("Dock carrier position must be an integer from 1 to 64")
@@ -75,6 +100,7 @@ def declared_dock(*, carrier_position=23, nest=4, seat_offset_m=(0, 0, 0), confi
         k: point(v["point_dock_bottom_m"])
         for k, v in d["pickup_configurations"].items()
     }
+    transfer = transfer_points_dock_bottom(d)
     T = [R[i] + [origin[i]] for i in range(3)] + [[0, 0, 0, 1]]
     result = {
         "format": "labspace-declared-dock-display-v2",
@@ -95,6 +121,8 @@ def declared_dock(*, carrier_position=23, nest=4, seat_offset_m=(0, 0, 0), confi
         "wings_arrow_vantage_m": [point(p) for p in wings],
         "slope_arrow_vantage_m": [point(p) for p in rise],
         "pickup_points_vantage_m": pickups,
+        "transfer_points_vantage_m": {k: point(v) for k, v in transfer.items()},
+        "transfer_steps": d["transfer_sequence"]["steps"],
     }
     result["placement_sha256"] = hashlib.sha256(
         json.dumps(
