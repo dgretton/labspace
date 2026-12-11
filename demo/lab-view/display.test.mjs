@@ -7,7 +7,7 @@ assert.equal(rigid([[1,0,0,0],[0,-1,0,0],[0,0,1,0],[0,0,0,1]]),false);
 const box={A:[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]],b:[1,0,1,0,1,0]},p=polyhedron(box);assert.equal(p.vertices.length,8);assert.equal(p.edges.length,12);
 assert.equal(polyhedron({A:box.A.slice(0,5),b:box.b.slice(0,5)}),null);assert.equal(polyhedron({...box,b:[-1,0,1,0,1,0]}),null);
 const tetra=polyhedron({A:[[-1,0,0],[0,-1,0],[0,0,-1],[1,1,1]],b:[0,0,0,1]});assert.equal(tetra.vertices.length,4);assert.equal(tetra.edges.length,6);
-const a=armGeometry(T,box,null);assert.deepEqual(a.geometry[0].vertices.slice(0,3),point(T,[-.25,-.25,-.05]));assert.equal(a.markers.length,3);assert.equal(a.geometry[4].vertices.length,72);
+const a=armGeometry(T,box,null);assert.deepEqual(a.geometry[0].vertices.slice(0,3),point(T,[-.25,-.25,-.05]));assert.equal(a.markers.length,3);assert.equal(a.geometry.length,4);assert.deepEqual(a.geometry[0].color,[1,.85,0,1]);assert.equal(a.poly.vertices.length,8); // yellow base square + 3 axes; reach computed, not drawn
 const prior=priorMarker({points_local_m:{box_FBR:[1,2,3]}},T);assert.deepEqual(prior.markers[0].point_m,point(T,[1,2,3.4]));assert.match(prior.markers[0].label,/display only/);
 // Same point covariance after shifting the tangent origin: include rotation/translation cross terms.
 const C=Array.from({length:6},(_,i)=>Array.from({length:6},(_,j)=>i===j?.0001:0));
