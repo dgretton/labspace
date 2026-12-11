@@ -64,8 +64,19 @@ class PointSceneModel:
         if len(self._raw) > 2 * 1024 * 1024:
             raise ValueError("Scene exceeds 2 MiB")
         self._d = json.loads(self._raw)
-        if set(self._d) != {"id", "conditions", "features", "shared"}:
+        if set(self._d) not in (
+            {"id", "conditions", "features", "shared"},
+            {"id", "conditions", "features", "shared", "site_profile"},
+        ):
             raise ValueError("Exact scene definition required")
+        if "site_profile" in self._d:
+            from reconcile_plugins.site_scene import expand
+
+            expanded, _ = expand(self._d["site_profile"])
+            if canonical(expanded) != canonical(
+                {k: v for k, v in self._d.items() if k != "site_profile"}
+            ):
+                raise ValueError("Site declaration and expanded point scene differ")
         identifier(self._d["id"])
         if (
             not 1 <= len(self._d["conditions"]) <= 256
@@ -339,7 +350,7 @@ class PointSceneModel:
                 for slot, feature in slots.items():
                     options = marginals.setdefault(entity, {}).setdefault(slot, {})
                     options[feature] = options.get(feature, 0.0) + probability
-        return {
+        result = {
             "basis_sha256": posterior.basis_sha256,
             "condition": posterior.best,
             "bindings": {}
@@ -351,6 +362,11 @@ class PointSceneModel:
             "tied_conditions": list(posterior.tied),
             "meaning": "Provisional conditional model posterior, not calibrated physical confidence",
         }
+        if "site_profile" in self._d:
+            from reconcile_plugins.site_scene import interpretation
+
+            result.update(interpretation(self._d["site_profile"], posterior))
+        return result
 
     def conditioned_frames(self, posterior, condition_id):
         """Frame translation moments conditional on ONE finite interpretation.

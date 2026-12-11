@@ -148,16 +148,105 @@ The integration tests also exercise early numerical progress with pending delive
 
 ```sh
 python -m pytest -q scene_app/test_runtime.py scene_app/test_configuration.py \
-  scene_app/test_spatial.py
+  scene_app/test_spatial.py scene_app/test_sites.py
 # The browser test takes actual replies produced by these HTTP checks:
 node --experimental-vm-modules scene_app/client.test.mjs \
   /new-test-folder/test_http_owned_authority_lost0/actual-http-replies.json \
   /new-test-folder/test_real_app_http_explicit_in0/actual-app-state.json \
   /new-test-folder/test_http_owned_authority_lost0/actual-spatial-replies.json \
-  /new-test-folder/test_http_lost_revision_reply_0/actual-revision-http.json
+  /new-test-folder/test_http_lost_revision_reply_0/actual-revision-http.json \
+  /new-test-folder/test_actual_site_app_revision_0/actual-site-http.json
 ```
 
 Next integration work includes actual live sensor-model/time bindings, richer application conditions and physical display registration. Receipt-backed delivery, spatial inspection and explicit scene revisions are connected; they do not supply those missing models or bindings. The reusable reasoner stays Nestbox-free. This is a continuous executable workflow, not completed headset-on autonomy, live calibration, deployment, private custody or physical verification.
+
+## Declared rigid sites and revisable placements
+
+The [rigid-site compiler](../reconcile_plugins/site_scene.py) creates a point scene
+for a rigid template that may occupy several declared sites. It expands **every**
+combination of supplied placement/site and joint frame hypotheses. Each condition
+assigns a whole placement, including all its slots, to one site. The working answer
+comes from the joint MAP; per-position site marginals show the alternatives without
+combining unrelated marginal winners into an impossible configuration. Multiple
+placements may use the same site; there is no implicit one-to-one constraint.
+
+Compile a complete explicit declaration, then use the existing app and exact
+numerical definition:
+
+```sh
+python -m scene_app.sites --declaration RIGID_SITES.json --output NEW_SCENE.json
+python -m scene_app.server --setup MODULE:FACTORY --scene NEW_SCENE.json \
+  --definition EXACT_DEFINITION --directory OWNED_DIRECTORY
+```
+
+`compile_scene(declaration)` is also a Nestbox-free Python API. Its output includes
+the full declaration as `site_profile`; the point model verifies that it reproduces
+the exact expanded features, conditions and priors. The output can be submitted
+through the existing **Revise the scene model** form while the app continues.
+Accepted revisions reconstruct from the existing journal as described below.
+Compilation creates a new file exclusively, with no authority access or overwrite.
+Startup/revision still validates every fixed landmark and frame against the supplied
+numerical definition before opening a new queue or accepting the revision.
+
+The declaration has exactly these fields:
+
+| Field | Meaning |
+| --- | --- |
+| `format`, `id` | `labspace-rigid-site-scene-v1` and an explicit model ID. |
+| `template` | Map from original sample-slot names to metre points in the template frame. |
+| `sites` | Site ID → `label`, proper 4×4 `transform` (`T_gauge_template`), and `features` mapping every template slot to a distinct existing fixed landmark ID. |
+| `positions` | Exact original observation group → display `label` and `site_priors` giving explicit nonnegative weights for **all** sites. |
+| `frame_hypotheses` | Hypothesis ID → `label`, explicit `prior` weight, and `frames` containing the existing point-scene rotation, Gaussian translation mean/covariance, reference and generation declarations. |
+| `shared` | Explicit shared-variable covariance declarations matching the original observations; `{}` only when none is declared. |
+
+Weights within each position and the frame-hypothesis family normalize separately;
+their product is the **declared independent prior** for a joint condition. At least
+one weight in each family must be positive. Zero-prior alternatives remain recorded.
+Positive weights that would underflow during normalization or joint multiplication
+refuse instead of silently removing modes. Coupled assignment priors or exclusivity
+constraints need another explicit model; this compiler does not invent them.
+
+For a hand template, use all 25 original slot names and explicit template/site
+geometry. An observation's `group` supplies the position identity. The receipt
+adapter derives that group from original acquisition/reference/source/window identity;
+the raw `site_id` label remains audit and **does not become a likelihood input**.
+Inspect exact group IDs in original-point details. Undeclared groups remain waiting
+while supported originals proceed. There is no automatic window segmentation, group
+allocation, site discovery or split of mixed physical positions under one group.
+An explicit model revision can add a known group within the existing bounds.
+
+All original point slots and their supplied independent covariance/shared loadings
+enter the existing joint likelihood. No window mean, thinning, shape gate or fitted
+Nestbox transform is inserted. Template and site transforms do not automatically
+supply an uncertainty model: stable template errors and correlated tracking errors
+must be declared consistently in original observations and the scene. This profile
+uses the existing **proper Gaussian translation priors** and finite rotations; it
+does not silently substitute the older `RigidPositionsModel`'s flat-translation,
+averaged-position likelihood or its empirical fixture noise. No old run is replayed.
+
+The desktop and shared XR view show readable whole-placement interpretations and
+site alternatives; exact group, condition and feature identities remain inspectable.
+Spatial alternative inspection remains read-only. Rounded probabilities, including
+100.00%, are conditional on this finite explicit model, not physical confidence.
+Physical display registration, a calibrated live hand likelihood and acquisition
+remain separate work; neither starting this profile nor opening XR captures data.
+
+Bounds: 1–128 template slots, 1–8 sites, 1–8 declared positions and 1–32 joint frame
+hypotheses, further limited to **256 complete conditions** and 1,024 features.
+For example, two sites across eight positions and one frame hypothesis already
+use all 256 conditions. Both declaration and complete compiled scene must fit
+2 MiB. Existing point, latent, queue and response bounds remain; no latency/heap
+guarantee. Excessive expansion refuses; alternatives and evidence are never pruned
+to fit. See [new synthetic examples and checks](../reconcile_plugins/test_site_scene.py).
+
+Checks exercise original 25-slot observations through real HTTP authority, leased
+partial selection and actual solver: the first placement's provisional Front choice
+revises to Rear when the second placement arrives, old claims survive, both arrival
+orders agree on posterior/basis and final numerical poses, and outage/restart/grant
+loss retain existing behavior. A separate receipted-input case preserves original
+native time and wrong raw labels while independent reasoning proceeds and numerical
+mapping remains pending. Site-profile revision/restart and actual client/shared
+renderer checks cover the same running application, not a parallel demonstration.
 
 ## Explicit scene revisions
 

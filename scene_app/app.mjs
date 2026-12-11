@@ -7,6 +7,7 @@ const spatial=new SpatialView();let spatialRequest=0,contextChoice='',conditionC
 const orbit=new Orbit($('sceneCanvas'),id=>{spatial.selected=id;renderSpatial();});
 let xr=null,ref=null,gl=null,draw=null,attempt=0,lastFrame=null,aim=null,delay=1000;
 let pendingRevision=null,revisionBusy=false;
+const conditionLabel=(p,id)=>p?.interpretation.condition_labels?.[id]??id;
 function renderSpatial(){
  const now=performance.now(),v=spatial.current(state,now);orbit.update(v,spatial.selected);
  $('spatialStatus').textContent=v?`${v.context.frame} · reference ${v.context.reference} / ${v.context.generation} · ${v.condition} ${(v.probability*100).toFixed(2)}% · points ${v.points.length?v.offset+1:0}-${v.offset+v.points.length} of ${v.total}${v.frame_pose?' · '+v.frame_pose.basis+' geometry':' · no model frame; original points only'}`:spatial.error||'Waiting for current spatial evidence';
@@ -22,7 +23,7 @@ async function refreshSpatial(){
  if(pointOffset>=(s.contexts.find(c=>c.key===contextChoice)?.count??0))pointOffset=0;
  if(conditionChoice&&!Object.hasOwn(p.probabilities,conditionChoice))conditionChoice='';
  options($('sceneFrame'),s.contexts.map(c=>[c.key,`${c.frame} · ${c.reference.slice(0,12)} / ${c.generation} · ${c.count}`]),contextChoice);
- options($('sceneCondition'),[['','Follow working choice'],...Object.entries(p.probabilities).map(([k,v])=>[k,`${k} · ${(v*100).toFixed(2)}%`])],conditionChoice);
+ options($('sceneCondition'),[['','Follow working choice'],...Object.entries(p.probabilities).map(([k,v])=>[k,`${conditionLabel(p,k)} · ${(v*100).toFixed(2)}%`])],conditionChoice);
  const condition=conditionChoice||p.best;if(!contextChoice||!condition){spatial.clear('No supported conditional geometry');renderSpatial();return;}
  const query=new URLSearchParams({basis:p.basis_sha256,context:contextChoice,condition,offset:String(pointOffset)}),began=performance.now();
  try{const value=await body(await fetch('/spatial?'+query,{cache:'no-store',signal:AbortSignal.timeout(3000)}));if(token!==spatialRequest)return;if(value.context?.key!==contextChoice||value.condition!==condition||value.offset!==pointOffset)throw Error('Spatial reply differs from requested inspection');const end=performance.now();spatial.accept(value,state,end,end-began);}
@@ -38,9 +39,10 @@ function render(){
  const now=performance.now(),v=state.value,p=state.posterior(now);
  $('connection').textContent=state.current(now)?v.state+' · '+v.reason:state.error||'Waiting for a current reply';
  $('binding').textContent=v?`${v.binding.scope} · ${v.binding.origin} · scene r${v.configuration.revision} ${v.configuration.scene_sha256.slice(0,12)}`:'';
- $('best').textContent=p?`Working interpretation: ${p.best??'model mismatch'}`:'No current interpretation';
+ $('best').textContent=p?`Working interpretation: ${conditionLabel(p,p.best)??'model mismatch'}`:'No current interpretation';
  $('evidence').textContent=p?`${p.used_count} used point records · ${p.waiting_count} waiting · ${p.evidence_scope}`:'';
- $('conditions').replaceChildren(...Object.entries(p?.probabilities??{}).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).map(([id,x])=>{const el=document.createElement('div');el.className='condition';const name=document.createElement('span');name.textContent=id;const n=document.createElement('strong');n.textContent=(100*x).toFixed(2)+'%';const bar=document.createElement('div');bar.className='bar';const fill=document.createElement('span');fill.style.width=(100*x)+'%';bar.appendChild(fill);el.append(name,n,bar);return el;}));
+ $('conditions').replaceChildren(...Object.entries(p?.probabilities??{}).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).map(([id,x])=>{const el=document.createElement('div');el.className='condition';const name=document.createElement('span');name.textContent=conditionLabel(p,id);const n=document.createElement('strong');n.textContent=(100*x).toFixed(2)+'%';const bar=document.createElement('div');bar.className='bar';const fill=document.createElement('span');fill.style.width=(100*x)+'%';bar.appendChild(fill);el.append(name,n,bar);return el;}));
+ $('positions').textContent=p?Object.values(p.interpretation.positions??{}).map(x=>`${x.label} → ${x.site_labels[x.site]??'unassigned'}\n`+Object.entries(x.probabilities).map(([s,v])=>`  ${x.site_labels[s]}: ${(v*100).toFixed(2)}%`).join('\n')).join('\n\n'):'';
  $('bindings').textContent=p?Object.entries(p.interpretation.bindings).map(([entity,slots])=>entity+'\n'+Object.entries(slots).map(([slot,feature])=>'  '+slot+' → '+feature).join('\n')).join('\n\n'):'—';
  $('marginals').textContent=p?JSON.stringify(p.interpretation.marginals,null,2):'—';
  $('waiting').textContent=p?`${p.unsupported_count} unsupported · `+p.waiting.map(x=>x.join(': ')).join('; '):'';
