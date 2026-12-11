@@ -114,12 +114,15 @@ const placement=()=>`placement-${siteIndex+1}`,siteLabel=()=>siteMode==='infer'?
 function raw(frame,t,s,extra){return {format:'labspace-vantage-acquisition-v1',id:crypto.randomUUID(),session:info.session,acquisition_id:owner,reference:{...reference},visibility:xr.visibilityState,tracking_interruption_count:interruptionCount,clocks:{time_origin_ms:performance.timeOrigin,callback_timestamp_ms:t,performance_now_ms:performance.now(),wallclock_ms:Date.now()},source:source(s),viewer:pose(frame.getViewerPose(ref)),...extra};}
 function hand(frame,s){const out=[];for(const [name,space] of s.hand){const p=frame.getJointPose(space,ref),v=pose(p);if(!v||!Number.isFinite(p.radius)||p.radius<=0)return null;out.push({name,...v,radius_m:p.radius});}if(out.length!==25||new Set(out.map(j=>j.name)).size!==25||out.every(j=>j.position_m.every((x,i)=>x===out[0].position_m[i])))return null;return out;}
 async function exitXR(){if(!xr||xrEnded)return;if(exitPromise)return exitPromise;exitPromise=(async()=>{try{await xr.end();xrEnded=true;exitFailure=null;}catch(e){exitFailure=String(e);status(`Exit failed: ${e}. Use Exit XR again.`);}finally{exitPromise=null;$('exit').disabled=xrEnded;}})();return exitPromise;}
-async function stop(reason){
+async function stop(reason,close=true){
+ // close=false (XR ended): drain this tab's data but leave the run active so a reload can 'Enter and Continue'.
  if(ended)return;ended=true;active=false;stopReason=reason;result=null;recordedPositions=[];clearTimeout(timer);clearTimeout(pollTimer);clearTimeout(conductorTimer);for(const c of [...controls,...resetControls])$(c).disabled=true;
  const exiting=exitXR();if(stream){flush();await stream.drain();}await exiting;await commandRequest;await contextRequest;
+ if(close){
  try{await request('/stop',{session:info.session,owner,reason});}catch(e){notice=String(e);}
  const final={type:'final-state',reason,packets:stream?.packets.length??0,acknowledged:stream?.acknowledged??0,failure:stream?.failure??null,exitFailure,events};
  try{await request('/events',{session:info.session,owner,seq:startReceipt?.next_event_sequence??0,event:final});}catch(e){notice=`Final delivery failed: ${e}`;}
+ }else notice='XR ended; run left active. Reload, then Enter and Continue run.';
  $('alignment').textContent='Session ended; prior estimates are historical in the run archive.';status(`Stopped: ${reason}. Packets ${stream?.acknowledged??0}/${stream?.packets.length??0}. ${notice}`);
 }
 async function poll(){
@@ -292,7 +295,7 @@ $('start').onclick=async()=>{
   const sessionMode=$('sessionMode').value;if(!['immersive-ar','immersive-vr'].includes(sessionMode))throw Error('Choose AR or VR');
   try{const Audio=globalThis.AudioContext??globalThis.webkitAudioContext;if(Audio){audioContext=new Audio();void audioContext.resume();}}catch{}
   xr=await navigator.xr.requestSession(sessionMode,{requiredFeatures:['local-floor','hand-tracking']});
-  xr.addEventListener('end',()=>{xrEnded=true;stop('XR ended');});xr.addEventListener('visibilitychange',()=>visibility());
+  xr.addEventListener('end',()=>{xrEnded=true;stop('XR ended',false);});xr.addEventListener('visibilitychange',()=>visibility());
   ref=await xr.requestReferenceSpace('local-floor');ref.addEventListener('reset',()=>{resetPending=true;if(active)void changeReference();});
   xr.addEventListener('inputsourceschange',()=>{controllers.reset();pauseTracking('Sources changed; waiting for a fresh still pose');event('sources-changed');});
   const validController=e=>{const right=[...xr.inputSources].filter(s=>s.handedness==='right');return active&&visibility()&&right.length===1&&!right[0].hand&&right[0]===e.inputSource&&performance.now()-aimAt<=250&&aim.ready;};
