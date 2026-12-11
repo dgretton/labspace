@@ -150,7 +150,9 @@ function overlays(now){
   // unsmoothed estimate, proposal and raw observations are never mutated.
   const ghost=s.proposal?.predicted_joints_quest_m;
   const mapped=ghost&&Object.values(ghost).length===25&&Object.values(ghost).every(finite3)&&Object.fromEntries(Object.entries(ghost).map(([n,q])=>[n,displayPoint(q,e.T_target_source,T)]));
-  const a=armGeometry(T,s.reach,mapped,s.proposal?.why);geometry.push(...a.geometry);markers.push(...a.markers);
+  const cur=s.current?.predicted_joints_quest_m;
+  const mappedNow=cur&&Object.values(cur).length===25&&Object.values(cur).every(finite3)&&Object.fromEntries(Object.entries(cur).map(([n,q])=>[n,displayPoint(q,e.T_target_source,T)]));
+  const a=armGeometry(T,s.reach,mapped,s.proposal?.why?`next if Move: ${s.proposal.why}`:'',mappedNow||null);geometry.push(...a.geometry);markers.push(...a.markers);
   markers.push({point_m:point(T,[0,0,0]),label:`Arm: ${estimateLabel(e)}`});
   const grip=s.proposal?.grip_prediction?.estimate_revision===e.revision&&displayPoint(s.proposal?.predicted_grip_quest_m,e.T_target_source,T);
   if(grip){geometry.push(crosses([grip],[1,.45,.9,1],.012));markers.push({point_m:grip,label:'Predicted grip (nominal; not measured)'});}
