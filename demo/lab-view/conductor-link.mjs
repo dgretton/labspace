@@ -19,7 +19,7 @@ export class ConductorLink {
    const reply=await this.call('/'+kind,{proposal_id,...(kind==='move'?{requested_ms:this.wall()}: {})});
    if(kind==='move'){
     if(reply.sent===true&&typeof reply.command?.id==='string'&&reply.command.send_ok===true)this.lastCommand={...reply.command};
-    else if(reply.sent===true&&reply.command?.send_ok===false&&reply.command?.reply?.status==='error'){this.error=`Arm refused the move (did not move): ${reply.command.reply.message??''}`;}
+    else if(reply.sent===false&&reply.command?.send_ok===false&&reply.command?.reply?.outcome==='refused-before-dispatch'){this.error=`Arm refused before dispatch: ${reply.command.reply.message??''}`;}
     else if(reply.sent!==false){this.uncertain=true;throw Error('Unknown move outcome; inspect locally before another Move');}
    }
    this.received=-Infinity;return reply;

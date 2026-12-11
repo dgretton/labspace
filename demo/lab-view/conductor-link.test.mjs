@@ -16,3 +16,15 @@ try{const real=new ConductorLink({url:`http://127.0.0.1:${http.address().port}`}
 const original=globalThis.fetch;let receiver;
 try{globalThis.fetch=function(){receiver=this;return Promise.resolve({ok:true,json:async()=>state});};const browserLike=new ConductorLink();await browserLike.poll();assert.notEqual(receiver,browserLike);assert.equal(browserLike.error,null);}finally{globalThis.fetch=original;}
 console.log('Real global default fetch and browser receiver binding pass');
+// A generic error can occur after dispatch. Only the explicit boundary is known.
+for(const [reply,unknown] of [
+ [{sent:false,command:{id:'refused',send_ok:false,reply:{status:'error',outcome:'refused-before-dispatch',message:'outside shoulder limit'}}},false],
+ [{sent:true,command:{id:'unknown',send_ok:false,reply:{status:'error',message:'connection lost'}}},true],
+ [{sent:true,command:{id:'inconsistent',send_ok:false,reply:{status:'error',outcome:'refused-before-dispatch'}}},true]
+]){
+ const refused=new ConductorLink({fetcher:async url=>({ok:true,json:async()=>url.endsWith('/move')?reply:state})});
+ await refused.poll();await refused.act('move');assert.equal(refused.uncertain,unknown);assert.equal(refused.lastCommand,null);
+ if(!unknown)assert.match(refused.error,/refused before dispatch/);
+ await refused.poll();assert.equal(refused.uncertain,unknown);
+}
+console.log('Explicit pre-dispatch refusal and generic/contradictory error outcomes pass');

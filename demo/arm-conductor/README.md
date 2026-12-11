@@ -106,7 +106,7 @@ or motion authorization. No residual-fitted correction has been installed.
 ## Lean-back XYZ profile and easy zone
 
 The stock-tip profile now matches the requested [RoArm lean-back IK](../../roarm/leanback_ik.py):
-base within ±90°, shoulder at least −100°, stock link lengths and the declared stock
+base within ±90°, shoulder at least −90°, stock link lengths and the declared stock
 endpoint. XYZ remains the consumer interface; firmware joint commands stay inside
 [RoArm's server](../../roarm/roarm_server.py). The 17.5° mount pitch remains in CAD.
 The opt-in `--reach models/easy-zone-20261210.json` supplies Dana's three hand-placed
@@ -129,3 +129,10 @@ synchronized gate-time encoder observation or a new calibrated uncertainty model
 The current magenta prediction carries command ID, endpoint basis and fit revision;
 next-proposal geometry is never measurement evidence. Original measured joints and
 all original command/reply history remain available.
+
+The default serial candidates are `/dev/ttyUSB0` through `/dev/ttyUSB7`, then
+`/dev/tty.usbserial-10`; explicit `--usb` still replaces that list. The −90°
+shoulder limit and raised second easy pose follow Dana’s powered-stop report;
+these settings do not verify clearance or arrival. Only the explicit
+`refused-before-dispatch` outcome permits a known no-dispatch message. Other
+failed replies remain unknown and are never automatically retried.
