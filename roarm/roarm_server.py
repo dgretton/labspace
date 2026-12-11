@@ -184,6 +184,22 @@ class RoArmServer:
                 }
         return None
 
+    COMMAND_LOG_DIR = os.path.expanduser("~/roarm-command-log")
+
+    def log_command(self, record):
+        """Append-only JSONL record of every move request (temporary diagnostic, Dana 2026-12-11).
+        Never raises: logging must not change what the arm does."""
+        try:
+            os.makedirs(self.COMMAND_LOG_DIR, exist_ok=True)
+            record = {"wall_time_s": time.time(), **record}
+            path = os.path.join(self.COMMAND_LOG_DIR, time.strftime("%Y%m%d") + ".jsonl")
+            with open(path, "a") as f:
+                f.write(json.dumps(record, default=str) + "\n")
+                f.flush()
+                os.fsync(f.fileno())
+        except Exception as e:  # noqa: BLE001
+            print(f"command log write failed: {e}")
+
     async def move_joints_to_xyz(self, x, y, z, t, speed):
         """XYZ in (metres, arm frame), joints out: our IK, then one T:102 joint command at a speed-derived rate."""
         try:
@@ -204,6 +220,8 @@ class RoArmServer:
                 x * 1000, y * 1000, z * 1000, self.ik_cfg
             )
         except ValueError as e:
+            self.log_command({"event": "refused", "xyz_m": [x, y, z], "hand_rad": t, "speed": speed,
+                              "ik_cfg": self.ik_cfg, "reason": str(e)})
             return {
                 "status": "error",
                 "outcome": "refused-before-dispatch",
@@ -234,16 +252,23 @@ class RoArmServer:
                 "acc": 10,
             }
         )
+        move_id = f"{time.time():.6f}"
+        self.log_command({"event": "dispatch", "move_id": move_id, "xyz_m": [x, y, z], "hand_rad": t,
+                          "speed": speed, "ik": "leanback |base|<=90deg", "ik_cfg": self.ik_cfg,
+                          "joints_cmd_rad": [base, shoulder, elbow, t], "spd": spd, "duration_s": duration,
+                          "serial": arm_command, "before": before})
         # Once dispatched, an exception leaves the outcome unknown; do not retry.
         self.send_serial(arm_command)
         await asyncio.sleep(duration + 1.0)
         after = self.feedback()
+        self.log_command({"event": "after", "move_id": move_id, "reported": after})
         self.remember_position(x, y, z)
         return {
             "status": "success",
             "message": f"Joint command sent for x:{x}m, y:{y}m, z:{z}m, t:{t}rad; arrival unverified",
             "arrival_verified": False,
             "ik": "leanback |base|<=90deg",
+            "move_id": move_id,  # key into the Pi's ~/roarm-command-log (dispatch + after records)
             "joints_cmd_rad": [base, shoulder, elbow, t],
             "spd": spd,
             "duration_s": duration,

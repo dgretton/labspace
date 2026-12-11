@@ -165,6 +165,13 @@ def main():
         lo, hi = np.asarray(config["command_bounds_m"])
         reach = conductor.Reach.box(lo, hi)
     c = conductor.Conductor(model, template, noise, reach, policy=policy)
+    # Temporary diagnostic (Dana 2026-12-11): every command, with model joints, beside the run (not inside it).
+    c.command_log = (
+        Path(a.arm_view_run).parent.parent / "conductor-logs" / (Path(a.arm_view_run).name + "-commands.jsonl")
+    )
+    c.log_event({"event": "start", "instance": c.instance, "live": a.live, "arm_view_run": str(a.arm_view_run),
+                 "model": model, "policy": c.policy, "reach": {"A": reach.A.tolist(), "b": reach.b.tolist()}
+                 if hasattr(reach, "A") else None, "argv": sys.argv})
     arm = Arm(a.live, ssh_host=a.roarm_ssh_host)
     stop = threading.Event()
     threading.Thread(
