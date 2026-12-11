@@ -161,6 +161,7 @@ class Session(vantage.Session):
                 "owner": owner,
                 "configuration": deepcopy(c),
                 "context_revision": len(self.contexts) + 1,
+                "hand_window_limit": self.MAX_HAND_WINDOWS,
                 "next_sequence": len(self.receipts),
                 "next_event_sequence": len(self.event_receipts),
                 "duration_s": self.duration,

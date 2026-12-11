@@ -165,7 +165,9 @@ by Stop view or a new Ready.
 The combined page admits at most **128 new deck windows per reference context**
 (previously 12); the UI stops visibly at that bound. Server exhaustion preserves
 raw packets and prior selections, reports the reason, and never drops old windows
-to make space. The standalone Vantage page remains at 12. Existing byte/deadline,
+to make space. New context receipts record their admission limit; restoration of
+older contexts keeps their original 12-window bound, so previously refused raw
+windows are not silently admitted under the larger profile. The standalone Vantage page remains at 12. Existing byte/deadline,
 restoration-selection and context limits can be reached earlier. This is bounded
 collection, not unlimited recording. Repeated windows still share the existing
 model's dependencies; the cadence itself makes no independence/accuracy claim.

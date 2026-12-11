@@ -15,7 +15,7 @@ server = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(server)
 
 
-def setup(tmp_path):
+def setup(tmp_path, *, window_limit=128):
     now = [0.0]
     s = server.Session(
         tmp_path / "run",
@@ -25,6 +25,7 @@ def setup(tmp_path):
         worker=False,
         clock=lambda: now[0],
     )
+    s.MAX_HAND_WINDOWS = window_limit
     ref = {"id": "new-reference", "type": "local-floor", "generation": 0}
     s.start(
         {
@@ -977,5 +978,38 @@ def test_actual_browser_gate_windows_feed_receipts_and_solver(tmp_path):
             [0.25, 0.8, -0.7],
             atol=0.00002,
         )
+    finally:
+        s.close()
+
+
+def test_old_context_budget_is_not_expanded_during_restore(tmp_path):
+    from restore_source import load_source
+
+    s, arm, _ = setup(tmp_path, window_limit=12)
+    try:
+        # New synthetic source in the old admission profile, with its historical
+        # context layout (no explicit limit field). Never an old study archive.
+        path = s.output / "contexts/000000.json"
+        context = json.loads(path.read_bytes())
+        del context["hand_window_limit"]
+        path.write_bytes(server.vantage.base.encoded(context))
+        for i in range(13):
+            s.ingest(
+                current_packet(
+                    s,
+                    deck_rows(
+                        s, arm, tag=f"old-{i}", site=next(iter(s.config["sites"]))
+                    ),
+                )
+            )
+        assert len(s.groups) == 12
+        assert "12 window budget" in s.solve_error
+        with pytest.raises(ValueError, match="12 window budget"):
+            load_source(
+                s.output,
+                server.VANTAGE / "resources/vantage-20261207-conditional.json",
+                server.Session,
+                server.vantage,
+            )
     finally:
         s.close()

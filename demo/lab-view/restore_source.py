@@ -305,6 +305,11 @@ def _load(path, config, session_type, vantage, ancestors, cache, budget):
                 "Archived context selection differs from verified packets/actions"
             )
         cfg = c["configuration"]
+        # Reconstruct the admission profile that actually owned this context.
+        # Old archives must not gain previously refused raw windows on replay.
+        window_limit = c.get("hand_window_limit", 12)
+        if type(window_limit) is not int or window_limit not in (12, 128):
+            raise ValueError("Invalid source hand window limit")
         state = SimpleNamespace(
             id=session,
             config=configuration,
@@ -313,7 +318,7 @@ def _load(path, config, session_type, vantage, ancestors, cache, budget):
             groups={},
             probes={},
             windows={},
-            MAX_HAND_WINDOWS=session_type.MAX_HAND_WINDOWS,
+            MAX_HAND_WINDOWS=window_limit,
             solve_error=None,
         )
         state.estimation_rows = lambda rows: [r for r in rows if r.get("role") != "arm"]
