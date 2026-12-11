@@ -2,7 +2,7 @@ import {SceneView} from './state.mjs';
 import {renderer} from './shared/view.mjs';
 import {pose} from './shared/point.mjs';
 const $=id=>document.getElementById(id),state=new SceneView(),controls=['exit'];
-let xr=null,ref=null,gl=null,draw=null,attempt=0,lastFrame=null,aim=null,token=null,delay=1000;
+let xr=null,ref=null,gl=null,draw=null,attempt=0,lastFrame=null,aim=null,delay=1000;
 function render(){
  const now=performance.now(),v=state.value,p=state.posterior(now);
  $('connection').textContent=state.current(now)?v.state+' · '+v.reason:state.error||'Waiting for a current reply';
@@ -17,9 +17,30 @@ function render(){
  $('selection').textContent=v?`Last responsibility operation: ${v.selection.state} · ${v.inputs.snapshot?.selection?.selected_count??0} retained selected claims`:'';
  $('calculation').textContent=state.line(now);$('details').textContent=v?JSON.stringify(v,null,2):'No current state';
 }
-async function body(response){if(!response.ok)throw Error('HTTP '+response.status);const reader=response.body.getReader(),chunks=[];let n=0;try{for(;;){const r=await reader.read();if(r.done)break;n+=r.value.byteLength;if(n>2*1024*1024){await reader.cancel();throw Error('Response exceeds budget');}chunks.push(r.value);}}finally{reader.releaseLock();}const raw=new Uint8Array(n);let i=0;for(const chunk of chunks){raw.set(chunk,i);i+=chunk.length;}return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw));}
+async function body(response,requireOK=true){if(requireOK&&!response.ok)throw Error('HTTP '+response.status);const reader=response.body.getReader(),chunks=[];let n=0;try{for(;;){const r=await reader.read();if(r.done)break;n+=r.value.byteLength;if(n>2*1024*1024){await reader.cancel();throw Error('Response exceeds budget');}chunks.push(r.value);}}finally{reader.releaseLock();}const raw=new Uint8Array(n);let i=0;for(const chunk of chunks){raw.set(chunk,i);i+=chunk.length;}return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw));}
 async function poll(){const began=performance.now();try{const value=await body(await fetch('/state',{cache:'no-store',signal:AbortSignal.timeout(3000)}));const now=performance.now();state.accept(value,now,now-began);delay=1000;}catch(e){state.fail(e.message);delay=Math.min(30000,2*delay);}render();setTimeout(poll,delay);}
-async function send(path,raw){if(!token)token=(await body(await fetch('/session',{cache:'no-store',signal:AbortSignal.timeout(3000)}))).token;const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/octet-stream','X-Labspace-Token':token},body:raw,signal:AbortSignal.timeout(5000)});if(!response.ok){const error=await response.json();throw Error(error.error||'Request refused');}return body(response);}
+async function send(path,raw,mime='application/octet-stream'){
+ const token=(await body(await fetch('/session',{cache:'no-store',signal:AbortSignal.timeout(3000)}))).token;
+ const response=await fetch(path,{method:'POST',headers:{'Content-Type':mime,'X-Labspace-Token':token},body:raw,signal:AbortSignal.timeout(5000)});
+ const result=await body(response,false);if(!response.ok)throw Error(result.error||'Request refused');return result;
+}
+async function fileBytes(id,limit){const file=$(id).files[0];if(!file||file.size<=0||file.size>limit)throw Error(`Choose ${id} within its byte limit`);const bytes=new Uint8Array(await file.arrayBuffer());if(bytes.byteLength!==file.size)throw Error('File changed while reading');return bytes;}
+function base64(bytes){let value='';for(let i=0;i<bytes.length;i+=4096)value+=String.fromCharCode(...bytes.subarray(i,i+4096));return btoa(value);}
+$('submitPacket').onclick=async()=>{
+ try{
+  $('submitPacket').disabled=true;
+  const packet=await fileBytes('packetFile',2*1024*1024),receipt=await fileBytes('receiptFile',4096),uncertainty=await fileBytes('uncertaintyFile',2*1024*1024);
+  const session=$('packetSession').value.trim(),owner=$('packetOwner').value.trim();if(!session||!owner)throw Error('Supply expected acquisition and owner IDs');
+  const uncertainties=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(uncertainty));
+  const raw=JSON.stringify({format:'labspace-receipted-packet-v1',session,owner,packet_base64:base64(packet),receipt_base64:base64(receipt),uncertainties});
+  if(new TextEncoder().encode(raw).byteLength>6*1024*1024)throw Error('Packet envelope exceeds 6 MiB');
+  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',packet)),x=>x.toString(16).padStart(2,'0')).join('');
+  const ack=await send('/packets',raw,'application/json'),selected=Object.keys(uncertainties).length;
+  if(ack.accepted!==true||!Number.isInteger(ack.added)||ack.added<0||ack.added>selected||ack.selected!==selected||ack.sha256!==hash)throw Error('Acknowledgement does not match packet');
+  $('packetAck').textContent=`${ack.added} newly queued / ${ack.selected} selected measurements · originals and quality audit retained · ${hash}`;
+ }catch(e){$('packetAck').textContent=e.message+' · outcome may be unknown; no automatic retry';}
+ finally{$('submitPacket').disabled=false;}
+};
 $('submit').onclick=async()=>{try{const file=$('measurement').files[0];if(!file||file.size>2*1024*1024)throw Error('Choose one observation file up to 2 MiB');$('submit').disabled=true;const ack=await send('/observations',await file.arrayBuffer());$('ack').textContent=(ack.added?'Durably queued':'Already queued')+' · '+ack.sha256;}catch(e){$('ack').textContent=e.message+' · no automatic retry';}finally{$('submit').disabled=false;}};
 $('resume').onclick=async()=>{try{await send('/resume',new Uint8Array());$('ack').textContent='Resume requested; reconstructing from measurements';}catch(e){$('ack').textContent=e.message;}};
 function blank(){if(gl&&xr?.renderState.baseLayer){gl.bindFramebuffer(gl.FRAMEBUFFER,xr.renderState.baseLayer.framebuffer);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);}}

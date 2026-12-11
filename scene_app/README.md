@@ -46,6 +46,84 @@ Owned queued measurements inform the independent posterior even before network d
 
 Every step recomputes from the original declared prior and retained evidence. Old selections, old claims, fitted poses and previous posteriors are never likelihood inputs. New evidence can relabel old measurements. Existing claims remain immutable history; deterministic IDs avoid duplicate publication and the leased reconciler selects available desired claims while other proposals are still undelivered. The app owns the **complete configured domain selection**; external proposals are history, not extra evidence or automatically trusted choices. This must be an intentional setup decision.
 
+## Collector packets and retained quality information
+
+An existing collector can explicitly deliver its **original saved packet and
+receipt**, plus a row-ID-to-uncertainty declaration, through the running app:
+
+```sh
+python -m scene_app.collector --application http://127.0.0.1:18780 \
+  --packet /path/to/000000.json --receipt /path/to/000000.receipt.json \
+  --session ORIGINAL_ACQUISITION_ID --owner ORIGINAL_OWNER_ID \
+  --uncertainties /path/to/explicit-row-uncertainties.json
+```
+
+The desktop's **Import a saved collector packet** controls perform the same
+operation. A trusted collector may call `scene_app.collector.submit_packet(...)`
+with original bytes after its own archive commits, or call
+`SceneRuntime.ingest_packet_bytes(...)` in the runtime's owning thread. This
+connects a producer to the continuing application without requiring it to import
+Nestbox or construct protocol observations. There is no directory scanner,
+automatic capture, installed sensor-noise profile, generated time map or implicit
+row selection. Configure the scene's actual groups, references/generations and
+measurement model explicitly; unsupported references remain waiting while other
+evidence proceeds.
+
+Use the [existing complete uncertainty declaration](../observation_ingest/README.md#raw-values-uncertainty-and-identity)
+for each selected row, including all 25 covariances and explicit shared lists.
+The selected rows are original usable Vantage hand measurements. No averaging,
+shape/stillness/site gate or current-estimate test is introduced. Arm/probe rows
+still require their own supported adapters. Events without measurement IDs may
+share the packet and remain raw audit only; selecting an event refuses.
+
+`POST /packets` uses `Content-Type: application/json` and the same token/Host/Origin
+checks as wire ingress. Its exact envelope has `format` equal to
+`labspace-receipted-packet-v1`, expected `session` and `owner`, base64-encoded
+`packet_base64`/`receipt_base64`, and `uncertainties`. Original packet/receipt bytes
+are checked and stored exactly, including whitespace. The server accepts no file
+paths. Every selected row validates before one durable queue transaction commits;
+an invalid row refuses the whole submission. The reply reports the original packet
+SHA256, selected count and newly added count, not fit acceptance or observation
+freshness. Receipts establish byte agreement, not authenticated sensor provenance.
+
+The queue retains the complete packet, including unselected rows/events, and each
+selected row's original radii, quaternions, source metadata, clocks, quality/gate
+annotations and explicit uncertainty declaration. These fields are audit evidence;
+they are not silently converted into extra observations, likelihood terms, identity
+claims or calibrated probabilities. Native coordinates and clock conversion retain
+their existing semantics. Nonzero original reference generations now populate the
+corresponding observation field as well as the hashed frame/reference identity.
+Old queued bytes are never rewritten: reimport of an older nonzero-generation
+observation with different serialized bytes refuses, requiring explicit correction
+outside this profile rather than silent history migration.
+
+The sender obtains a fresh process token for each explicit submission and checks
+that the acknowledgement names the exact packet and selected count. It sends once,
+with no redirect, retry or source deletion. A timeout or malformed/lost reply can
+follow successful acceptance; repeating the exact source is safe and deduplicates
+after app restart. A matching receipt can also enrich an identical earlier wire
+observation's local audit; its earlier ingress audit, observation bytes, ID and
+delivery sequence remain. Both import orders contain one original observation.
+Changed data or uncertainty under the same original identity still refuses.
+
+Limits: 6 MiB encoded HTTP envelope, 2 MiB original packet, 4 KiB receipt, 2 MiB
+uncertainty declarations, 100 packet records/selected rows, and the existing queue
+and model limits. Python sender replies are at most64 KiB; each socket operation
+defaults to5 s (explicit positive timeout up to30 s). This is not a total wall-clock
+deadline. Browser action timeout remains5 s, replies at most2 MiB. A timed-out
+browser does not cancel the serialized server operation. No heap/disk/latency or
+managed private-custody promise is added.
+
+New tests send actual raw-archive output with events through real HTTP ingress,
+lose the reply after a real durable commit, reopen the application, revise A to B
+while delivery remains pending, and reconstruct after an owned authority restart.
+Native-time packet rows influence interpretation without fabricated mapped time;
+an explicitly artificial mapped-time anchor continues to supply a partial numerical
+fit. The raw quality audit and generation3 survive. A real sender command, fresh
+tokens, access/body checks, atomic refusals, both import orders and bounded bad
+replies are also checked. These are new synthetic fixtures, not a live sensor
+calibration or unattended collector deployment.
+
 ## Visible progress and failures
 
 The page and world panel show the provisional joint MAP, every finite-condition probability, per-slot marginal alternatives, evidence scope (`local-only` or `local-and-authorized`), waiting/unsupported counts, queue delivery, last lease operation and downstream solver state. An offline local-only posterior may differ because remote evidence is currently unavailable; this is explicitly labelled. No previous posterior becomes its prior. Conditional probabilities are not calibrated physical confidence or a guarantee that the correct condition was included in the model. Exact ties remain visible; a stable representative is only a working choice.
@@ -77,4 +155,4 @@ node --experimental-vm-modules scene_app/client.test.mjs \
   /new-test-folder/test_real_app_http_explicit_in0/actual-app-state.json
 ```
 
-Next integration work is a supported live collector and richer application conditions with justified noise/time adapters, plus explicit model evolution and useful scene geometry in the app. The reusable reasoner stays Nestbox-free. This increment supplies a continuous executable workflow; it does not claim completed headset-on autonomy, live calibration, deployment, private custody or physical verification.
+Next integration work includes actual live sensor-model/time bindings, richer application conditions, explicit model evolution and useful scene geometry. Receipt-backed collector delivery is now connected; it does not supply those missing models. The reusable reasoner stays Nestbox-free. This is a continuous executable workflow, not completed headset-on autonomy, live calibration, deployment, private custody or physical verification.

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import vm from 'node:vm';
+import {webcrypto,createHash} from 'node:crypto';
 import {SceneView} from './state.mjs';
 const replies=JSON.parse(await fs.readFile(process.argv[2],'utf8'));
 const appState=JSON.parse(await fs.readFile(process.argv[3],'utf8'));
@@ -27,7 +28,7 @@ async function fixture(){
  const ctx={fillRect(){},fillText(t){painted.push(t);}};
  const gl=new Proxy({drawArrays(){draws++;},getShaderParameter:()=>true,getProgramParameter:()=>true,getAttribLocation:()=>0,makeXRCompatible:async()=>{}},{get:(o,k)=>o[k]??(()=>({}))});nodes.canvas.getContext=()=>gl;
  const xr={inputSources:[],visibilityState:'visible',renderState:{baseLayer:{framebuffer:{},getViewport:()=>({x:0,y:0,width:100,height:100})}},addEventListener:(k,f)=>events[k]=f,requestReferenceSpace:async()=>({addEventListener:(k,f)=>resets[k]=f}),updateRenderState(){},requestAnimationFrame:f=>callback=f,end:async()=>{ended++;events.end?.();}};
- const env=vm.createContext({console,JSON,Error,Date,Float32Array,Uint8Array,TextDecoder,AbortSignal,structuredClone,performance:{now:()=>now},setTimeout:(f,ms)=>{timers.push({f,ms});},setInterval:f=>intervals.push(f),XRWebGLLayer:class{},document:{getElementById:id=>nodes[id],createElement:tag=>tag==='canvas'?{getContext:()=>ctx}:node()},navigator:{xr:{requestSession:async(mode,options)=>{assert.equal(mode,'immersive-ar');assert.deepEqual(Array.from(options.requiredFeatures),['local-floor']);return xr;}}},fetch:async(path,options={})=>{requests.push({path,options});if(fail)throw Error('offline');if(path==='/state')return new Response(JSON.stringify(current));if(path==='/session')return new Response(JSON.stringify({token:'explicit-test-token'}));if(path==='/observations'){assert.equal(options.method,'POST');assert.equal(options.headers['X-Labspace-Token'],'explicit-test-token');return new Response(JSON.stringify({added:true,sha256:'c'.repeat(64)}));}if(path==='/resume')return new Response(JSON.stringify({resumed:true}));throw Error('Unexpected route');}});
+ const env=vm.createContext({console,JSON,Error,Date,Float32Array,Uint8Array,TextDecoder,TextEncoder,crypto:webcrypto,btoa:s=>Buffer.from(s,'binary').toString('base64'),AbortSignal,structuredClone,performance:{now:()=>now},setTimeout:(f,ms)=>{timers.push({f,ms});},setInterval:f=>intervals.push(f),XRWebGLLayer:class{},document:{getElementById:id=>nodes[id],createElement:tag=>tag==='canvas'?{getContext:()=>ctx}:node()},navigator:{xr:{requestSession:async(mode,options)=>{assert.equal(mode,'immersive-ar');assert.deepEqual(Array.from(options.requiredFeatures),['local-floor']);return xr;}}},fetch:async(path,options={})=>{requests.push({path,options});if(fail)throw Error('offline');if(path==='/state')return new Response(JSON.stringify(current));if(path==='/session')return new Response(JSON.stringify({token:'explicit-test-token'}));if(path==='/observations'){assert.equal(options.method,'POST');assert.equal(options.headers['X-Labspace-Token'],'explicit-test-token');return new Response(JSON.stringify({added:true,sha256:'c'.repeat(64)}));}if(path==='/packets'){const value=JSON.parse(options.body),raw=Buffer.from(value.packet_base64,'base64');assert.equal(options.headers['Content-Type'],'application/json');return new Response(JSON.stringify({accepted:true,added:Object.keys(value.uncertainties).length,selected:Object.keys(value.uncertainties).length,sha256:createHash('sha256').update(raw).digest('hex')}));}if(path==='/resume')return new Response(JSON.stringify({resumed:true}));throw Error('Unexpected route');}});
  const modules=new Map();async function load(url){if(!modules.has(url))modules.set(url,fs.readFile(new URL(url),'utf8').then(code=>new vm.SourceTextModule(code,{context:env,identifier:url})));return modules.get(url);}
  const entry=await load(new URL('./app.mjs',import.meta.url).href);await entry.link((name,ref)=>load(name.startsWith('./shared/')?new URL('../demo/lab-transfer/'+name.slice(9),import.meta.url).href:new URL(name,ref.identifier).href));await entry.evaluate();await pause();
  const identity=Array.from({length:16},(_,i)=>+(i%5===0));
@@ -44,6 +45,15 @@ f.setFail(false);f.setReply(replies.resumed);await f.timers.at(-1).f();assert.ma
 assert.ok(f.requests.every(r=>r.path==='/state'));
 f.nodes.measurement.files=[{size:4,arrayBuffer:async()=>new Uint8Array([1,2,3,4]).buffer}];await f.nodes.submit.onclick();assert.match(f.nodes.ack.textContent,/Durably queued/);assert.equal(f.requests.filter(r=>r.path==='/observations').length,1);
 await f.nodes.resume.onclick();assert.equal(f.requests.filter(r=>r.path==='/resume').length,1);
+const files={packetFile:' original packet bytes ',receiptFile:' original receipt bytes ',uncertaintyFile:JSON.stringify({'row-1':{explicit:'declaration'}})};
+for(const [id,text] of Object.entries(files)){const bytes=new TextEncoder().encode(text);f.nodes[id].files=[{size:bytes.length,arrayBuffer:async()=>bytes.buffer}];}
+f.nodes.packetSession.value='acquisition';f.nodes.packetOwner.value='owner';await f.nodes.submitPacket.onclick();
+assert.match(f.nodes.packetAck.textContent,/1 newly queued \/ 1 selected/);
+const submission=f.requests.find(r=>r.path==='/packets'),envelope=JSON.parse(submission.options.body);
+assert.equal(Buffer.from(envelope.packet_base64,'base64').toString(),files.packetFile);assert.equal(Buffer.from(envelope.receipt_base64,'base64').toString(),files.receiptFile);
+const count=f.requests.length;f.nodes.packetOwner.value='';await f.nodes.submitPacket.onclick();assert.match(f.nodes.packetAck.textContent,/Supply expected/);assert.equal(f.requests.length,count);
+f.nodes.packetOwner.value='owner';f.setFail(true);await f.nodes.submitPacket.onclick();assert.match(f.nodes.packetAck.textContent,/no automatic retry/);f.setFail(false);
+assert.equal(f.requests.filter(r=>r.path==='/packets').length,1);
 const right={handedness:'right',profiles:['test-controller']};f.xr.inputSources=[right];
 const direction=[0,-.35,-1.25],length=Math.hypot(...direction),unit=direction.map(v=>v/length),scale=Math.sqrt(2*(1-unit[2])),q=[unit[1]/scale,-unit[0]/scale,0,scale/2];
 for(let t=300;t<=1300;t+=100)f.frame(t,q);f.events.select({inputSource:right});await pause();assert.equal(f.ended,1);

@@ -12,11 +12,13 @@ from nestbox.schema import model_pb2 as pb
 
 from .receipts import (
     PACKET_BYTES,
+    RECEIPT_BYTES,
+    bounded_read,
     canonical,
     decode,
+    decode_packet,
     digest,
     observation,
-    read_packet,
     text,
 )
 
@@ -146,6 +148,17 @@ class ObservationOutbox:
             )
 
     def ingest_packet(self, path, receipt_path, *, session, owner, uncertainties):
+        """Explicit local files; same byte/receipt/atomic checks as collector ingress."""
+        self._ready()
+        return self.ingest_packet_bytes(
+            bounded_read(path, PACKET_BYTES),
+            bounded_read(receipt_path, RECEIPT_BYTES),
+            session=session,
+            owner=owner,
+            uncertainties=uncertainties,
+        )
+
+    def ingest_packet_bytes(self, raw, receipt, *, session, owner, uncertainties):
         """Explicit row-id -> uncertainty selection, atomically accepted or refused.
 
         Exact packets/receipts and original selected rows are retained. Selecting
@@ -160,14 +173,14 @@ class ObservationOutbox:
             raise ValueError("Bounded explicit row uncertainty selection required")
         # Detach caller-owned structures before deriving anything.
         uncertainties = decode(canonical(uncertainties))
-        raw, ack, packet = read_packet(path, receipt_path, session=session, owner=owner)
+        raw, ack, packet = decode_packet(raw, receipt, session=session, owner=owner)
         packet_id = digest([self.origin, session, owner, packet["seq"]])
-        rows = {r["id"]: r for r in packet["records"]}
+        rows = {r["id"]: r for r in packet["records"] if "id" in r}
         if not set(uncertainties) <= set(rows):
             raise ValueError("Selected row missing from receipted packet")
         records = []
         for row in packet["records"]:  # stable original acquisition order
-            if row["id"] not in uncertainties:
+            if row.get("id") not in uncertainties:
                 continue
             if row.get("session") != session:
                 raise ValueError("Selected row differs from packet session")
@@ -194,12 +207,44 @@ class ObservationOutbox:
                 )
                 value = pb.Observation.FromString(encoded)
                 old = self._db.execute(
-                    "SELECT raw,audit FROM observations WHERE source=?", (source,)
+                    "SELECT local,raw,audit,sha FROM observations WHERE source=? OR id=?",
+                    (source, value.id),
                 ).fetchone()
                 if old is not None:
-                    if old != (encoded, audit):
+                    local, previous, previous_audit, checksum = old
+                    if digest([previous.hex(), previous_audit.hex()]) != checksum:
+                        raise ValueError("Stored observation checksum changed")
+                    previous_details = decode(previous_audit)
+                    wire_audit = {
+                        "format": "explicit-observation-v1",
+                        "origin": self.origin,
+                    }
+                    if previous != encoded or (
+                        previous_details != wire_audit
+                        and {
+                            k: v
+                            for k, v in previous_details.items()
+                            if k != "prior_ingress"
+                        }
+                        != decode(audit)
+                    ):
                         raise ValueError(
                             "Original observation identity reused with changed data/model"
+                        )
+                    if previous_details == wire_audit:
+                        # Explicitly attaching a matching receipt adds audit only.
+                        # Keep the earlier wire audit, bytes, delivery sequence and ID.
+                        audit = canonical(
+                            {**decode(audit), "prior_ingress": wire_audit}
+                        )
+                        self._db.execute(
+                            "UPDATE observations SET source=?,audit=?,sha=? WHERE local=?",
+                            (
+                                source,
+                                audit,
+                                digest([encoded.hex(), audit.hex()]),
+                                local,
+                            ),
                         )
                     continue
                 for sample in value.samples:

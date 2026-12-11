@@ -89,10 +89,22 @@ def array(value, shape):
 
 def read_packet(path, receipt_path, *, session, owner):
     """Receipt equality verifies stored bytes, not physical identity or authentication."""
-    text(session)
-    text(owner)
     raw = bounded_read(path, PACKET_BYTES)
     ack_raw = bounded_read(receipt_path, RECEIPT_BYTES)
+    return decode_packet(raw, ack_raw, session=session, owner=owner)
+
+
+def decode_packet(raw, ack_raw, *, session, owner):
+    """The same exact receipt check for local files and explicit collector bytes."""
+    text(session)
+    text(owner)
+    if (
+        type(raw) is not bytes
+        or type(ack_raw) is not bytes
+        or not 0 < len(raw) <= PACKET_BYTES
+        or not 0 < len(ack_raw) <= RECEIPT_BYTES
+    ):
+        raise ValueError("Bounded original packet and receipt bytes required")
     packet, ack = decode(raw), decode(ack_raw)
     if not isinstance(packet, dict) or not isinstance(ack, dict):
         raise TypeError("Packet and receipt objects required")
@@ -117,7 +129,11 @@ def read_packet(path, receipt_path, *, session, owner):
         or any(not isinstance(r, dict) for r in rows)
     ):
         raise ValueError("Packet record count mismatch")
-    ids = [text(r.get("id")) for r in rows]
+    # Actual collector packets also contain events without measurement IDs.
+    # Preserve them in the raw audit; they can never be selected as observations.
+    ids = [text(r["id"]) for r in rows if "id" in r]
+    if any("id" not in r and r.get("kind") != "event" for r in rows):
+        raise ValueError("Measurement row identity required")
     if len(set(ids)) != len(ids):
         raise ValueError("Duplicate packet row identity")
     return raw, ack_raw, packet
@@ -176,6 +192,7 @@ def observation(row, uncertainty, *, origin, scope):
         native_frame="labspace/xr/" + digest([scope, reference]),
         session=session,
         reference=reference,
+        reference_generation=ref["generation"],
         clock="browser-" + digest([session, clocks["time_origin_ms"]]),
         native_time_ns=native_ns,
     )

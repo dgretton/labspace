@@ -146,6 +146,15 @@ class SceneRuntime:
         finally:
             self._busy = False
 
+    def ingest_packet_bytes(self, *args, **kwargs):
+        """Explicit collector bytes through the same durable receipt adapter."""
+        self._ready()
+        self._busy = True
+        try:
+            return self._outbox.ingest_packet_bytes(*args, **kwargs)
+        finally:
+            self._busy = False
+
     def _infer(self, inputs, local):
         began = self._clock()
         posterior, desired, unsupported = self._policy.prepare(

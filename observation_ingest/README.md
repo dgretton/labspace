@@ -134,6 +134,28 @@ feature/template uncertainty is remaining model-adapter work. Tests supply expli
 synthetic anisotropic covariance and a persistent shared error; no live model is
 retuned or represented as calibrated.
 
+## Receipt bytes from a collector
+
+`ingest_packet_bytes(raw, receipt, session=..., owner=..., uncertainties=...)`
+uses the same validation and atomic transaction as file ingress. The
+[continuous scene application](../scene_app/README.md#collector-packets-and-retained-quality-information)
+exposes this through explicit loopback HTTP, a sender command and desktop file
+controls. No source path is opened by the HTTP server and no sensor/noise/time
+adapter is guessed.
+
+Mixed packets may contain events without measurement IDs; they remain in the
+original raw audit and are never numerical inputs. Selected rows still require
+original IDs and the full valid hand/uncertainty declaration. Nonzero reference
+generation is now copied into the observation field; old queued bytes remain
+unchanged, and changed reimports refuse rather than migrating historical records.
+
+Both wire-first and receipt-first import of identical observation bytes deduplicate.
+An explicitly supplied matching receipt enriches an earlier wire record's audit
+while retaining its original ingress audit, raw bytes, ID and acknowledged sequence.
+No second observation is created. Later changed uncertainty/quality/source audit
+under that identity refuses. Original packet events and selected quality annotations
+are retained as audit, not interpreted as measurement absence or calibrated evidence.
+
 ## Bounds and verification
 
 Each call reads at most 2 MiB packet + 4 KiB receipt, at most 100 packet rows and
