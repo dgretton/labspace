@@ -43,8 +43,10 @@ with patch.dict(
 )
 def test_supplied_hand_placed_xyz_roundtrips(point):
     # Supplied XYZ, not a claim that absent original encoder readings were checked.
-    q = ik.inverse(*point)
-    assert abs(q[0]) <= math.pi / 2 and q[1] >= math.radians(-100)
+    # Hand placement reached -93 deg; the default -90 deg limit (powered stop ~-90.7) refuses that one,
+    # so check the geometry with the limit relaxed to what was placed by hand.
+    q = ik.inverse(*point, {**ik.DEFAULTS, "shoulder_min_rad": math.radians(-94)})
+    assert abs(q[0]) <= math.pi / 2 and q[1] >= math.radians(-94)
     np.testing.assert_allclose(ik.forward(*q), point, atol=1e-10)
 
 
@@ -223,3 +225,8 @@ def test_feedback_json_whitespace_and_malformed_records(monkeypatch):
     reply = s.feedback()
     assert reply["x_m"] == 0.2 and reply["z_m"] == 0.25
     assert s.serial.write.call_count == 1
+
+
+def test_default_limit_refuses_beyond_minus_90():
+    with pytest.raises(ValueError):
+        ik.inverse(-295.5, 270.3, 245.9)  # hand-placed at -93 deg shoulder

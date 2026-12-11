@@ -306,8 +306,9 @@ if __name__ == "__main__":
         if "--host" not in sys.argv
         else sys.argv[sys.argv.index("--host") + 1]
     )
+    # Re-plugging the arm renumbers ttyUSB0 -> ttyUSB1 etc.; try every USB serial device by default.
     usb_ports = (
-        ["/dev/ttyUSB0", "/dev/tty.usbserial-10"]
+        [f"/dev/ttyUSB{i}" for i in range(8)] + ["/dev/tty.usbserial-10"]
         if "--usb" not in sys.argv
         else sys.argv[sys.argv.index("--usb") + 1].split(",")
     )
