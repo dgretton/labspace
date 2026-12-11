@@ -62,7 +62,7 @@ export function uncertaintyAt(C,q){
 }
 const line=(a,b)=>[...a,...b];
 export function crosses(points,color,size=.005){return {color,vertices:points.flatMap(p=>[0,1,2].flatMap(k=>line(p.map((v,i)=>v-(i===k?size:0)),p.map((v,i)=>v+(i===k?size:0)))))};}
-export function armGeometry(T,reach,ghost,why=''){
+export function armGeometry(T,reach,ghost,why='',current=null){
  const geometry=[],markers=[],P=p=>point(T,p),square=[[-.25,-.25,-.05],[.25,-.25,-.05],[.25,.25,-.05],[-.25,.25,-.05]];
  geometry.push({color:[1,.85,0,1],vertices:square.flatMap((p,i)=>line(P(p),P(square[(i+1)%4])))}); // Dana: bold yellow 2D base square, 0.5 m, 5 cm below the solved origin
  for(let k=0;k<3;k++){
@@ -71,6 +71,7 @@ export function armGeometry(T,reach,ghost,why=''){
  }
  const poly=polyhedron(reach); // still computed for the panel's reach-vertex uncertainty; not drawn (Dana: no reach prism)
  const points=Object.values(ghost??{});if(points.length===25&&points.every(finite3)){geometry.push(crosses(points,[.4,.45,.55,1],.008));markers.push({point_m:points[0],label:`Proposal: ${why}`});}
+ const now=Object.values(current??{});if(now.length===25&&now.every(finite3)){geometry.push(crosses(now,[1,.3,.9,1],.012));markers.push({point_m:now[0],label:'Expected now (last move)'});}
  return {geometry,markers,poly};
 }
 export function priorMarker(wire,T){

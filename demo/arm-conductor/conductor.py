@@ -592,8 +592,20 @@ class Conductor:
                         "estimate_revision": self.estimate.get("revision"),
                         "uncertainty_status": "unavailable",
                     }
+            current = None
+            sent = [k for k in self.commands if k.get("send_ok")]
+            if sent and self.estimate:
+                T = np.asarray(self.estimate["T_target_source"])
+                pts = self._expected(sent[-1]["xyz_m"]) @ T[:3, :3].T + T[:3, 3]
+                current = {
+                    "command_id": sent[-1]["id"],
+                    "xyz_m": sent[-1]["xyz_m"],
+                    "predicted_joints_quest_m": dict(zip(self.template["names"], pts.tolist())),
+                    "status": "display only: where the current fit expects the hand after the last sent move",
+                }
             return {
                 "format": "labspace-arm-conductor-state-v1",
+                "current": current,
                 "instance": self.instance,
                 "proposal": prop,
                 "estimate": copy.deepcopy(self.estimate),
