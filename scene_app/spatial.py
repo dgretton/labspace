@@ -108,19 +108,34 @@ def contexts(model, posterior):
 
 
 def snapshot(
-    model, posterior, *, context, condition, offset=0, geometry=None, target=None
+    model,
+    posterior,
+    *,
+    context,
+    condition,
+    offset=0,
+    geometry=None,
+    target=None,
+    target_offset=None,
 ):
     """Page original points, but condition on ALL supported evidence in the model."""
     if type(offset) is not int or offset < 0 or offset > 10000:
         raise ValueError("Bounded point page required")
+    if target_offset is not None and (
+        type(target_offset) is not int
+        or not 0 <= target_offset <= 10000
+        or target is None
+        or target == context
+    ):
+        raise ValueError("Overlay requires a distinct target and bounded target page")
     frames = {item["key"]: item for item in contexts(model, posterior)}
     if context not in frames or condition not in model.definition["conditions"]:
         raise ValueError("Unknown original context or declared condition")
     frame = frames[context]
-    rows = [json.loads(raw) for raw in posterior.evidence]
+    originals = [json.loads(raw) for raw in posterior.evidence]
     rows = [
         row
-        for row in rows
+        for row in originals
         if frame_key(row["frame"], row["reference"], row["generation"]) == context
     ]
     if offset and offset >= len(rows):
@@ -193,6 +208,64 @@ def snapshot(
                 for obj in geometry["objects"]
             ]
     bindings = definition["conditions"][condition]["bindings"]
+    points = _points(page, bindings, used, waiting, bound, feature_points)
+    overlay = None
+    if target_offset is not None:
+        target_rows = [
+            row
+            for row in originals
+            if frame_key(row["frame"], row["reference"], row["generation"]) == target
+        ]
+        if target_offset and target_offset >= len(target_rows):
+            raise ValueError("Target point page no longer exists")
+        target_page = target_rows[target_offset : target_offset + MAX_DISPLAY_POINTS]
+        target_pose = moments[destination["frame"]]
+        target_features = {
+            key: (
+                np.asarray(target_pose["rotation"])
+                @ vector(definition["features"][key]["point"])
+                + vector(target_pose["translation_mean"])
+            ).tolist()
+            for key in feature_points
+        }
+        overlay = {
+            "context": destination,
+            "points": _points(
+                target_page, bindings, used, waiting, True, target_features
+            ),
+            "offset": target_offset,
+            "total": len(target_rows),
+            "next_offset": target_offset + len(target_page)
+            if target_offset + len(target_page) < len(target_rows)
+            else None,
+        }
+    return {
+        "format": "labspace-spatial-scene-v1",
+        "basis_sha256": posterior.basis_sha256,
+        "model_sha256": posterior.model_sha256,
+        "context": frame,
+        "condition": condition,
+        "probability": dict(posterior.probabilities).get(condition, 0),
+        "best": posterior.best,
+        "tied": list(posterior.tied),
+        "frame_pose": pose if bound else None,
+        "projection": projection,
+        "overlay": overlay,
+        "points": points,
+        "features": feature_points,
+        "objects": objects,
+        "offset": offset,
+        "total": len(rows),
+        "next_offset": offset + len(page) if offset + len(page) < len(rows) else None,
+        "geometry_sha256": None
+        if geometry is None
+        else hashlib.sha256(canonical(geometry)).hexdigest(),
+        "meaning": "Original coordinates retained. Optional projection is a model-derived relationship under one finite condition, not measured physical registration. Its translation covariance includes frame cross covariance, not predictive point noise or physical confidence. An overlay shows a separately paged target recording, not simultaneous or paired measurements.",
+    }
+
+
+def _points(page, bindings, used, waiting, bound, feature_points):
+    """Original source values plus separately labelled conditional correspondence."""
     points = []
     for row in page:
         feature = bindings.get(row["entity"], {}).get(row["slot"])
@@ -219,28 +292,7 @@ def snapshot(
                 "predicted": feature_points.get(feature) if active else None,
             }
         )
-    return {
-        "format": "labspace-spatial-scene-v1",
-        "basis_sha256": posterior.basis_sha256,
-        "model_sha256": posterior.model_sha256,
-        "context": frame,
-        "condition": condition,
-        "probability": dict(posterior.probabilities).get(condition, 0),
-        "best": posterior.best,
-        "tied": list(posterior.tied),
-        "frame_pose": pose if bound else None,
-        "projection": projection,
-        "points": points,
-        "features": feature_points,
-        "objects": objects,
-        "offset": offset,
-        "total": len(rows),
-        "next_offset": offset + len(page) if offset + len(page) < len(rows) else None,
-        "geometry_sha256": None
-        if geometry is None
-        else hashlib.sha256(canonical(geometry)).hexdigest(),
-        "meaning": "Original coordinates retained. Optional projection is a model-derived relationship under one finite condition, not measured physical registration. Its translation covariance includes frame cross covariance, not predictive point noise or physical confidence.",
-    }
+    return points
 
 
 def translation_axes(covariance):

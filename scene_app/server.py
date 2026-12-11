@@ -107,6 +107,14 @@ class Handler(BaseHTTPRequestHandler):
                 if set(query) not in (
                     {"basis", "context", "condition", "offset"},
                     {"basis", "context", "condition", "offset", "target"},
+                    {
+                        "basis",
+                        "context",
+                        "condition",
+                        "offset",
+                        "target",
+                        "target_offset",
+                    },
                 ) or any(len(v) != 1 for v in query.values()):
                     raise ValueError("Exact spatial query required")
                 self._send(
@@ -116,6 +124,9 @@ class Handler(BaseHTTPRequestHandler):
                         condition=query["condition"][0],
                         offset=int(query["offset"][0]),
                         target=query.get("target", [None])[0],
+                        target_offset=int(query["target_offset"][0])
+                        if "target_offset" in query
+                        else None,
                     )
                 )
             except (ValueError, KeyError) as error:

@@ -163,7 +163,8 @@ node --experimental-vm-modules scene_app/client.test.mjs \
   /new-test-folder/test_actual_http_prepare_apply0/actual-capture-setup-http.json \
   /new-test-folder/test_actual_http_comparison_re0/actual-comparison-http.json \
   /new-test-folder/test_actual_http_templates_rev1/actual-template-http.json \
-  /new-test-folder/test_browser_capture_setup_rev1/actual-joint-setup-http.json
+  /new-test-folder/test_browser_capture_setup_rev1/actual-joint-setup-http.json \
+  /new-test-folder/test_actual_http_two_recording0/actual-overlay-http.json
 ```
 
 Next integration work includes calibrated live sensor-model/time bindings, richer application conditions and registration across independently acquired references. Foreground capture can now display originals in its own still-live reference, as below. It does not supply those broader missing models or relationships. The reusable reasoner stays Nestbox-free. This is a continuous executable workflow, not completed headset-on autonomy, live calibration, deployment, private custody or physical verification.
@@ -547,9 +548,8 @@ Orange marks projected originals; their stored coordinates, source IDs and nativ
 times remain unchanged and appear beside the derived display coordinates when
 picked. Gold features and declared objects follow the same relationship. Changing
 the original frame with the same display reference keeps the orbit camera, so the
-recordings can be inspected in the same coordinate system. This does not overlay
-a second page of measurements, register new frames, publish a claim, edit a model
-or select an interpretation. Returning to **Original coordinates** is explicit.
+recordings can be inspected in the same coordinate system. Inspection does not
+register new frames, publish a claim, edit a model or select an interpretation. Returning to **Original coordinates** is explicit.
 
 Both frame/reference/generation triples must match the chosen condition exactly.
 Unsupported original contexts remain inspectable without comparison. A comparison
@@ -601,6 +601,51 @@ client/shared-renderer checks cover projection, original details, Bird selection
 current-reference matching/reset and malformed/aged replies. No headset entry or
 physical registration was performed. Existing point, condition, response and
 single-owner latency limits remain; this adds one requested 3×3 cross block.
+
+### Inspect both recordings together
+
+After choosing a distinct **Display in reference**, explicitly enable **Show target
+recording alongside projected source**. Orange points are source originals projected
+by the inspected condition; cyan points are untouched target-reference originals.
+Waiting originals remain grey. Pick either set to see its own original
+frame/reference/generation, coordinates, source IDs, native clock/time and conditional
+correspondence. Derived display coordinates are separate; target originals are never
+transformed a second time. Hiding a target page clears its point selection.
+
+Each recording has independent256-point pages (at most512 displayed originals).
+Desktop offers previous/next target controls; XR **Show target / Hide target** and
+**Target points** toggle the overlay and advance/wrap its page. Source paging stays
+independent. Exact self-reference comparisons keep one page; requesting a duplicate
+self overlay refuses. Empty target recordings are valid empty pages labelled by their
+prior. No point matching, simultaneous acquisition, clock equivalence, segmentation,
+physical accuracy or measured registration follows from drawing recordings together.
+Original native timestamps can differ and remain individually visible.
+
+`SceneRuntime.spatial(..., target=key, target_offset=0)` and the existing GET
+`/spatial?...&target=key&target_offset=0` return an `overlay` page or null. The target
+page is included in the **same** current model/evidence/condition/authorized-read
+response as the source. Both pages use all supported original evidence for the
+unchanged conditional relationship. There is no second fetch, client, private cache,
+likelihood input or publication. Missing/duplicate/malformed query fields, unsupported
+references and invalid pages refuse. The browser checks both complete page bounds,
+target identity, IDs unique across pages and intended offset; a missing or delayed
+overlay cannot be silently substituted. Changed layout/page/basis clears held intent.
+Existing current-live-reference matching, read-grant refusal, local-only outage,
+5-second freshness, capture Stop priority and explicit recovery rules still apply.
+
+The existing2 MiB response bound remains: an oversized combined response is unavailable,
+without dropping evidence or clipping either page. Existing10,000-point inference and
+all model/queue bounds remain. Work stays on the serialized owner and can block;
+no total-latency, memory or physical-confidence guarantee is added. The purple contour
+still describes only conditional relative translation, not either point set's
+independent error or a residual-based calibration.
+
+New actual HTTP checks exercise520 retained originals,512/260 visible points across
+independent pages, early partial numerical progress, unchanged remote inputs, later
+revised interpretation, reverse arrival, reconstruction and read aging. The actual
+client/shared renderer checks both colors, source/target picking and exact original
+details, target paging, malformed/aged refusal, reset withholding and no inspection
+writes. All fixtures are explicitly synthetic; no headset capture or wearer test.
 
 ### Declared lab geometry
 

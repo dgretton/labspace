@@ -6,15 +6,27 @@ const matrix=v=>Array.isArray(v)&&v.length===3&&v.every(finite3);
 const rotate=(r,p)=>r.map(row=>dot(row,p));
 export const displayContext=value=>value?.projection?.target??value?.context;
 export const displayPoint=(value,p)=>value?.projection?add(rotate(value.projection.rotation,p),value.projection.translation_mean):p;
+// The row always remains in its original reference; display values are separate.
+export function displayedOriginals(value){
+ if(!value)return [];
+ return [...value.points.map(row=>({row,context:value.context,point:displayPoint(value,row.point),predicted:row.predicted?displayPoint(value,row.predicted):null,projected:!!value.projection})),...(value.overlay?.points??[]).map(row=>({row,context:value.overlay.context,point:row.point,predicted:row.predicted,projected:false}))];
+}
+function validatePage(page,features,ids){
+ if(!page||!Array.isArray(page.points)||page.points.length>256||!Number.isInteger(page.offset)||page.offset<0||!Number.isInteger(page.total)||page.total!==page.context.count||page.total>10000||page.offset>page.total||(page.offset>0&&page.offset===page.total)||page.points.length!==Math.min(256,page.total-page.offset)||page.next_offset!==(page.offset+page.points.length<page.total?page.offset+page.points.length:null))throw Error('Malformed spatial page');
+ for(const r of page.points){if(!r.id||ids.has(r.id)||!finite3(r.point)||(r.predicted!==null&&!finite3(r.predicted))||typeof r.used!=='boolean'||typeof r.clock!=='string'||typeof r.time_ns!=='string'||!Array.isArray(r.sources)||typeof r.entity!=='string'||typeof r.slot!=='string'||(r.used&&(!r.feature||!features[r.feature])))throw Error('Malformed original point');ids.add(r.id);}
+}
 export class SpatialView {
  constructor(){this.value=null;this.received=0;this.duration=0;this.error='';this.selected=null;}
  clear(reason=''){this.value=null;this.error=reason;}
  accept(value,state,now,duration){
   const p=state.posterior(now),s=state.value?.spatial;
   if(!p||s?.state!=='available'||value?.format!=='labspace-spatial-scene-v1'||JSON.stringify(value.binding)!==JSON.stringify(state.value.binding)||value.basis_sha256!==p.basis_sha256||value.model_sha256!==p.model_sha256||!hash(value.context?.key)||!s.contexts.some(c=>JSON.stringify(c)===JSON.stringify(value.context))||value.geometry_sha256!==s.geometry_sha256||!Object.hasOwn(p.probabilities,value.condition)||value.probability!==p.probabilities[value.condition]||value.best!==p.best)throw Error('Spatial evidence binding differs');
-  if(!Array.isArray(value.points)||value.points.length>256||!Number.isInteger(value.offset)||value.offset<0||!Number.isInteger(value.total)||value.total<value.points.length+value.offset||value.total>10000||Object.keys(value.features??{}).length>1024||!Array.isArray(value.objects)||value.objects.length>128)throw Error('Malformed spatial bounds');
-  const ids=new Set();
-  for(const r of value.points){if(!r.id||ids.has(r.id)||!finite3(r.point)||(r.predicted!==null&&!finite3(r.predicted))||typeof r.used!=='boolean'||typeof r.clock!=='string'||typeof r.time_ns!=='string'||!Array.isArray(r.sources)||typeof r.entity!=='string'||typeof r.slot!=='string'||(r.used&&(!r.feature||!value.features[r.feature])))throw Error('Malformed original point');ids.add(r.id);}
+  if(Object.keys(value.features??{}).length>1024||!Array.isArray(value.objects)||value.objects.length>128)throw Error('Malformed spatial bounds');
+  const ids=new Set();validatePage(value,value.features,ids);
+  if(value.overlay!==null&&value.overlay!==undefined){
+   if(!value.projection||value.overlay.context?.key===value.context.key||JSON.stringify(value.overlay.context)!==JSON.stringify(value.projection.target))throw Error('Overlay reference differs');
+   validatePage(value.overlay,value.features,ids);
+  }
   if(Object.values(value.features).some(v=>!finite3(v)))throw Error('Malformed scene features');
   let count=0;for(const obj of value.objects){if(!obj.id||typeof obj.label!=='string'||typeof obj.provenance!=='string'||!Array.isArray(obj.segments))throw Error('Malformed scene object');count+=obj.segments.length;for(const line of obj.segments)if(!Array.isArray(line)||line.length!==2||!line.every(finite3))throw Error('Malformed object segment');}if(count>4096)throw Error('Object expansion exceeded');
   if(value.frame_pose){const f=value.frame_pose;if(!finite3(f.translation_mean)||!Array.isArray(f.translation_axes)||f.translation_axes.length!==3||!f.translation_axes.every(finite3)||f.reference!==value.context.reference||f.generation!==value.context.generation)throw Error('Frame pose binding differs');}
@@ -34,24 +46,23 @@ const cross=(point,size)=>point.flatMap((_,i)=>{const a=[...point],b=[...point];
 export function geometry(value,selected=null){
  if(!value)return {geometry:[],markers:[]};
  const groups=[],markers=[];
- const active=value.points.filter(p=>p.used&&p.id!==selected),waiting=value.points.filter(p=>!p.used&&p.id!==selected);
- groups.push({color:value.projection?[1,.55,.2,1]:[.2,.8,1,1],vertices:active.flatMap(p=>cross(p.point,.006))},{color:[.5,.55,.6,1],vertices:waiting.flatMap(p=>cross(p.point,.006))});
  groups.push({color:[1,.7,.25,1],vertices:Object.values(value.features).flatMap(p=>cross(p,.009))});
  for(const obj of value.objects){groups.push({color:[.35,.75,.65,1],vertices:obj.segments.flat(2)});if(obj.segments.length&&markers.length<6)markers.push({point_m:obj.segments[0][0],label:obj.label});}
- const chosen=value.points.find(p=>p.id===selected);
- if(chosen){groups.push({color:[1,1,.45,1],vertices:cross(chosen.point,.015)});markers.push({point_m:chosen.point,label:chosen.entity+' / '+chosen.slot});if(chosen.predicted){groups.push({color:[1,.45,.85,1],vertices:[...chosen.point,...chosen.predicted]});markers.push({point_m:chosen.predicted,label:chosen.feature});}}
  if(value.projection){for(const g of groups){const moved=[];for(let i=0;i<g.vertices.length;i+=3)moved.push(...displayPoint(value,g.vertices.slice(i,i+3)));g.vertices=moved;}for(const m of markers)m.point_m=displayPoint(value,m.point_m);}
- const originalAt=chosen?.predicted??Object.values(value.features)[0],at=originalAt?displayPoint(value,originalAt):null,axes=value.projection?.translation_axes??value.frame_pose?.translation_axes;
+ const originals=displayedOriginals(value),chosen=originals.find(p=>p.row.id===selected);
+ for(const projected of [false,true])for(const used of [false,true])groups.push({color:!used?[.5,.55,.6,1]:projected?[1,.55,.2,1]:[.2,.8,1,1],vertices:originals.filter(p=>p.projected===projected&&p.row.used===used&&p.row.id!==selected).flatMap(p=>cross(p.point,.006))});
+ if(chosen){groups.push({color:[1,1,.45,1],vertices:cross(chosen.point,.015)});markers.push({point_m:chosen.point,label:chosen.row.entity+' / '+chosen.row.slot});if(chosen.predicted){groups.push({color:[1,.45,.85,1],vertices:[...chosen.point,...chosen.predicted]});markers.push({point_m:chosen.predicted,label:chosen.row.feature});}}
+ const fallback=Object.values(value.features)[0],at=chosen?.predicted??(fallback?displayPoint(value,fallback):null),axes=value.projection?.translation_axes??value.frame_pose?.translation_axes;
  if(at&&axes){const vertices=[];for(const [a,b] of [[0,1],[1,2],[2,0]])for(let j=0;j<40;j++)for(const angle of [j/40*Math.PI*2,(j+1)/40*Math.PI*2])vertices.push(...add(at,add(mul(axes[a],Math.cos(angle)),mul(axes[b],Math.sin(angle)))));groups.push({color:[.6,.45,.85,1],vertices});}
  return {geometry:groups.filter(g=>g.vertices.length),markers};
 }
-export function bounds(value){const points=[...value.points.map(p=>p.point),...Object.values(value.features),...value.objects.flatMap(o=>o.segments.flat())].map(p=>displayPoint(value,p));if(!points.length)return {center:[0,0,0],radius:.5};const lo=[0,1,2].map(k=>Math.min(...points.map(p=>p[k]))),hi=[0,1,2].map(k=>Math.max(...points.map(p=>p[k])));return {center:mul(add(lo,hi),.5),radius:Math.max(.1,Math.hypot(...sub(hi,lo))*.5)};}
-export function pickRay(value,origin,direction){let best=null,score=Infinity;for(const p of value?.points??[]){const d=sub(displayPoint(value,p.point),origin),along=dot(d,direction);if(along<=0)continue;const distance=Math.hypot(...sub(d,mul(direction,along))),tolerance=Math.max(.012,along*.012);if(distance<tolerance&&distance/tolerance<score){best=p.id;score=distance/tolerance;}}return best;}
+export function bounds(value){const points=[...displayedOriginals(value).map(p=>p.point),...[...Object.values(value.features),...value.objects.flatMap(o=>o.segments.flat())].map(p=>displayPoint(value,p))];if(!points.length)return {center:[0,0,0],radius:.5};const lo=[0,1,2].map(k=>Math.min(...points.map(p=>p[k]))),hi=[0,1,2].map(k=>Math.max(...points.map(p=>p[k])));return {center:mul(add(lo,hi),.5),radius:Math.max(.1,Math.hypot(...sub(hi,lo))*.5)};}
+export function pickRay(value,origin,direction){let best=null,score=Infinity;for(const p of displayedOriginals(value)){const d=sub(p.point,origin),along=dot(d,direction);if(along<=0)continue;const distance=Math.hypot(...sub(d,mul(direction,along))),tolerance=Math.max(.012,along*.012);if(distance<tolerance&&distance/tolerance<score){best=p.row.id;score=distance/tolerance;}}return best;}
 // A bounded pointing aid, not a physical point radius or uncertainty gate.
 export function pickReach(value,ray,offset=[0,0,0],maximum=ray?.range){
  if(!ray||!finite3(ray.origin)||!finite3(ray.direction)||!Number.isFinite(maximum)||maximum<=0)return null;
  const origin=sub(ray.origin,offset),hits=[];
- for(const p of value?.points??[]){const d=sub(displayPoint(value,p.point),origin),distance=dot(d,ray.direction);if(distance<=0||distance>maximum)continue;const miss=Math.hypot(...sub(d,mul(ray.direction,distance))),radius=Math.max(.012,distance*.012);if(miss<radius)hits.push({id:p.id,distance,point:add(displayPoint(value,p.point),offset)});}
+ for(const p of displayedOriginals(value)){const d=sub(p.point,origin),distance=dot(d,ray.direction);if(distance<=0||distance>maximum)continue;const miss=Math.hypot(...sub(d,mul(ray.direction,distance))),radius=Math.max(.012,distance*.012);if(miss<radius)hits.push({id:p.row.id,distance,point:add(p.point,offset)});}
  // Nearest reachable original wins; identity breaks an exact geometric tie.
  return hits.sort((a,b)=>a.distance-b.distance||a.id.localeCompare(b.id))[0]??null;
 }
@@ -72,6 +83,6 @@ export class Orbit {
   const scene=geometry(this.value,this.selected);ctx.lineWidth=1.5;
   for(const g of scene.geometry){ctx.strokeStyle=`rgb(${g.color.slice(0,3).map(x=>Math.round(x*255)).join(',')})`;ctx.beginPath();for(let i=0;i<g.vertices.length;i+=6){const a=project(g.vertices.slice(i,i+3)),b=project(g.vertices.slice(i+3,i+6));if(a&&b){ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);}}ctx.stroke();}
   ctx.font='13px system-ui';ctx.fillStyle='#e3e9ed';for(const marker of scene.markers){const p=project(marker.point_m);if(p)ctx.fillText(marker.label,p.x+8,p.y-8);}
-  for(const p of this.value.points){const v=project(displayPoint(this.value,p.point));if(v){this.projected.push({...v,id:p.id});ctx.fillStyle=p.id===this.selected?'#ffff73':p.used?(this.value.projection?'#ff8c33':'#33ccff'):'#889099';ctx.beginPath();ctx.arc(v.x,v.y,p.id===this.selected?5:3,0,Math.PI*2);ctx.fill();}}
+  for(const p of displayedOriginals(this.value)){const v=project(p.point);if(v){this.projected.push({...v,id:p.row.id});ctx.fillStyle=p.row.id===this.selected?'#ffff73':p.row.used?(p.projected?'#ff8c33':'#33ccff'):'#889099';ctx.beginPath();ctx.arc(v.x,v.y,p.row.id===this.selected?5:3,0,Math.PI*2);ctx.fill();}}
  }
 }

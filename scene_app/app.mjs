@@ -1,12 +1,12 @@
 import {SceneView} from './state.mjs';
 import {renderer} from './shared/view.mjs';
 import {pose,transformPoint} from './shared/point.mjs';
-import {SpatialView,Orbit,geometry,bounds,pickRay,translated,displayContext,displayPoint} from './spatial.mjs';
+import {SpatialView,Orbit,geometry,bounds,pickRay,translated,displayContext,displayedOriginals} from './spatial.mjs';
 import {HandCapture} from './capture.mjs';
 import {ScenePointer} from './interaction.mjs';
 import {CaptureSetup} from './capture_setup.mjs';
 const $=id=>document.getElementById(id),state=new SceneView(),controls=['condition','frame','exit'];
-const spatial=new SpatialView();let spatialRequest=0,contextChoice='',targetChoice='',conditionChoice='',pointOffset=0,virtualOffset=null,virtualContext=null,pointAim=null;
+const spatial=new SpatialView();let spatialRequest=0,contextChoice='',targetChoice='',conditionChoice='',pointOffset=0,targetOffset=0,overlayChoice=false,virtualOffset=null,virtualContext=null,pointAim=null;
 const orbit=new Orbit($('sceneCanvas'),id=>{spatial.selected=id;renderSpatial();});
 let xr=null,ref=null,gl=null,draw=null,attempt=0,lastFrame=null,aim=null,delay=1000;
 let pendingRevision=null,revisionBusy=false,setupBusy=false;
@@ -19,9 +19,12 @@ function renderSpatial(){
  const now=performance.now(),v=spatial.current(state,now);orbit.update(v,spatial.selected);
  $('spatialStatus').textContent=v?`${v.context.frame} · reference ${v.context.reference} / ${v.context.generation} · ${v.condition} ${(v.probability*100).toFixed(2)}% · points ${v.points.length?v.offset+1:0}-${v.offset+v.points.length} of ${v.total}${v.frame_pose?' · '+v.frame_pose.basis+' geometry':' · no model frame; original points only'}`:spatial.error||'Waiting for current spatial evidence';
  if(v?.projection)$('spatialStatus').textContent+=` → ${v.projection.target.frame} / ${v.projection.target.reference} / ${v.projection.target.generation} · model-derived comparison (${v.projection.source_basis} → ${v.projection.target_basis})`;
+ if(v?.overlay)$('spatialStatus').textContent+=` · target originals ${v.overlay.points.length?v.overlay.offset+1:0}-${v.overlay.offset+v.overlay.points.length} of ${v.overlay.total}`;
+ $('overlayTarget').checked=overlayChoice;$('overlayTarget').disabled=!targetChoice||targetChoice===contextChoice;
+ $('previousTargetPoints').disabled=!v?.overlay||v.overlay.offset===0;$('nextTargetPoints').disabled=!v?.overlay||v.overlay.next_offset===null;
  $('previousPoints').disabled=!v||v.offset===0;$('nextPoints').disabled=!v||v.next_offset===null;
- const p=v?.points.find(p=>p.id===spatial.selected),posterior=state.posterior(now);
- $('pointDetails').textContent=p?JSON.stringify({...p,frame:v.context,...(v.projection?{displayed_point:displayPoint(v,p.point),displayed_frame:v.projection.target,conditional_relationship:v.projection}:{}),alternatives:posterior?.interpretation.marginals[p.entity]?.[p.slot]??{},note:'Original point and time unchanged; this correspondence is conditional and revisable.'},null,2):'Select an observation in the scene.';
+ const selected=displayedOriginals(v).find(p=>p.row.id===spatial.selected),p=selected?.row,posterior=state.posterior(now);
+ $('pointDetails').textContent=p?JSON.stringify({...p,frame:selected.context,...(v.projection?{displayed_point:selected.point,displayed_frame:v.projection.target,projected:selected.projected,conditional_relationship:selected.projected?v.projection:null}:{}),alternatives:posterior?.interpretation.marginals[p.entity]?.[p.slot]??{},note:'Original point and time unchanged; this correspondence is conditional and revisable.'},null,2):'Select an observation in the scene.';
 }
 function options(element,items,chosen){const signature=JSON.stringify(items);if(element.dataset?.options===signature){element.value=chosen;return;}element.replaceChildren(...items.map(([value,label])=>{const o=document.createElement('option');o.value=value;o.textContent=label;return o;}));if(element.dataset)element.dataset.options=signature;element.value=chosen;}
 async function refreshSpatial(){
@@ -31,21 +34,25 @@ async function refreshSpatial(){
  const targetMissing=targetChoice&&!s.contexts.some(c=>c.key===targetChoice);
  options($('sceneTarget'),[['','Original coordinates'],...(targetMissing?[[targetChoice,'Unavailable reference — choose another']]:[]),...s.contexts.map(c=>[c.key,`${c.frame} · ${c.reference.slice(0,12)} / ${c.generation}`])],targetChoice);
  if(targetMissing){spatial.clear('Comparison target is no longer available; choose a reference');renderSpatial();return;}
+ if(targetOffset>=(s.contexts.find(c=>c.key===targetChoice)?.count??0))targetOffset=0;
  if(pointOffset>=(s.contexts.find(c=>c.key===contextChoice)?.count??0))pointOffset=0;
  if(conditionChoice&&!Object.hasOwn(p.probabilities,conditionChoice))conditionChoice='';
  options($('sceneFrame'),s.contexts.map(c=>[c.key,`${c.frame} · ${c.reference.slice(0,12)} / ${c.generation} · ${c.count}`]),contextChoice);
  options($('sceneCondition'),[['','Follow working choice'],...Object.entries(p.probabilities).map(([k,v])=>[k,`${conditionLabel(p,k)} · ${(v*100).toFixed(2)}%`])],conditionChoice);
  const condition=conditionChoice||p.best;if(!contextChoice||!condition){spatial.clear('No supported conditional geometry');renderSpatial();return;}
- const query=new URLSearchParams({basis:p.basis_sha256,context:contextChoice,condition,offset:String(pointOffset)}),requestedTarget=targetChoice,began=performance.now();if(requestedTarget)query.set('target',requestedTarget);
- try{const value=await body(await fetch('/spatial?'+query,{cache:'no-store',signal:AbortSignal.timeout(3000)}));if(token!==spatialRequest)return;if(value.context?.key!==contextChoice||value.condition!==condition||value.offset!==pointOffset||(value.projection?.target.key??'')!==requestedTarget||targetChoice!==requestedTarget)throw Error('Spatial reply differs from requested inspection');const end=performance.now();spatial.accept(value,state,end,end-began);}
+ const query=new URLSearchParams({basis:p.basis_sha256,context:contextChoice,condition,offset:String(pointOffset)}),requestedTarget=targetChoice,requestedOverlay=overlayChoice&&!!targetChoice&&targetChoice!==contextChoice?targetOffset:null,began=performance.now();if(requestedTarget)query.set('target',requestedTarget);if(requestedOverlay!==null)query.set('target_offset',String(requestedOverlay));
+ try{const value=await body(await fetch('/spatial?'+query,{cache:'no-store',signal:AbortSignal.timeout(3000)}));if(token!==spatialRequest)return;if(value.context?.key!==contextChoice||value.condition!==condition||value.offset!==pointOffset||(value.projection?.target.key??'')!==requestedTarget||targetChoice!==requestedTarget||(value.overlay?.offset??null)!==requestedOverlay)throw Error('Spatial reply differs from requested inspection');const end=performance.now();spatial.accept(value,state,end,end-began);}
  catch(e){if(token!==spatialRequest)return;spatial.clear(e.message);}
  renderSpatial();
 }
 $('sceneFrame').onchange=()=>{contextChoice=$('sceneFrame').value;pointOffset=0;spatial.clear();if(!targetChoice)virtualOffset=null;void refreshSpatial();};
-$('sceneTarget').onchange=()=>{targetChoice=$('sceneTarget').value;spatial.clear();virtualOffset=null;clearAim();void refreshSpatial();};
+$('sceneTarget').onchange=()=>{targetChoice=$('sceneTarget').value;targetOffset=0;spatial.clear();virtualOffset=null;clearAim();void refreshSpatial();};
 $('sceneCondition').onchange=()=>{conditionChoice=$('sceneCondition').value;spatial.clear();void refreshSpatial();};
 $('previousPoints').onclick=()=>{pointOffset=Math.max(0,pointOffset-256);spatial.clear();void refreshSpatial();};
 $('nextPoints').onclick=()=>{pointOffset=spatial.value?.next_offset??0;spatial.clear();void refreshSpatial();};
+$('overlayTarget').onchange=()=>{overlayChoice=$('overlayTarget').checked;targetOffset=0;spatial.clear();clearAim();void refreshSpatial();};
+$('previousTargetPoints').onclick=()=>{targetOffset=Math.max(0,targetOffset-256);spatial.clear();clearAim();void refreshSpatial();};
+$('nextTargetPoints').onclick=()=>{targetOffset=spatial.value?.overlay?.next_offset??0;spatial.clear();clearAim();void refreshSpatial();};
 $('fitScene').onclick=()=>{orbit.fit();virtualOffset=null;};
 function render(){
  renderCaptureSetup();
@@ -153,7 +160,7 @@ function clearAim(){pointer.reset();aim=null;pointAim=null;lastFrame=null;draw?.
 function ended(session){if(xr!==session)return;capture.close();xr=null;ref=null;draw=null;gl=null;clearAim();$('enter').disabled=false;$('exit').disabled=true;$('xrStatus').textContent='XR view closed; scene application continues.';}
 async function exitXR(){attempt++;const session=xr;if(session){try{await session.end();}catch(error){$('xrStatus').textContent='Exit failed: '+error.message;}}else $('xrStatus').textContent='XR entry cancelled; scene application continues.';}
 function startCapture(){const now=performance.now();if(!state.current(now)||state.value.state==='refused')throw Error('Current available application state required');capture.start(now);}
-function navigate(action){if(action==='comparison'){const keys=['',...(state.value?.spatial?.contexts.map(c=>c.key)??[])];targetChoice=keys[(keys.indexOf(targetChoice)+1)%keys.length];spatial.clear();clearAim();virtualOffset=null;void refreshSpatial();return;}if(action==='points'){pointOffset=spatial.value?.next_offset??0;spatial.clear();clearAim();void refreshSpatial();return;}if(action==='clear'){spatial.selected=null;clearAim();renderSpatial();return;}if(action==='capture'){try{if(capture.active)capture.stop();else startCapture();}catch(e){capture.stop(e.message);}return;}if(action==='exit')void exitXR();else if(action==='condition'){const p=state.posterior(performance.now()),keys=['',...Object.keys(p?.probabilities??{})];conditionChoice=keys[(keys.indexOf(conditionChoice)+1)%keys.length];spatial.clear();void refreshSpatial();}else if(action==='frame'){const keys=state.value?.spatial?.contexts.map(c=>c.key)??[];if(keys.length){contextChoice=keys[(keys.indexOf(contextChoice)+1)%keys.length];pointOffset=0;spatial.clear();if(!targetChoice)virtualOffset=null;void refreshSpatial();}}}
+function navigate(action){if(action==='overlay'){overlayChoice=!overlayChoice;targetOffset=0;spatial.clear();clearAim();void refreshSpatial();return;}if(action==='targetPoints'){targetOffset=spatial.value?.overlay?.next_offset??0;spatial.clear();clearAim();void refreshSpatial();return;}if(action==='comparison'){const keys=['',...(state.value?.spatial?.contexts.map(c=>c.key)??[])];targetChoice=keys[(keys.indexOf(targetChoice)+1)%keys.length];targetOffset=0;spatial.clear();clearAim();virtualOffset=null;void refreshSpatial();return;}if(action==='points'){pointOffset=spatial.value?.next_offset??0;spatial.clear();clearAim();void refreshSpatial();return;}if(action==='clear'){spatial.selected=null;clearAim();renderSpatial();return;}if(action==='capture'){try{if(capture.active)capture.stop();else startCapture();}catch(e){capture.stop(e.message);}return;}if(action==='exit')void exitXR();else if(action==='condition'){const p=state.posterior(performance.now()),keys=['',...Object.keys(p?.probabilities??{})];conditionChoice=keys[(keys.indexOf(conditionChoice)+1)%keys.length];spatial.clear();void refreshSpatial();}else if(action==='frame'){const keys=state.value?.spatial?.contexts.map(c=>c.key)??[];if(keys.length){contextChoice=keys[(keys.indexOf(contextChoice)+1)%keys.length];pointOffset=0;spatial.clear();if(!targetChoice)virtualOffset=null;void refreshSpatial();}}}
 function frame(_t,f){
   if(f.session!==xr)return;
   try{
@@ -163,13 +170,15 @@ function frame(_t,f){
     const now=performance.now();if(capture.active&&(!state.current(now)||state.value.state==='refused'))capture.stop('Capture stopped: application state unavailable');lastFrame=now;
     const panel=state.panel(now),v=spatial.current(state,now),activeControls=[...controls];
     if((state.value?.spatial?.contexts.length??0)>1)activeControls.splice(2,0,'comparison');
+    if(v?.projection&&v.projection.target.key!==v.context.key)activeControls.splice(activeControls.length-1,0,'overlay');
+    if(v?.overlay?.total>256)activeControls.splice(activeControls.length-1,0,'targetPoints');
     if(v?.total>256)activeControls.splice(2,0,'points');if(spatial.selected)activeControls.splice(activeControls.length-1,0,'clear');if(capture.profile)activeControls.push('capture');
     const live=$('currentReference').checked;let scene={geometry:[],markers:[]},offset=null;pointAim=null;
     if(v&&(!live||capture.matches(displayContext(v),ref))){
       if(!live&&(!virtualOffset||virtualContext!==displayContext(v).key)){const b=bounds(v),front=transformPoint(head,[0,-.1,-Math.max(1.5,b.radius*2.5)]);virtualOffset=front.map((x,i)=>x-b.center[i]);virtualContext=displayContext(v).key;}
       offset=live?[0,0,0]:virtualOffset;
     }
-    const basis=JSON.stringify([activeControls,capture.active,state.value?.configuration,v?.basis_sha256,v?.context.key,v?.projection?.target.key,v?.condition,v?.offset,offset]);
+    const basis=JSON.stringify([activeControls,capture.active,state.value?.configuration,v?.basis_sha256,v?.context.key,v?.projection?.target.key,v?.condition,v?.offset,v?.overlay?.offset,offset]);
     const hand=pointer.update({frame:f,reference:ref,now,head,draw,controls:activeControls,basis,value:offset?v:null,offset,capturing:capture.active});
     if(hand){aim={control:hand.control,ready:hand.ready};pointAim=hand.point;
       if(hand.action==='stop')capture.stop('Capture stopped by Bird click');
@@ -180,10 +189,10 @@ function frame(_t,f){
     try{capture.sample(f,ref,_t,now);}catch(e){capture.stop('Capture stopped: '+e.message);}
     if(offset)scene=translated(geometry(v,spatial.selected??pointAim),offset);
     scene.geometry.push(...hand?.geometry??[]);
-    const chosen=offset&&v.points.find(p=>p.id===spatial.selected),posterior=state.posterior(now);
+    const selected=offset&&displayedOriginals(v).find(p=>p.row.id===spatial.selected),chosen=selected?.row,posterior=state.posterior(now);
     const alternatives=chosen?Object.entries(posterior?.interpretation.marginals[chosen.entity]?.[chosen.slot]??{}).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).slice(0,3).map(([id,p])=>`${id}: ${(p*100).toFixed(1)}%`).join(' · '):'';
-    const labels={comparison:'Compare reference',condition:'Interpretation',frame:'Frame',exit:'Exit',points:'Next points',clear:'Clear point',capture:capture.active?'Stop capture':'Start capture'};
-    draw(f,ref,'',[],{...panel,...scene,controls:activeControls,buttonLabels:activeControls.map(k=>labels[k]),control:aim.control,armed:aim.ready,warnings:[live?(capture.matches(displayContext(v),ref)?'Current XR reference · conditional model, not calibrated physical confidence':'No matching current XR reference; geometry withheld'):'Virtual scene · life size · not registered to the physical lab',v?`${v.context.frame} / ${v.context.reference.slice(0,12)} / ${v.context.generation} · ${v.condition}${v.projection?' → '+v.projection.target.frame+'/'+v.projection.target.reference.slice(0,12)+'/'+v.projection.target.generation+' · conditional '+v.projection.source_basis+'/'+v.projection.target_basis+' comparison':''}`:'Spatial evidence unavailable'],feedback:{...panel.feedback,...(chosen?{notice:'Selected original · read-only inspection',title:chosen.entity+' / '+chosen.slot,progressRow:chosen.feature??'No correspondence under this condition',instruction:`Native ${chosen.clock} @ ${chosen.time_ns} ns`,detail:alternatives||'No model alternatives for this original'}:{}),controls:capture.active?'Any Bird click stops capture · a submitted sample may still complete':'Bird: reach, open then curl index · right controller: look and trigger',...(!chosen?{detail:capture.active?capture.notice:(v?`${v.points.length}/${v.total} originals · ${v.projection?'orange model-projected':'cyan original'} / gold model`:panel.feedback.detail)}:{})}});
+    const labels={overlay:overlayChoice?'Hide target':'Show target',targetPoints:'Target points',comparison:'Compare reference',condition:'Interpretation',frame:'Frame',exit:'Exit',points:'Next points',clear:'Clear point',capture:capture.active?'Stop capture':'Start capture'};
+    draw(f,ref,'',[],{...panel,...scene,controls:activeControls,buttonLabels:activeControls.map(k=>labels[k]),control:aim.control,armed:aim.ready,warnings:[live?(capture.matches(displayContext(v),ref)?'Current XR reference · conditional model, not calibrated physical confidence':'No matching current XR reference; geometry withheld'):'Virtual scene · life size · not registered to the physical lab',v?`${v.context.frame} / ${v.context.reference.slice(0,12)} / ${v.context.generation} · ${v.condition}${v.projection?' → '+v.projection.target.frame+'/'+v.projection.target.reference.slice(0,12)+'/'+v.projection.target.generation+' · conditional '+v.projection.source_basis+'/'+v.projection.target_basis+' comparison':''}`:'Spatial evidence unavailable'],feedback:{...panel.feedback,...(chosen?{notice:'Selected original · read-only inspection'+(v.overlay?(selected.projected?' · projected source':' · target reference'):''),title:chosen.entity+' / '+chosen.slot,progressRow:chosen.feature??'No correspondence under this condition',instruction:`Native ${chosen.clock} @ ${chosen.time_ns} ns`,detail:alternatives||'No model alternatives for this original'}:{}),controls:capture.active?'Any Bird click stops capture · a submitted sample may still complete':'Bird: reach, open then curl index · right controller: look and trigger',...(!chosen?{detail:capture.active?capture.notice:(v?`${v.points.length}/${v.total} source${v.overlay?' + '+v.overlay.points.length+'/'+v.overlay.total+' target originals':''} · ${v.projection?'orange model-projected':'cyan original'} / gold model`:panel.feedback.detail)}:{})}});
   }finally{if(f.session===xr)xr.requestAnimationFrame(frame);}
 }
 async function enterXR(){
