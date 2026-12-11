@@ -19,8 +19,9 @@ const $=id=>document.getElementById(id),owner=crypto.randomUUID(),reference={id:
 const controls=['view','site','mode','capture','feature','done'],resetControls=['restore','fresh'];
 let referenceNotice=null,restoreAvailable=false,restoring=false,freshComparison=null,contextRequest=null,contextReadGeneration=0;
 const panelControls=()=>referenceNotice?[...controls,...resetControls]:controls;
-const labels=()=>[...(mode==='arm'?[armGate?.armedAt!==null?'Stop':'Ready','Move','Deck','Skip','Status','Done']:[positionId?'Stop':'Start',siteMode==='infer'?'Placement':'Next site','Mode','Capture','Arm','Done']),...(referenceNotice?['Restore deck','Keep fresh']:[])];
+const labels=()=>[...(mode==='arm'?[armGate?.armedAt!==null?'Stop':'Ready','Move','Deck','Skip','Status',doneArmedAt?'Confirm Done':'Done']:[positionId?'Stop':'Start',siteMode==='infer'?'Placement':'Next site','Mode','Capture','Arm',doneArmedAt?'Confirm Done':'Done']),...(referenceNotice?['Restore deck','Keep fresh']:[])];
 function buttons(){for(const [i,c] of controls.entries())$(c).textContent=labels()[i];}
+let doneArmedAt=0;
 let resource,info,stream,xr,ref,draw,active=false,ended=false,starting=false,xrEnded=false,exitPromise,exitFailure=null,startReceipt;
 let mode='hand',siteIndex=0,featureIndex=0,positionId=null,positionCount=0,collectionStart=0,captureRequested=false,lastSource=null,lastPositions=null,lastSample=-Infinity;
 let began=0,settled=0,lastFrame=null,aim={control:null,ready:false},aimAt=-Infinity,timer,pollTimer,result=null,rows=[],events=[],stopReason='',notice='Seat hand fiducial upright; handoff, then Start';
@@ -73,7 +74,8 @@ function visibility(){
 }
 function action(name){
  if(!active)return;
- if(name==='done'){stop('Operator Done');return;}
+ if(name==='done'){const t=performance.now();if(!(doneArmedAt&&t-doneArmedAt<=4000)){doneArmedAt=t;$('done').textContent='Confirm Done';notice='Done ends the run for good: select Confirm Done within 4 s';setTimeout(()=>{if(doneArmedAt===t){doneArmedAt=0;$('done').textContent='Done';}},4000);return;}stop('Operator Done');return;}
+ if(doneArmedAt){doneArmedAt=0;$('done').textContent='Done';}
  if(!visibility()||restoring||performance.now()<settled+3000)return;
  if(resetControls.includes(name)){void contextAction(name);return;}
  birdIntent.reset();controllerTarget=null;controllerPress=null;draw.clearAim();
