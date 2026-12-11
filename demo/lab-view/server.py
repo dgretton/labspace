@@ -31,6 +31,7 @@ spec.loader.exec_module(vantage)
 
 
 class Session(vantage.Session):
+    MAX_HAND_WINDOWS = 128  # Rolling deck collection; standalone Vantage remains 12.
     MAX_DURATION = 43200  # New combined page only; original viewers keep their limits.
 
     def __init__(
@@ -664,6 +665,7 @@ class Handler(vantage.Handler):
             "conductor-link.mjs",
             "arm-window.mjs",
             "bird.mjs",
+            "deck-collection.mjs",
             "measurement-accept.mjs",
         }
         arm = {"geometry.mjs", "hand_fiducial.mjs", "arm-view/geometry.mjs"}

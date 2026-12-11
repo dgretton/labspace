@@ -22,21 +22,30 @@ const anchor=new PanelAnchor(),head={position_m:[0,1.6,0],quaternion_xyzw:[0,0,0
 assert.equal(anchor.hit(cursor,['view','site','mode','capture','feature','done']).control,'view');
 assert.equal(anchor.hit({...cursor,range:.1},['view','site','mode','capture','feature','done']),null);
 assert.equal(anchor.hit({...cursor,direction:[1,0,0]}),null);
-const intent=new BirdIntent();
-for(let t=0;t<=300;t+=100)assert.equal(intent.update(t,{depth:-.01},'view','r').action,null);
-assert.equal(intent.update(400,{depth:.02},'view','r').action,null);
-assert.equal(intent.update(500,{depth:.02},'view','r').action,'view');
-for(let t=600;t<=1000;t+=100)assert.equal(intent.update(t,{depth:.02},'view','r').action,null);
-for(let t=1100;t<=1400;t+=100)intent.update(t,{depth:-.01},'view','r');
-assert.equal(intent.update(1500,{depth:.02},'site','r').action,null); // retarget held never activates Move
-assert.equal(intent.update(1600,{depth:.02},'site','r').action,null);
-for(let t=1700;t<=2000;t+=100)intent.update(t,{depth:-.01},'site','r');
-assert.equal(intent.update(2400,{depth:.02},'site','r').action,null); // stale gap resets
-assert.equal(intent.update(2500,{depth:.02},'site','other').action,null);
-assert.equal(intent.update(2600,null,'site','other').action,null);
+// A rigid change of pointing direction/position has no angular or positional lag.
+const rotated=Object.fromEntries(Object.entries(j).map(([n,p])=>[n,[-p[2]+2,p[1]+3,p[0]+4]]));
+const turned=bird.update(300,j,'r');const immediate=bird.update(311,rotated,'r');
+assert.ok(Math.abs(immediate.direction[0]+turned.direction[2])<1e-10);
+assert.ok(Math.abs(immediate.direction[2]-turned.direction[0])<1e-10);
+assert.ok(Math.abs(immediate.origin[0]-(-turned.origin[2]+2))<1e-10);
+const intent=new BirdIntent(),tick=(t,depth,target='view',id='r')=>intent.update(t,{depth},target,id);
+assert.equal(tick(0,.02).action,null);assert.equal(tick(50,.02).action,null); // held at acquisition
+assert.equal(tick(60,0,null).ready,false);assert.equal(tick(100,0,null).ready,true); // release anywhere
+assert.equal(tick(110,.02).action,null);assert.equal(tick(150,.02).action,'view');
+assert.equal(tick(200,.02,'site').action,null); // dragging held click onto Move never fires
+assert.equal(tick(210,0).action,null);assert.equal(tick(250,0).ready,true);
+assert.equal(tick(260,.02,null).action,null);assert.equal(tick(300,.02,null).action,null);
+assert.equal(tick(350,.02,'site').action,null); // off-panel down edge was consumed
+// Hysteresis band preserves release and press qualification; chatter never latches permanently.
+tick(360,0);tick(380,.006);assert.equal(tick(400,0).ready,true);
+tick(410,.008);tick(430,.006);assert.equal(tick(450,.008,'site').action,'site');
+assert.equal(tick(800,.02).action,null); // stale gap
+assert.equal(tick(850,.02,'view','other').action,null); // replaced source
+assert.equal(intent.update(900,null,'view','other').action,null);
+for(let cycle=0;cycle<100;cycle++){const t=1000+cycle*200;tick(t,0);tick(t+40,0);tick(t+60,.02);assert.equal(tick(t+100,.02).action,'view');}
 const rectangles=[],text=[],ctx={fillRect:(...x)=>rectangles.push(x),fillText:(...x)=>text.push(x)};
 paintPanel(ctx,'one\ntwo\nthree\nfour\nfive\nsix',{warnings:['restored from previous run']});
 assert.ok(text.some(x=>x[0]==='six'));assert.ok(!rectangles.some(x=>x[1]===211));assert.ok(!text.some(x=>x[0].includes('restored')));
 const lines=warningLines(['restored from previous run (assumed same)', '/long/path/'.repeat(30),'Tracking interrupted']);assert.ok(lines.length>3);assert.ok(lines.every(x=>x.length<=72));paintWarnings(ctx,lines,lines.length*32+18);assert.ok(text.some(x=>x[0].includes('restored')));
 assert.equal(warningLines(Array(20).fill('notice')).length,12);
-console.log('Bird sphere/range, singular/lost geometry, SelectBehind release/curl/target/gap, and separate wrapped warning layout pass');
+console.log('Bird sphere/range, singular/lost geometry, SelectBehind debounce/hysteresis/off-panel edges, immediate pointing, and separate wrapped warning layout pass');

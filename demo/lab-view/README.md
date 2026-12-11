@@ -54,6 +54,13 @@ CAD grip point. It follows the arm display drift, retains the fit revision, and
 has no claimed physical-accuracy covariance. The dock never enters a solve, move
 or proposal ranking. Seeing these markers overlap does not authorize motion.
 
+The arm base is a bold yellow 0.5 m square 5 cm below the solved origin. The reach
+prism is no longer drawn; reach geometry still supports the uncertainty summary.
+The supplied conductor change ranks future proposals against accumulated nominal
+per-command centroid information, using the same model for prior and candidate
+views. It no longer scores a candidate against the solver's fitted covariance.
+This is a proposal heuristic, not a measured accuracy guarantee or motion approval.
+
 The conductor now fits from the first admitted view. Finite, correctly bound
 INITIALIZED/ITERATING/STOPPED/FAILED arm poses with nullity zero are displayed with
 their actual status and a **provisional; optimization error unknown** label;
@@ -118,15 +125,19 @@ The operator supplies its HTTP routing too. This server never starts it, opens a
 robot connection, selects live mode or sends a move. Only the wearer's explicit
 **Move** posts the current proposal to that conductor.
 
-Choose AR or VR and **Enter and Start**. In deck mode use **New view**, **Next site**,
+Choose AR or VR and **Enter and Start**. In deck mode use **Start/Stop**, **Next site**,
 **Mode** (deck hand/probe), **Capture**, **Arm**, **Done**. Probe feature selection
 advances after a touch; the desktop **Next probe point** also advances it. In arm
 mode the same panel has **Ready**, **Move**, **Deck**, **Skip**, **Status**, **Done**.
 Panel selection uses a **right-hand Sphere Fit Bird** cursor adapted from the
 supplied Dana Gretton/Aubrey Simonson implementation. Its fitted sphere, nonlinear
-range and scalar Kalman filter affect only the cursor. Point at a button, dwell
-250 ms with the index released for 200 ms, then curl the index for 100 ms to
-select. The relevant depth thresholds are 5 mm released / 7 mm curled. Touching
+range and scalar Kalman reach filter affect only the cursor. Direction and origin
+follow the current hand immediately; filtering the world position previously made
+the ray lag behind rotations/translations. Point through a button and curl the index
+into the sphere to select: 7 mm penetration presses, below 5 mm releases, with
+40 ms debounce and hysteresis. There is no Bird target dwell. Release can happen
+away from the panel; an off-panel press consumes the edge, so dragging a held click
+onto Move does not activate it. Reacquisition needs a fresh release. Touching
 a button, a free pinch, head aiming, or a held curl does not click. **Move requires
 the same deliberate button selection**; the left measurement hand never controls it.
 A right controller uses its own ray with 250 ms dwell, then a fresh trigger press.
@@ -135,10 +146,29 @@ intent. Unsupported/degenerate sphere fits and >8 m cursor range hide/refuse it.
 These UI thresholds are not sensor uncertainty or a physical precision claim.
 Actual wearer pointing/feel still needs local verification.
 
-**New view / Ready becomes Stop view** while waiting or after admission. Selecting
-it again stops that view; already saved measurements remain. A fresh action starts
-a new view. This prevents unintended continuous capture and allows deliberate
-repeated views. The controls stay in the same world-anchored panel.
+**Deck Start keeps collecting until Stop.** Each passing still window is saved,
+then a new non-overlapping window starts automatically (about every two seconds at
+best). Move your head around while the print stays seated; no New view action is
+needed. Next site/placement clears only the partial window and keeps collecting
+under the new label. Stop discards the partial window and retains all saved data.
+The original `view_id` wire field identifies each distinct saved window; it no
+longer means a separate operator action. No row is used in two accepted windows.
+
+Deck also requires an upright hand: wrist toward the floor, all four non-thumb
+fingertips above it, and the wrist-to-mean-fingertip axis within **45° of native
+local-floor +Y** (axis at least 30 mm). The live panel shows angle and stillness.
+This coarse, explicit pose rule is not a calibrated print classifier. Each saved
+row records its angle/threshold and the deck policy revision. **Arm has no upright
+restriction**: its angled mount still uses one window per explicit Ready, followed
+by Stop view or a new Ready.
+
+The combined page admits at most **128 new deck windows per reference context**
+(previously 12); the UI stops visibly at that bound. Server exhaustion preserves
+raw packets and prior selections, reports the reason, and never drops old windows
+to make space. The standalone Vantage page remains at 12. Existing byte/deadline,
+restoration-selection and context limits can be reached earlier. This is bounded
+collection, not unlimited recording. Repeated windows still share the existing
+model's dependencies; the cadence itself makes no independence/accuracy claim.
 
 Acceptance gives a short tone when Web Audio is available, optional controller
 haptics, and a 1.2-second world-position marker near the measured wrist. The panel
@@ -164,7 +194,8 @@ deleting its rows.
 Move, Skip, Deck, Done or tracking interruption clears it. A transport reply and
 Ready are not measured arrival.
 
-**Both deck hand New view and arm Ready use this same gate.** Shape is report-only
+**Deck and arm reuse the same shape/stillness calculation.** Deck adds the
+upright check and repeats fresh windows; arm remains one window per Ready. Shape is report-only
 at 10 mm RMS: every saved row has `shape_status` and
 `admission.shape` (RMS, maximum joint residual, worst joint, pass/threshold), plus
 the window's worst RMS status. The only shape refusal is RMS >30 mm, which clears
@@ -255,8 +286,11 @@ explicit command is acknowledged. No motion is replayed. Existing standalone
 arm/Vantage/lab-transfer pages retain their original limits and reset behavior.
 
 Tracking hidden/blurred pauses sampling, controls and world geometry, preserves
-rows and interruption warnings/events, and keeps the deadline. Resume needs
-**New view** for deck or **Ready** for arm. Conductor loss/stale fit never ends XR.
+saved rows and interruption warnings/events, and keeps the deadline. An active deck
+collection resumes with a fresh full window after tracking returns; left-hand loss,
+source changes and frame gaps similarly discard only the partial deck window. Arm
+still requires a fresh **Ready**. A reference reset stops deck collection until
+explicit **Start**, so no window silently crosses a reference change. Conductor loss/stale fit never ends XR.
 A reference reset now records a tracking interruption, drains the old context,
 opens a fresh reference, re-anchors the panel and resumes after reference settling.
 Reset during Start is handled too. Old raw packets and deck alignment/assignment
@@ -298,7 +332,7 @@ probe touch replaces the corresponding restored feature. Fresh current inputs al
 present at restore take precedence. Repeated clicks do not add copies. Repeated resets
 retain original frame IDs and the preceding restore event in their lineage.
 
-The first complete fresh window at each new view reports 25-joint RMS, maximum joint
+Each complete fresh window reports 25-joint RMS, maximum joint
 residual and mean displacement against the **frozen last pre-reset calculated
 alignment**, without refitting that baseline. Its original input revision and reference
 are archived with the comparison. This may be the last completed calculation while
@@ -345,3 +379,12 @@ explicit actions, persistent warning/labels, receipt failure and unresolved comm
 simulated conductor → real generic Nestbox solve → `boundEstimate`/arm geometry
 check, plus restart identity and stale-solve cases. This is synthetic software
 verification; hardware, arrival and physical accuracy remain unverified.
+
+Rolling-collection checks: `node demo/lab-view/deck-collection.test.mjs`,
+`node demo/lab-view/bird.test.mjs`, and the actual client/shared renderer test cover
+repeated distinct windows, upright refusal/recovery, unchanged arm orientation,
+tracking pause/resume, Stop, site changes, reference changes, debounce/hysteresis
+and immediate direction response. Python includes real HTTP mixed arm gate-event
+plus admitted-row packets (the former 409), more than 12 windows and verified
+restoration. `demo/arm-conductor/test_proposal_spread.py` imports only pure nominal
+model logic, checks six distinct proposals and independence from covariance scale.

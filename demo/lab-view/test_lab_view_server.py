@@ -134,6 +134,7 @@ def test_loopback_routes_only(tmp_path):
             "hand_fiducial.mjs",
             "arm-window.mjs",
             "bird.mjs",
+            "deck-collection.mjs",
             "measurement-accept.mjs",
             "arm-view/geometry.mjs",
             "geometry.mjs",
@@ -827,5 +828,154 @@ def test_display_windows_bind_actual_solve_snapshot_and_restoration(tmp_path):
         assert solved["hand_windows"] == frozen
         assert (s.output / "packets/000000.json").read_bytes() == original
         assert len(server.vantage.base.encoded(fresh["hand_windows"])) < 16384
+    finally:
+        s.close()
+
+
+def test_mixed_arm_gate_events_and_rows_survive_real_http(tmp_path):
+    """Entering Arm emits a role=arm event before its first admitted row."""
+    s, arm, _ = setup(tmp_path)
+    http = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+    http.state = s
+    thread = threading.Thread(target=http.serve_forever)
+    thread.start()
+    try:
+        gate = {
+            "kind": "event",
+            "type": "hand_fiducial-gate",
+            "role": "arm",
+            "reason": "Ready after move/seating required",
+            "accepted": False,
+            "reference": deepcopy(s.reference),
+            "monotonic_ms": 3100,
+        }
+        ready = {**gate, "type": "arm-ready", "role": "arm"}
+        raw = packet(s, [gate, ready, arm])
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{http.server_port}/ingest",
+            data=raw,
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(request) as reply:
+            receipt = json.load(reply)
+        assert receipt["records"] == 3
+        assert receipt["sha256"] == hashlib.sha256(raw).hexdigest()
+        assert (s.output / "packets/000000.json").read_bytes() == raw
+        assert s.info()["phase"] == "active" and not s.windows and not s.groups
+        # Events remain harmless, but a non-event cannot bypass row validation.
+        for kind in ["hand", "point", None]:
+            with pytest.raises(ValueError):
+                s.validate([{**gate, "kind": kind}])
+    finally:
+        http.shutdown()
+        thread.join()
+        http.server_close()
+        s.close()
+
+
+def test_rolling_deck_exceeds_old_budget_and_restores_exact_sources(tmp_path):
+    from restore_source import load_source
+
+    s, arm, _ = setup(tmp_path)
+    try:
+        sites = list(s.config["sites"])
+        for i in range(13):
+            rows = deck_rows(s, arm, tag=f"rolling-{i}", site=sites[i % len(sites)])
+            for row in rows:
+                for key in ("performance_now_ms", "callback_timestamp_ms"):
+                    row["clocks"][key] += i * 2200
+            raw = current_packet(s, rows)
+            s.ingest(raw)
+        assert len(s.groups) == 13 and s.solve_error is None
+        source = load_source(
+            s.output,
+            server.VANTAGE / "resources/vantage-20261207-conditional.json",
+            server.Session,
+            server.vantage,
+        )
+        assert {g["id"] for g in source["groups"].values()} == set(s.groups)
+        assert all(len(g["record_ids"]) == 21 for g in s.groups.values())
+        # The configured bound is on new windows per reference context; exhaustion
+        # preserves the raw packet and existing derived history, never truncates.
+        s.MAX_HAND_WINDOWS = 13
+        extra = current_packet(s, deck_rows(s, arm, tag="over", site=sites[0]))
+        ack = s.ingest(extra)
+        assert ack["sha256"] == hashlib.sha256(extra).hexdigest()
+        assert len(s.groups) == 13
+        assert "13 window budget" in s.solve_error
+    finally:
+        s.close()
+
+
+def test_actual_browser_gate_windows_feed_receipts_and_solver(tmp_path):
+    import subprocess
+
+    import numpy as np
+
+    s, arm, _ = setup(tmp_path)
+    try:
+        originals = []
+        for site_index, site in enumerate(s.config["sites"]):
+            template_rows = deck_rows(s, arm, tag=f"node-{site_index}", site=site)
+            for i in range(40):
+                row = deepcopy(template_rows[i % 21])
+                row["id"] = f"node-{site_index}-{i}"
+                row["monotonic_ms"] = (site_index * 40 + i) * 100
+                row["clocks"]["performance_now_ms"] = row["monotonic_ms"]
+                row["clocks"]["callback_timestamp_ms"] = row["monotonic_ms"]
+                originals.append(row)
+        module = json.dumps((HERE / "deck-collection.mjs").as_uri())
+        program = (
+            f"import {{DeckCollection,DECK_POLICY}} from {module};"
+            "let text='';for await(const part of process.stdin)text+=part;"
+            "const data=JSON.parse(text),gate=new DeckCollection(data.model),out=[];"
+            "let site=null,n=0;for(const row of data.rows){"
+            "if(site!==row.site_id){site=row.site_id;gate.arm(row.monotonic_ms);}"
+            "row.view_id='window-'+n;const admission=gate.step(row);"
+            "const window=gate.takeWindow();if(window){n++;out.push(window.map(r=>"
+            "({...r,admission:{...admission,shape:r.shape_status,"
+            "policy_sha256:data.hash,deck_policy:DECK_POLICY}})));}}"
+            "process.stdout.write(JSON.stringify(out));"
+        )
+        completed = subprocess.run(
+            ["node", "--input-type=module", "-e", program],
+            input=json.dumps(
+                {
+                    "model": s.models["hand_fiducial"],
+                    "hash": s.models["hand_fiducial_sha256"],
+                    "rows": originals,
+                }
+            ),
+            text=True,
+            capture_output=True,
+            check=True,
+            timeout=15,
+        )
+        windows = json.loads(completed.stdout)
+        assert len(windows) == 6
+        assert all(len(w) == 20 for w in windows)
+        for window in windows:
+            s.ingest(current_packet(s, window))
+        assert len(s.groups) == 6
+        admitted_ids = [
+            rid for group in s.groups.values() for rid in group["record_ids"]
+        ]
+        assert len(admitted_ids) == len(set(admitted_ids)) == 120
+        source_by_id = {row["id"]: row for row in originals}
+        for window in windows:
+            for row in window:
+                assert row["joints"] == source_by_id[row["id"]]["joints"]
+                assert row["clocks"] == source_by_id[row["id"]]["clocks"]
+                assert row["admission"]["orientation"]["pass"]
+        s.thread = threading.Thread(target=s.work)
+        s.thread.start()
+        result = wait_result(s)
+        assert len(result["hand_windows"]) == 6
+        assert result["nullity"] == 0
+        np.testing.assert_allclose(
+            np.asarray(result["T_quest_vantage"])[:3, 3],
+            [0.25, 0.8, -0.7],
+            atol=0.00002,
+        )
     finally:
         s.close()

@@ -72,19 +72,29 @@ const resumed=await fixture({phase:'active',unresolved:true});assert.equal(resum
 // selects New view without moving the head; repeating it stops, never deletes.
 const ph=await fixture();await ph.nodes.start.onclick();ph.xr.inputSources=[ph.hand(),ph.hand('right')];
 for(let t=3100;t<=3400;t+=100)ph.frame(t,{rightDistance:.05});for(let t=3500;t<=3900;t+=100)ph.frame(t,{rightDistance:.01});assert.equal(rows(await ph.journal()).filter(r=>r.type==='view-begin').length,0);
-for(let t=4000;t<=4400;t+=100)ph.frame(t,{birdClosed:false});for(let t=4500;t<=4700;t+=100)ph.frame(t,{birdClosed:true});assert.equal(rows(await ph.journal()).filter(r=>r.type==='view-begin').length,1);assert.equal(ph.nodes.view.textContent,'Stop view');
+for(let t=4000;t<=4400;t+=100)ph.frame(t,{birdClosed:false});for(let t=4500;t<=4700;t+=100)ph.frame(t,{birdClosed:true});assert.equal(rows(await ph.journal()).filter(r=>r.type==='view-begin').length,1);assert.equal(ph.nodes.view.textContent,'Stop');
 for(let t=4800;t<=5000;t+=100)ph.frame(t,{birdClosed:true});assert.equal(rows(await ph.journal()).filter(r=>r.type==='view-ended').length,0);
-for(let t=5100;t<=5500;t+=100)ph.frame(t,{birdClosed:false});for(let t=5600;t<=5800;t+=100)ph.frame(t,{birdClosed:true});assert.equal(rows(await ph.journal()).filter(r=>r.type==='view-ended').length,1);assert.equal(ph.nodes.view.textContent,'New view');assert.equal(ph.conductorCalls.filter(x=>x.path.endsWith('/move')).length,0);await ph.nodes.done.onclick();
+for(let t=5100;t<=5500;t+=100)ph.frame(t,{birdClosed:false});for(let t=5600;t<=5800;t+=100)ph.frame(t,{birdClosed:true});assert.equal(rows(await ph.journal()).filter(r=>r.type==='view-ended').length,1);assert.equal(ph.nodes.view.textContent,'Start');assert.equal(ph.conductorCalls.filter(x=>x.path.endsWith('/move')).length,0);await ph.nodes.done.onclick();
 // The same actual ArmWindow gates both routes: no unstable/coarse/duplicate view,
-// first complete still window once, and explicit stop cancels waiting immediately.
+// consecutive non-overlapping windows while running, and Stop cancels immediately.
 const deck=await fixture();await deck.nodes.start.onclick();deck.xr.inputSources=[deck.hand()];deck.frame(3100);deck.nodes.view.onclick();
 for(let t=3200;t<=6000;t+=100)deck.frame(t,{distort:true});assert.equal(rows(await deck.journal()).filter(r=>r.mode==='hand_fiducial').length,0);
 for(let t=6100;t<=9000;t+=100)deck.frame(t,{shake:true});assert.equal(rows(await deck.journal()).filter(r=>r.mode==='hand_fiducial').length,0);
 for(let t=9100;t<=12100;t+=100)deck.frame(t);let saved=rows(await deck.journal()).filter(r=>r.mode==='hand_fiducial');assert.ok(saved.length>=15);assert.ok(saved.every(r=>r.admission.accepted&&r.admission.shape));assert.ok(saved.at(-1).monotonic_ms-saved[0].monotonic_ms>=1900);
-for(let t=12200;t<=13000;t+=100)deck.frame(t);assert.equal(rows(await deck.journal()).filter(r=>r.mode==='hand_fiducial').length,saved.length);
-deck.nodes.view.onclick();assert.equal(deck.nodes.view.textContent,'New view');deck.nodes.view.onclick();deck.frame(13100);deck.nodes.view.onclick();for(let t=13200;t<=15500;t+=100)deck.frame(t);assert.equal(rows(await deck.journal()).filter(r=>r.mode==='hand_fiducial').length,saved.length);
-deck.nodes.feature.onclick();deck.nodes.view.onclick();deck.frame(15600);deck.nodes.view.onclick();for(let t=15700;t<=18100;t+=100)deck.frame(t);assert.equal(rows(await deck.journal()).filter(r=>r.role==='arm'&&r.kind==='hand').length,0);await deck.nodes.done.onclick();
-console.log('Actual Bird target/curl start-stop, no free pinch, deck coarse/still gate, one complete window and arm stop pass');
+for(let t=12200;t<=15100;t+=100)deck.frame(t);const rolling=rows(await deck.journal()).filter(r=>r.mode==='hand_fiducial');assert.ok(rolling.length>saved.length);assert.ok(new Set(rolling.map(r=>r.view_id)).size>=3);assert.equal(new Set(rolling.map(r=>r.id)).size,rolling.length);assert.ok(rolling.every(r=>r.deck_orientation.pass));saved=rolling;
+deck.nodes.view.onclick();assert.equal(deck.nodes.view.textContent,'Start');deck.nodes.view.onclick();deck.frame(15200);deck.nodes.view.onclick();for(let t=15300;t<=17500;t+=100)deck.frame(t);assert.equal(rows(await deck.journal()).filter(r=>r.mode==='hand_fiducial').length,saved.length);
+deck.nodes.feature.onclick();deck.nodes.view.onclick();deck.frame(17600);deck.nodes.view.onclick();for(let t=17700;t<=20100;t+=100)deck.frame(t);assert.equal(rows(await deck.journal()).filter(r=>r.role==='arm'&&r.kind==='hand').length,0);await deck.nodes.done.onclick();
+console.log('Actual Bird target/curl start-stop, no free pinch, deck coarse/still gate, rolling saved windows and arm stop pass');
+
+const continuing=await fixture();await continuing.nodes.start.onclick();continuing.xr.inputSources=[continuing.hand()];continuing.frame(3100);continuing.nodes.view.onclick();
+for(let t=3200;t<=5300;t+=100)continuing.frame(t);
+const initial=rows(await continuing.journal()).filter(r=>r.mode==='hand_fiducial').length;assert.ok(initial>=15);
+continuing.xr.visibilityState='hidden';continuing.events.visibilitychange();continuing.frame(5400);continuing.xr.visibilityState='visible';continuing.events.visibilitychange();
+for(let t=5500;t<=7600;t+=100)continuing.frame(t);assert.ok(rows(await continuing.journal()).filter(r=>r.mode==='hand_fiducial').length>initial);assert.equal(continuing.nodes.view.textContent,'Stop');
+continuing.xr.inputSources=[];continuing.frame(7700);continuing.xr.inputSources=[continuing.hand()];for(let t=7800;t<=9900;t+=100)continuing.frame(t);assert.equal(continuing.nodes.view.textContent,'Stop');
+continuing.nodes.site.onclick();for(let t=10000;t<=12100;t+=100)continuing.frame(t);assert.ok(rows(await continuing.journal()).some(r=>r.mode==='hand_fiducial'&&r.site_id==='site-b'));
+continuing.resets.reset();await pause();await pause();continuing.frame(12200);assert.equal(continuing.nodes.view.textContent,'Start');await continuing.nodes.done.onclick();
+console.log('Actual client: collection resumes after visibility/source loss, site change clears partial window, reference reset requires Start');
 
 const resetAtStart=await fixture({lateStart:true});const startingReset=resetAtStart.nodes.start.onclick();await pause();resetAtStart.resets.reset();resetAtStart.finishStart();await pause();resetAtStart.finishStart();await startingReset;assert.equal(resetAtStart.ended,0);assert.match(resetAtStart.nodes.resetWarning.textContent,/Tracking reset/);assert.notEqual((await resetAtStart.journal()).reference.id,undefined);await resetAtStart.nodes.done.onclick();
 const reload=await fixture({phase:'active'});await reload.nodes.start.onclick();reload.xr.inputSources=[reload.hand()];reload.frame(3100);reload.nodes.view.onclick();const reloadJournal=await reload.journal();assert.equal(JSON.parse(reloadJournal.packets[0].raw).seq,10);assert.equal(reloadJournal.failure,null);await reload.nodes.done.onclick();

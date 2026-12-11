@@ -179,9 +179,12 @@ class Session(base.Session):
         for r in self.estimation_rows(rows):
             if r["kind"] == "hand":
                 key = r["view_id"]
-                if key not in self.windows and len(self.windows) >= 12:
+                if key not in self.windows and len(self.windows) >= getattr(
+                    self, "MAX_HAND_WINDOWS", 12
+                ):
                     self.solve_error = (
-                        "12 view budget reached; raw data retained, start a fresh run"
+                        f"{getattr(self, 'MAX_HAND_WINDOWS', 12)} window budget reached; "
+                        "raw data retained, start a fresh run"
                     )
                     continue
                 window = self.windows.setdefault(key, deque(maxlen=21))

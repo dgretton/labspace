@@ -313,6 +313,7 @@ def _load(path, config, session_type, vantage, ancestors, cache, budget):
             groups={},
             probes={},
             windows={},
+            MAX_HAND_WINDOWS=session_type.MAX_HAND_WINDOWS,
             solve_error=None,
         )
         state.estimation_rows = lambda rows: [r for r in rows if r.get("role") != "arm"]
