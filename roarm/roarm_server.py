@@ -9,10 +9,14 @@ import threading
 import os
 import serial.tools
 import serial.tools.list_ports
+import math
+import leanback_ik
 
 class RoArmServer:
     CMD_XYZT_DIRECT_CTRL = 1041
     CMD_XYZT_GOAL_CTRL = 104
+    CMD_JOINTS_RAD_CTRL = 102
+    CMD_FEEDBACK = 105
 
     def __init__(self, host, port, usb_ports, baud_rate, print_read=False):
         self.host = host
@@ -23,6 +27,8 @@ class RoArmServer:
         self.active_serial_port = None
         self.serial_lock = threading.RLock()
         self._prev_xyz = None
+        # Our own IK (|base| <= 90 deg, lean back behind the base); XYZ interface unchanged.
+        self.ik_cfg = leanback_ik.load_config(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'leanback_ik.json'))
 
         if print_read:
             # Start the serial reading thread
@@ -88,10 +94,59 @@ class RoArmServer:
 
     async def process_command(self, command):
         if command['type'] == 'move_xyzt_interp':
-            return await self.move_xyzt_interp(command['x'], command['y'], command['z'], command['grip_angle'], command['speed'])
+            return await self.move_joints_to_xyz(command['x'], command['y'], command['z'], command['grip_angle'], command['speed'])
         elif command['type'] == 'move_xyzt':
-            return await self.move_xyzt(command['x'], command['y'], command['z'], command['grip_angle'])
+            return await self.move_joints_to_xyz(command['x'], command['y'], command['z'], command['grip_angle'], 0.25)
+        elif command['type'] == 'feedback':
+            fb = self.feedback()
+            return {"status": "success" if fb else "error", "reported": fb, "message": "arm feedback (T:105)" if fb else "no feedback reply"}
         return {"status": "error", "message": "Unknown command"}
+
+    def feedback(self, timeout=1.5):
+        """Read-only position query (T:105). Returns metres/radians as reported by the firmware, or None."""
+        self._ensure_serial()
+        with self.serial_lock:
+            try:
+                self.serial.reset_input_buffer()
+            except Exception:
+                pass
+            self.serial.write(json.dumps({"T": self.CMD_FEEDBACK}).encode() + b'\n')
+            t0 = time.time()
+            while time.time() - t0 < timeout:
+                line = self.serial.readline().decode('utf-8', errors='replace').strip()
+                if '"T":1051' in line:
+                    try:
+                        d = json.loads(line)
+                    except ValueError:
+                        continue
+                    return {"x_m": d["x"] / 1000, "y_m": d["y"] / 1000, "z_m": d["z"] / 1000,
+                            "base_rad": d["b"], "shoulder_rad": d["s"], "elbow_rad": d["e"], "hand_rad": d["t"],
+                            "load": {k: d.get(k) for k in ("torB", "torS", "torE", "torH")}}
+        return None
+
+    async def move_joints_to_xyz(self, x, y, z, t, speed):
+        """XYZ in (metres, arm frame), joints out: our IK, then one T:102 joint command at a speed-derived rate."""
+        try:
+            base, shoulder, elbow = leanback_ik.inverse(x * 1000, y * 1000, z * 1000, self.ik_cfg)
+        except ValueError as e:
+            return {"status": "error", "message": f"Refused x:{x}m, y:{y}m, z:{z}m: {e}"}
+        before = self.feedback()
+        if before:
+            dq = max(abs(base - before["base_rad"]), abs(shoulder - before["shoulder_rad"]), abs(elbow - before["elbow_rad"]))
+        else:
+            dq = math.pi
+        omega = min(1.5, max(0.05, speed if speed else 0.25) / 0.3)  # rad/s for the largest joint move
+        duration = dq / omega
+        spd = max(20, int(omega * 4096 / (2 * math.pi)))  # servo steps/s
+        arm_command = json.dumps({"T": self.CMD_JOINTS_RAD_CTRL, "base": base, "shoulder": shoulder,
+                                  "elbow": elbow, "hand": t, "spd": spd, "acc": 10})
+        self.send_serial(arm_command)
+        await asyncio.sleep(duration + 1.0)
+        after = self.feedback()
+        self.remember_position(x, y, z)
+        return {"status": "success", "message": f"Moved arm to x:{x}m, y:{y}m, z:{z}m, t:{t}rad",
+                "ik": "leanback |base|<=90deg", "joints_cmd_rad": [base, shoulder, elbow, t], "spd": spd,
+                "duration_s": duration, "before": before, "reported": after}
 
     async def move_xyzt_interp(self, x, y, z, t, speed):
         # Convert meters to millimeters

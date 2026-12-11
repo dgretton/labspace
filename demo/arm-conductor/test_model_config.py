@@ -17,7 +17,9 @@ from sim import SimArmView
 def test_default_stock_tip_geometry_and_explicit_override(tmp_path):
     config, model, template, noise = conductor.nominal()
     assert config["accepted_for_motion"] is False
-    assert model["physical_fk"] == model["firmware_ik"]
+    lengths = ("upper_m", "forearm_m", "shoulder_height_m")
+    assert {k: model["physical_fk"][k] for k in lengths} == {k: model["firmware_ik"][k] for k in lengths}
+    assert model["firmware_ik"]["base_limit_rad"] == pytest.approx(1.5707963267948966)  # Labspace lean-back IK
     assert config["cad_sha256"] == template["provenance"]["cad_sha256"]
     transform = np.asarray(model["T_tool_hand"])
     np.testing.assert_allclose(transform[:3, :3], [[0, -1, 0], [-1, 0, 0], [0, 0, -1]])

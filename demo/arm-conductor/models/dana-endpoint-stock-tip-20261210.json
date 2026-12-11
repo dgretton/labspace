@@ -1,103 +1,106 @@
 {
-  "firmware_ik": {
-    "upper_m": 0.23871261466457946,
-    "forearm_m": 0.2801553415517898,
-    "shoulder_height_m": 0.0
-  },
-  "physical_fk": {
-    "upper_m": 0.23871261466457946,
-    "forearm_m": 0.2801553415517898,
-    "shoulder_height_m": 0.0
-  },
-  "T_tool_hand": [
-    [
-      0.0,
-      -1.0,
-      0.0,
-      0.0
-    ],
-    [
-      -1.0,
-      0.0,
-      0.0,
-      -0.001
-    ],
-    [
-      0.0,
-      0.0,
-      -1.0,
-      0.0
-    ],
-    [
-      0.0,
-      0.0,
-      0.0,
-      1.0
-    ]
+ "firmware_ik": {
+  "upper_m": 0.23871261466457946,
+  "forearm_m": 0.2801553415517898,
+  "shoulder_height_m": 0.0,
+  "base_limit_rad": 1.5707963267948966,
+  "shoulder_min_rad": -1.7453292519943295,
+  "shoulder_link_offset_rad": 0.12600731876944798
+ },
+ "physical_fk": {
+  "upper_m": 0.23871261466457946,
+  "forearm_m": 0.2801553415517898,
+  "shoulder_height_m": 0.0
+ },
+ "T_tool_hand": [
+  [
+   0.0,
+   -1.0,
+   0.0,
+   0.0
   ],
-  "format": "labspace-arm-conductor-config-v1",
-  "description": "Declared stock-tip endpoint profile. Dana identifies stock forearm and estimates command XYZ at the midpoint between the two small stock gripper tip faces. Supplied CAD supports a 30 mm ball offset from that midpoint. Firmware endpoint remains undocumented; nominal uncalibrated geometry, not a measured calibration.",
-  "nominal_source": {
-    "url": "https://github.com/waveshareteam/roarm_m2/blob/c6ccc5bda2eb92df2f0850d3e63cc42b81557f4f/RoArm-M2_example/RoArm-M2_config.h",
-    "upper_components_mm": [
-      236.82,
-      30.0
-    ],
-    "forearm_components_mm": [
-      280.15,
-      1.73
-    ],
-    "meaning": "Effective lengths from EEMode 0 constants. Geometric elbow-up model, not a servo/firmware emulator. Command z is relative to shoulder, not an assumed floor."
-  },
-  "command_bounds_m": [
-    [
-      0.18,
-      -0.2,
-      0.04
-    ],
-    [
-      0.38,
-      0.2,
-      0.24
-    ]
+  [
+   -1.0,
+   0.0,
+   0.0,
+   -0.001
   ],
-  "noise": {
-    "jitter_scale": 1.0,
-    "shape_scale": 1.0,
-    "view_translation_rms_m": 0.02,
-    "view_rotation_scale": 1.0,
-    "shared_view_fraction": 0.5
-  },
-  "noise_note": "Existing conductor policy retained for comparison; empirically conditioned template and synthetic 20 mm view-error assumption are NOT a calibrated installed-arm uncertainty model.",
-  "cad_sha256": "546a827ec1d3ba0881173c253371999813dc9e86d95ea546e0a09cedd131cc23",
-  "mount_note": "t = -R e with declared command point e=[-1,0,0] mm in CAD. Stock tip face centres are [1,0,0] and [-3,0,0] mm; midpoint e. Ball centre g=[-1,-30,0] mm therefore maps to [+30,0,0] mm tool. CAD relation exact to export precision; correspondence of firmware command origin to e is an assumption supplied by Dana.",
-  "accepted_for_motion": false,
-  "cad_endpoint": {
-    "status": "declared stock-tip midpoint, firmware relation unverified",
-    "stock_tip_face_centers_mm": [
-      [
-        1,
-        0,
-        0
-      ],
-      [
-        -3,
-        0,
-        0
-      ]
-    ],
-    "command_point_mm": [
-      -1,
-      0,
-      0
-    ],
-    "ball_center_mm": [
-      -1,
-      -30,
-      0
-    ],
-    "source": "Angled Hand Mount STEP, revision b, supplied December 3: Part 1 face #461 / plane #12; Part 2 face #1238 / plane #17",
-    "part1_sha256": "9d9da0ae391634f8b2dfa49082fa9a7dce548ef9525d31052b29607ab0a50b71",
-    "part2_sha256": "6d702bf9faed91d1a239244b0666c4dc33ab4b8f26dcc1ccc8010192a394dd9f"
-  }
+  [
+   0.0,
+   0.0,
+   -1.0,
+   0.0
+  ],
+  [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ ],
+ "format": "labspace-arm-conductor-config-v1",
+ "description": "Declared stock-tip endpoint profile. Dana identifies stock forearm and estimates command XYZ at the midpoint between the two small stock gripper tip faces. Supplied CAD supports a 30 mm ball offset from that midpoint. Firmware endpoint remains undocumented; nominal uncalibrated geometry, not a measured calibration.",
+ "nominal_source": {
+  "url": "https://github.com/waveshareteam/roarm_m2/blob/c6ccc5bda2eb92df2f0850d3e63cc42b81557f4f/RoArm-M2_example/RoArm-M2_config.h",
+  "upper_components_mm": [
+   236.82,
+   30.0
+  ],
+  "forearm_components_mm": [
+   280.15,
+   1.73
+  ],
+  "meaning": "Effective lengths from EEMode 0 constants. Geometric elbow-up model, not a servo/firmware emulator. Command z is relative to shoulder, not an assumed floor."
+ },
+ "command_bounds_m": [
+  [
+   0.18,
+   -0.2,
+   0.04
+  ],
+  [
+   0.38,
+   0.2,
+   0.24
+  ]
+ ],
+ "noise": {
+  "jitter_scale": 1.0,
+  "shape_scale": 1.0,
+  "view_translation_rms_m": 0.02,
+  "view_rotation_scale": 1.0,
+  "shared_view_fraction": 0.5
+ },
+ "noise_note": "Existing conductor policy retained for comparison; empirically conditioned template and synthetic 20 mm view-error assumption are NOT a calibrated installed-arm uncertainty model.",
+ "cad_sha256": "546a827ec1d3ba0881173c253371999813dc9e86d95ea546e0a09cedd131cc23",
+ "mount_note": "t = -R e with declared command point e=[-1,0,0] mm in CAD. Stock tip face centres are [1,0,0] and [-3,0,0] mm; midpoint e. Ball centre g=[-1,-30,0] mm therefore maps to [+30,0,0] mm tool. CAD relation exact to export precision; correspondence of firmware command origin to e is an assumption supplied by Dana.",
+ "accepted_for_motion": false,
+ "cad_endpoint": {
+  "status": "declared stock-tip midpoint, firmware relation unverified",
+  "stock_tip_face_centers_mm": [
+   [
+    1,
+    0,
+    0
+   ],
+   [
+    -3,
+    0,
+    0
+   ]
+  ],
+  "command_point_mm": [
+   -1,
+   0,
+   0
+  ],
+  "ball_center_mm": [
+   -1,
+   -30,
+   0
+  ],
+  "source": "Angled Hand Mount STEP, revision b, supplied December 3: Part 1 face #461 / plane #12; Part 2 face #1238 / plane #17",
+  "part1_sha256": "9d9da0ae391634f8b2dfa49082fa9a7dce548ef9525d31052b29607ab0a50b71",
+  "part2_sha256": "6d702bf9faed91d1a239244b0666c4dc33ab4b8f26dcc1ccc8010192a394dd9f"
+ }
 }
