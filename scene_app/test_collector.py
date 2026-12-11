@@ -321,6 +321,36 @@ def test_wire_and_receipt_order_preserves_one_original_and_quality_audit(
         assert queue.observations() == (original,)
 
 
+@pytest.mark.parametrize("wire_first", [True, False])
+def test_changed_observation_id_cannot_duplicate_original_sources(tmp_path, wire_first):
+    raw, receipt = [p.read_bytes() for p in packet(tmp_path)]
+    _, original = observation(row(), noise(), origin="source", scope="scope")
+    changed = pb.Observation.FromString(original)
+    changed.id = "different-observation-same-original-sources"
+    for sample in changed.samples:
+        sample.provenance.origin = pb.Provenance.CURATED
+    wire = changed.SerializeToString(deterministic=True)
+    options = {
+        "session": row()["session"],
+        "owner": "browser",
+        "uncertainties": {row()["id"]: noise()},
+    }
+    with ObservationOutbox(
+        tmp_path / "queue.sqlite", origin="source", scope="scope"
+    ) as queue:
+        if wire_first:
+            assert queue.ingest_observation(wire)
+            with pytest.raises(ValueError, match="Original source repeated"):
+                queue.ingest_packet_bytes(raw, receipt, **options)
+            assert queue.observations() == (wire,)
+            assert queue._db.execute("SELECT COUNT(*) FROM packets").fetchone()[0] == 0
+        else:
+            assert queue.ingest_packet_bytes(raw, receipt, **options) == 1
+            with pytest.raises(ValueError, match="Original source repeated"):
+                queue.ingest_observation(wire)
+            assert queue.observations() == (original,)
+
+
 @pytest.mark.parametrize(
     "change",
     [

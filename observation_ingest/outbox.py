@@ -178,6 +178,12 @@ class ObservationOutbox:
         rows = {r["id"]: r for r in packet["records"] if "id" in r}
         if not set(uncertainties) <= set(rows):
             raise ValueError("Selected row missing from receipted packet")
+        source_owners = {}
+        for previous in self.observations():
+            value = pb.Observation.FromString(previous)
+            for sample in value.samples:
+                for original in sample.provenance.source_ids:
+                    source_owners[original] = value.id
         records = []
         for row in packet["records"]:  # stable original acquisition order
             if row.get("id") not in uncertainties:
@@ -188,6 +194,14 @@ class ObservationOutbox:
             source, encoded = observation(
                 row, noise, origin=self.origin, scope=self.scope
             )
+            value = pb.Observation.FromString(encoded)
+            for sample in value.samples:
+                for original in sample.provenance.source_ids:
+                    if source_owners.get(original, value.id) != value.id:
+                        raise ValueError(
+                            "Original source repeated under a different observation"
+                        )
+                    source_owners[original] = value.id
             audit = canonical({"row": row, "uncertainty": noise})
             records.append((source, encoded, audit))
         added = 0
