@@ -16,6 +16,7 @@ from nestbox_substrate_reference.remote import RemoteResearchService
 from observation_ingest.test_delivery import authority, setup
 from reconcile.core import canonical
 from reconcile_plugins.site_scene import compile_scene
+from reconcile_plugins.test_joint_scene import complete_rows, coupled
 from reconcile_plugins.test_template_scene import alternatives
 from scene_app.runtime import SceneRuntime
 from scene_app.server import Server
@@ -43,9 +44,11 @@ def replace_scene(args, declaration):
     graph.seal_private_history()
 
 
-def templates_material(client, directory):
+def templates_material(client, directory, *, joint=False):
     args, _, _, observations, clock = material(client, directory, wire_frame=True)
     d = alternatives(args["scene"]["site_profile"])
+    if joint:
+        d = coupled(d)
     replace_scene(args, d)
     for i, obs in enumerate(observations):
         obs.acquired_ns = 2000 + i  # Explicit artificial mapped time, never arrival.
@@ -60,8 +63,10 @@ def templates_material(client, directory):
     return args, observations, clock
 
 
+@pytest.mark.parametrize("joint", [False, True], ids=["independent", "joint"])
 def test_actual_http_templates_revise_with_early_solve_order_recovery_and_refusal(
     tmp_path,
+    joint,
 ):
     finals, poses = [], []
     artifacts = {"states": {}, "spatial": []}
@@ -73,7 +78,9 @@ def test_actual_http_templates_revise_with_early_solve_order_recovery_and_refusa
             service = RemoteResearchService(endpoint)
             owner, client = setup(service)
             grant(owner, client)
-            args, observations, clock = templates_material(client, root / "app")
+            args, observations, clock = templates_material(
+                client, root / "app", joint=joint
+            )
             originals = tuple(validation.observation(o) for o in observations)
             with SceneRuntime(client, **args) as runtime, Server(runtime) as server:
                 old_claims = set()
@@ -98,6 +105,8 @@ def test_actual_http_templates_revise_with_early_solve_order_recovery_and_refusa
                                 f.startswith(selected + "/") for f in view["features"]
                             )
                         interpretation = state["posterior"]["interpretation"]
+                        if joint:
+                            assert interpretation["prior_kind"] == "explicit-joint"
                         assert interpretation["template"]["choice"] == (
                             "compact" if n == 0 else "extended"
                         )
@@ -183,13 +192,18 @@ def test_actual_http_templates_revise_with_early_solve_order_recovery_and_refusa
     (tmp_path / "actual-template-http.json").write_text(json.dumps(artifacts))
 
 
-def test_browser_capture_setup_revision_keeps_all_templates_and_restarts(tmp_path):
+@pytest.mark.parametrize("joint", [False, True], ids=["independent", "joint"])
+def test_browser_capture_setup_revision_keeps_all_templates_and_restarts(
+    tmp_path, joint
+):
     samples = browser(tmp_path)
     with authority(tmp_path / "new-capture.sqlite") as (_, endpoint):
         owner, client = setup(RemoteResearchService(endpoint))
         grant(owner, client)
         args, raws, clock = configured(client, tmp_path / "app", samples)
         declaration = alternatives(args["scene"]["site_profile"])
+        if joint:
+            declaration = coupled(declaration)
         replace_scene(args, declaration)
         with SceneRuntime(client, **args) as runtime, Server(runtime) as server:
             for raw in raws:
@@ -216,9 +230,16 @@ def test_browser_capture_setup_revision_keeps_all_templates_and_restarts(tmp_pat
                     "reference": samples[0]["sample"]["reference"],
                     "generation": 0,
                     "group": "position-c",
-                    "clock": "explicit-native179",
+                    "clock": samples[0]["sample"]["clock"],
                 },
             )
+            if joint:
+                value["declaration"]["position"] = {"label": "Explicit placement"}
+                extended = copy.deepcopy(declaration)
+                extended["positions"][value["descriptor"]["group"]] = value[
+                    "declaration"
+                ]["position"]
+                value["declaration"]["joint_prior"] = complete_rows(extended)
             history = (args["directory"] / "binding.jsonl").read_bytes()
             code, raw = request(
                 server,
@@ -228,7 +249,17 @@ def test_browser_capture_setup_revision_keeps_all_templates_and_restarts(tmp_pat
                 content_type="application/json",
             )
             assert code == 200, raw
-            revision = json.loads(raw)["request"]
+            preview = json.loads(raw)
+            revision = preview["request"]
+            if joint:
+                assert (
+                    json.loads(raw)["review"]["previous_joint_prior"]
+                    == declaration["joint_prior"]
+                )
+                assert (
+                    revision["scene"]["site_profile"]["joint_prior"]
+                    == value["declaration"]["joint_prior"]
+                )
             assert (
                 revision["scene"]["site_profile"]["templates"]
                 == declaration["templates"]
@@ -248,6 +279,19 @@ def test_browser_capture_setup_revision_keeps_all_templates_and_restarts(tmp_pat
             assert final["posterior"]["used_count"] == 50
             assert len(final["posterior"]["probabilities"]) == 16
             assert runtime._outbox.observations() == originals
+            if joint:
+                (tmp_path / "actual-joint-setup-http.json").write_text(
+                    json.dumps(
+                        {
+                            "before": state,
+                            "after": final,
+                            "proposal": value,
+                            "preview": preview,
+                            "ack": ack,
+                            "profile": {**samples[0]["profile"], "group": "position-c"},
+                        }
+                    )
+                )
         with SceneRuntime(client, **args) as runtime, Server(runtime) as server:
             code, raw = request(
                 server,

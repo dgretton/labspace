@@ -1,7 +1,7 @@
 """Expand explicit rigid-site alternatives into the existing joint point model.
 
 No Nestbox dependency, measurement averaging, label evidence or sensor defaults.
-Placement priors and frame-hypothesis priors are explicitly independent here.
+Independent-family and explicit complete joint-prior profiles are supported.
 """
 
 import hashlib
@@ -15,6 +15,7 @@ from reconcile.core import canonical, identifier
 
 FORMAT = "labspace-rigid-site-scene-v1"
 TEMPLATE_FORMAT = "labspace-rigid-template-scene-v1"
+JOINT_FORMAT = "labspace-rigid-joint-scene-v1"
 
 
 def _label(value):
@@ -45,6 +46,8 @@ def expand(declaration):
     if len(raw) > 2 * 1024 * 1024:
         raise ValueError("Site declaration exceeds 2 MiB")
     d = json.loads(raw)
+    if d.get("format") == JOINT_FORMAT:
+        return _expand_joint(d)
     if d.get("format") == TEMPLATE_FORMAT:
         return _expand_templates(d)
     if (
@@ -245,6 +248,70 @@ def _expand_templates(d):
     return json.loads(canonical(scene)), catalogue
 
 
+def _expand_joint(d):
+    """Complete caller-declared joint mass, without family independence.
+
+    Unit weights below only reuse geometry/Cartesian validation. They never leave
+    this function: EVERY resulting condition receives its explicit joint weight.
+    """
+    if set(d) != {
+        "format",
+        "id",
+        "templates",
+        "sites",
+        "positions",
+        "frame_hypotheses",
+        "shared",
+        "joint_prior",
+    }:
+        raise ValueError("Exact joint-prior declaration required")
+    for template in d["templates"].values():
+        if set(template) != {"label", "points", "features"}:
+            raise ValueError("Joint templates have no independent prior")
+    for position in d["positions"].values():
+        if set(position) != {"label"}:
+            raise ValueError("Joint positions have no independent site priors")
+    for pose in d["frame_hypotheses"].values():
+        if set(pose) != {"label", "frames"}:
+            raise ValueError("Joint frame hypotheses have no independent prior")
+    scene, catalogue = _expand_templates(
+        {
+            **{k: v for k, v in d.items() if k != "joint_prior"},
+            "format": TEMPLATE_FORMAT,
+            "templates": {k: {**v, "prior": 1} for k, v in d["templates"].items()},
+            "positions": {
+                k: {**v, "site_priors": dict.fromkeys(d["sites"], 1)}
+                for k, v in d["positions"].items()
+            },
+            "frame_hypotheses": {
+                k: {**v, "prior": 1} for k, v in d["frame_hypotheses"].items()
+            },
+        }
+    )
+    rows = d["joint_prior"]
+    if not isinstance(rows, list) or len(rows) != len(catalogue):
+        raise ValueError("Supply EVERY complete joint assignment, including zero mass")
+    by_assignment = {canonical(choice): key for key, choice in catalogue.items()}
+    weights = {}
+    for row in rows:
+        if not isinstance(row, dict) or set(row) != {
+            "template",
+            "frame_hypothesis",
+            "sites",
+            "weight",
+        }:
+            raise ValueError("Exact template/frame/sites/weight row required")
+        choice = {k: v for k, v in row.items() if k != "weight"}
+        key = by_assignment.get(canonical(choice))
+        if key is None or key in weights:
+            raise ValueError("Unknown or duplicate complete joint assignment")
+        weights[key] = row["weight"]
+    normalized = _weights(weights)
+    for key, condition in scene["conditions"].items():
+        condition["prior"] = normalized[key]
+    return scene, catalogue
+
+
 def compile_scene(declaration):
     """Portable scene accepted directly by the existing runtime/revision form."""
     from reconcile_plugins.point_scene import PointSceneModel
@@ -301,4 +368,6 @@ def interpretation(declaration, posterior):
             "probabilities": template_marginals,
             "labels": {k: t["label"] for k, t in templates.items()},
         }
+    if declaration["format"] == JOINT_FORMAT:
+        result["prior_kind"] = "explicit-joint"
     return result

@@ -149,7 +149,8 @@ The integration tests also exercise early numerical progress with pending delive
 ```sh
 python -m pytest -q scene_app/test_runtime.py scene_app/test_configuration.py \
   scene_app/test_spatial.py scene_app/test_sites.py scene_app/test_capture.py \
-  scene_app/test_capture_setup.py scene_app/test_comparison.py scene_app/test_templates.py
+  scene_app/test_capture_setup.py scene_app/test_comparison.py scene_app/test_templates.py \
+  reconcile_plugins/test_joint_scene.py
 # The browser test takes actual replies produced by these HTTP checks:
 node --experimental-vm-modules scene_app/client.test.mjs \
   /new-test-folder/test_http_owned_authority_lost0/actual-http-replies.json \
@@ -161,7 +162,8 @@ node --experimental-vm-modules scene_app/client.test.mjs \
   /new-test-folder/test_http_spatial_pages_keep_f0/actual-paged-http.json \
   /new-test-folder/test_actual_http_prepare_apply0/actual-capture-setup-http.json \
   /new-test-folder/test_actual_http_comparison_re0/actual-comparison-http.json \
-  /new-test-folder/test_actual_http_templates_rev0/actual-template-http.json
+  /new-test-folder/test_actual_http_templates_rev1/actual-template-http.json \
+  /new-test-folder/test_browser_capture_setup_rev1/actual-joint-setup-http.json
 ```
 
 Next integration work includes calibrated live sensor-model/time bindings, richer application conditions and registration across independently acquired references. Foreground capture can now display originals in its own still-live reference, as below. It does not supply those broader missing models or relationships. The reusable reasoner stays Nestbox-free. This is a continuous executable workflow, not completed headset-on autonomy, live calibration, deployment, private custody or physical verification.
@@ -772,3 +774,64 @@ inference, read-only spatial inspection, owned-authority crash/restart, permissi
 browser-generated native-time capture, explicit setup/revision and lost-ack recovery.
 All authority databases are newly created. They provide software verification,
 not calibrated templates, live noise settings, headset feel or physical registration.
+
+## Explicitly coupled template, frame and placement priors
+
+Use `format: "labspace-rigid-joint-scene-v1"` when the finite choices have a known
+prior relationship. This profile uses the same compiler, original point likelihood,
+continuous application, capture, revision journal and spatial inspection. It supplies
+one complete joint-prior table; no product of marginal probabilities is substituted.
+For example, an explicitly declared constraint can give some simultaneous placements
+zero prior weight while retaining them as visible alternatives. The software does not
+infer exclusivity, physical occupancy, object identity or any such constraint.
+
+The declaration has `format`, `id`, `templates`, `sites`, `positions`,
+`frame_hypotheses`, `shared` and `joint_prior`. Geometry and fixed landmark bindings
+have the same meanings and limits as the template profile above. In this profile:
+
+- Each template has `label`, `points` and `features`, with **no** `prior` field.
+- Each position has only `label`, with **no** `site_priors` field.
+- Each frame hypothesis has `label` and `frames`, with **no** `prior` field.
+- `joint_prior` is a list of rows with exactly `template`, `frame_hypothesis`,
+  `sites` (a complete position-ID → site-ID map) and finite nonnegative `weight`.
+
+Supply exactly one row for **every** template × frame hypothesis × simultaneous
+site assignment, including zero-weight rows and same-site assignments. Missing,
+duplicate, unknown or partial assignments refuse. Weights normalize once across
+that full table; all-zero mass and positive underflow refuse. Independent-family
+weight fields refuse rather than being ignored or multiplied into the table.
+The old independent profiles retain their original behavior and condition IDs.
+Joint-profile condition IDs name the same complete assignments, independent of row
+order; the retained full declaration still contributes to the model hash.
+
+The working answer is the complete joint MAP. A marginal template winner and
+marginal site winners can name a different combination, so they are never assembled
+into an answer. Desktop and XR label the explicit joint prior; marginal displays and
+alternative inspection remain read-only. An explicit zero prior is a modelling
+assumption, not a measured impossibility or confidence claim. A later explicit model
+revision can change it; previous posteriors, selections and numerical fits are never
+used to set the table. Every infer uses the declared prior and all supported originals.
+
+For **Set up this capture reference**, supply `position: {"label": ...}`,
+`frame_priors` for every joint frame hypothesis, and `joint_prior` containing the
+**complete replacement table** for all positions after the change. This is required
+also when updating an existing position. Adding a position never copies or
+factorizes the previous table. The preview includes the former and proposed full
+tables. Other geometry, position labels, frame declarations and shared errors retain
+the existing setup semantics. Preparation writes nothing; explicit Apply uses the
+ordinary durable revision and exact manual retry. Capture remains stopped. Unknown
+acknowledgement, reset, stale read, refusal and reconstruction rules are unchanged.
+
+This couples the **finite choices**, not the continuous Gaussian variables inside a
+condition. Existing joint shared-error accounting remains mandatory. No sensor
+uncertainty, acquisition-time mapping, measured registration or calibrated live
+model is supplied. All complete combinations count toward256 conditions even when
+most weights are zero; templates/features/bytes and other application limits remain.
+There is no pruning, sparse expansion, new numerical definition or latency guarantee.
+
+New checks cover declared joint mass versus products of marginals, coupled frame
+choices, joint MAP versus separate marginal winners, zero modes, complete table
+validation and256-condition refusal. Actual HTTP checks cover early partial solves,
+later template/site revision, both arrival orders, original and old-claim retention,
+authority outage/restart, permissions, native browser capture, complete setup review,
+durable revision and lost-ack recovery. Synthetic geometry/noise remains test-only.

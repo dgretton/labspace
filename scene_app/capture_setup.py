@@ -3,7 +3,7 @@
 import json
 
 from reconcile.core import canonical, identifier
-from reconcile_plugins.site_scene import compile_scene
+from reconcile_plugins.site_scene import JOINT_FORMAT, compile_scene
 from scene_app import configuration
 
 
@@ -13,6 +13,7 @@ def prepare(scene, geometry, current, value):
     Only reference IDs come from the collector descriptor. Each joint hypothesis
     receives its own caller-supplied rotation and proper translation prior.
     Other frames, hypotheses, sites, shared errors and original groups survive.
+    A joint-prior profile requires an explicit complete replacement table.
     """
     if len(canonical(value)) > 2 * 1024 * 1024:
         raise ValueError("Capture setup exceeds 2 MiB")
@@ -41,12 +42,20 @@ def prepare(scene, geometry, current, value):
         or not 0 <= descriptor["generation"] < 2**32
     ):
         raise ValueError("Original reference generation required")
-    if set(supplied) != {"position", "frame_priors"}:
-        raise ValueError("Explicit position and every frame-hypothesis prior required")
     profile = scene.get("site_profile")
     if profile is None:
         raise ValueError("Capture setup requires an explicit rigid-site scene")
     profile = json.loads(canonical(profile))
+    joint = profile["format"] == JOINT_FORMAT
+    required = {"position", "frame_priors"} | ({"joint_prior"} if joint else set())
+    if set(supplied) != required:
+        raise ValueError(
+            "Explicit position, every frame-hypothesis prior and, for a joint scene, "
+            "the COMPLETE joint prior table required"
+        )
+    old_joint_prior = profile.get("joint_prior")
+    if joint:
+        profile["joint_prior"] = supplied["joint_prior"]
     hypotheses = profile["frame_hypotheses"]
     if set(supplied["frame_priors"]) != set(hypotheses):
         raise ValueError("Supply one explicit frame prior for EVERY joint hypothesis")
@@ -79,7 +88,7 @@ def prepare(scene, geometry, current, value):
         }
     )
     configuration.event(revision, current)  # Existing history bounds, no append.
-    return revision, {
+    review = {
         "descriptor": descriptor,
         "previous_frame_priors": previous,
         "previous_position": old_position,
@@ -89,3 +98,10 @@ def prepare(scene, geometry, current, value):
         "geometry_preserved": geometry is not None,
         "meaning": "Explicit model declaration, not measured registration. Replacing a frame reference makes its older originals wait unless supported elsewhere. Original evidence remains unchanged.",
     }
+    if joint:
+        review.update(
+            previous_joint_prior=old_joint_prior,
+            joint_prior=supplied["joint_prior"],
+            prior_kind="explicit-joint",
+        )
+    return revision, review
