@@ -112,13 +112,27 @@ class Arm:
 
         from roarm import RoArmAPI
 
+        def not_sent(e):
+            # No link to the Pi was established, so no command bytes can have reached the arm: a known
+            # non-dispatch (network blips to the Pi are common), not an unknown outcome.
+            return {"status": "error", "outcome": "refused-before-dispatch",
+                    "message": f"no link to the arm; nothing sent ({e})"}
+
         if self.bridge is None:
-            self.bridge = RoArmBridge(ssh_host=self.ssh_host)
-            self.bridge.open()
+            try:
+                bridge = RoArmBridge(ssh_host=self.ssh_host)
+                bridge.open()
+            except Exception as e:  # noqa: BLE001
+                return not_sent(e)
+            self.bridge = bridge
 
         async def once():
             api = RoArmAPI("127.0.0.1", 8659)
-            await api.connect()
+            try:
+                await api.connect()
+            except Exception as e:  # noqa: BLE001
+                self.bridge = None  # reopen the tunnel on the next press
+                return not_sent(e)
             try:
                 return await api.move_interp(
                     *xyz, grip_angle=self.grip if grip is None else grip, speed=self.speed
