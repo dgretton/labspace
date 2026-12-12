@@ -358,12 +358,15 @@ class Conductor:
                 or age is None
                 or age > self.policy["move_request_max_age_ms"]
                 or age < -1000
-                or now < p.get("not_before_ms", -np.inf)
             ):
                 return {
                     "sent": False,
                     "reason": "stale, mismatched, busy or unknown headset clock; ignored",
                 }
+            if now < p.get("not_before_ms", -np.inf):
+                # Too early (dwell). The page never re-sends a used proposal, so issue a fresh one.
+                self._propose()
+                return {"sent": False, "reason": f"dwell: {(p['not_before_ms'] - now) / 1000:.0f} s left; press Move again after it"}
             self.in_flight = True
             xyz = list(p["xyz_m"])
             grip = p.get("grip_rad")
@@ -484,7 +487,9 @@ class Conductor:
             self.sequence = {"run_dir": str(run_dir), "points_vantage": pts,
                              "T_vantage_dock": dock["T_vantage_dock_bottom"], "grip": {**_seq.GRIPPER, **grips},
                              "skipped": [], "started_ms": self.clock(),
-                             "first_command": len(self.commands)}
+                             # resume after a restart: the sequence starts at its first recorded command
+                             "first_command": next((i for i, c in enumerate(self.commands) if c.get("sequence")),
+                                                   len(self.commands))}
             self.log_event({"event": "sequence", "on": True, "run_dir": str(run_dir)})
             self._propose()
             return self.proposal

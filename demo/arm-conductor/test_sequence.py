@@ -26,7 +26,7 @@ def make(tmp_path):
     pts = {"pickup": pick, "waypoint": pick + [0, 0.015, 0.11], "dropoff": pick + [0, -0.057, 0.19],
            "plate_lift": pick + [0, -0.057, 0.21], "approach_far": pick + [0, 0.023, 0.21],
            "approach_near": pick + [0, -0.057, 0.21]}
-    (tmp_path / "estimates").mkdir()
+    (tmp_path / "estimates").mkdir(exist_ok=True)
     (tmp_path / "estimates/000001.json").write_text(json.dumps(
         {"format": "labspace-vantage-estimate-v1", "reference": ref, "revision": 3, "rms_m": 0.02,
          "T_quest_vantage": np.eye(4).tolist()}))
@@ -90,8 +90,25 @@ def test_dwell_blocks_early_move(tmp_path):
     assert c.proposal["sequence"]["step"] == 9 and c.proposal["not_before_ms"] == now[0] + 20000
     sent = []
     c.observe_client_clock(now[0])
-    assert c.request_move(c.proposal["id"], now[0], lambda xyz, grip=None: sent.append(1) or {})["sent"] is False
+    early = c.proposal["id"]
+    assert c.request_move(early, now[0], lambda xyz, grip=None: sent.append(1) or {})["sent"] is False
     assert not sent and "wait 20 s" in c.state()["proposal"]["why"]
+    assert c.proposal["id"] != early  # the page never re-sends a used proposal id
+    now[0] += 20001
+    c.observe_client_clock(now[0])
+    assert c.request_move(c.proposal["id"], now[0], lambda xyz, grip=None: sent.append(1) or {})["command"]["sequence"]["step"] == 9
+
+
+def test_restart_resumes_sequence(tmp_path):
+    c, now, pts, model = make(tmp_path)
+    c.start_sequence(tmp_path)
+    sent = []
+    for _ in range(4):
+        press(c, now, sent)
+    d, _, _, _ = make(tmp_path)
+    d.commands = [dict(x) for x in c.commands]
+    d.start_sequence(tmp_path)
+    assert d.proposal["sequence"].get("transit_k") == c.proposal["sequence"].get("transit_k")
 
 
 def test_unreachable_dock_is_reported(tmp_path):
