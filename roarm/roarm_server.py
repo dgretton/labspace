@@ -202,6 +202,10 @@ class RoArmServer:
         except Exception as e:  # noqa: BLE001
             print(f"command log write failed: {e}")
 
+    # Dana 2026-12-11, set on the arm: closed = 184.5 deg commanded (jaws fully shut, ball held to CAD;
+    # reports ~184.1 deg), open = 25 deg less (159.5 deg commanded; reported 160.2 deg).
+    GRIPPER_CLOSED_RAD = 3.2201
+    GRIPPER_OPEN_RAD = 2.7838
     GRIPPER_MAX_RAD = 3.30  # Dana 2026-12-11: 3.14 is ~4 deg short of truly closed; allow a little past pi
 
     async def set_gripper(self, angle):
