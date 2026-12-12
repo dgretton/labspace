@@ -112,13 +112,37 @@ class Arm:
 
         from roarm import RoArmAPI
 
+        def not_sent(error):
+            return {
+                "status": "error",
+                "outcome": "refused-before-dispatch",
+                "sent": False,
+                "message": f"Move was not invoked: {error}",
+            }
+
+        def close_bridge(bridge):
+            try:
+                bridge.close()
+            except Exception:
+                LOG.exception("Bridge cleanup failed after connection failure")
+
         if self.bridge is None:
-            self.bridge = RoArmBridge(ssh_host=self.ssh_host)
-            self.bridge.open()
+            bridge = RoArmBridge(ssh_host=self.ssh_host)
+            try:
+                bridge.open()
+            except Exception as e:  # noqa: BLE001 - move has not been invoked
+                close_bridge(bridge)
+                return not_sent(e)
+            self.bridge = bridge
 
         async def once():
             api = RoArmAPI("127.0.0.1", 8659)
-            await api.connect()
+            try:
+                await api.connect()
+            except Exception as e:  # noqa: BLE001 - connect sends no move request
+                bridge, self.bridge = self.bridge, None
+                close_bridge(bridge)
+                return not_sent(e)
             try:
                 return await api.move_interp(
                     *xyz,
@@ -248,6 +272,19 @@ def main():
     ap.add_argument("--port", type=int, default=18777)
     ap.add_argument("--live", action="store_true")
     ap.add_argument(
+        "--sequence-after",
+        type=int,
+        default=None,
+        help="prepare sequence proposals once after N successful current-process moves; never dispatch automatically",
+    )
+    ap.add_argument(
+        "--sequence-start-command",
+        type=float,
+        nargs=3,
+        metavar=("X", "Y", "Z"),
+        help="explicit pre-approach command in arm coordinates (metres); no default or clearance assertion",
+    )
+    ap.add_argument(
         "--noise-override",
         type=Path,
         default=None,
@@ -297,6 +334,11 @@ def main():
         lo, hi = np.asarray(config["command_bounds_m"])
         reach = conductor.Reach.box(lo, hi)
     c = conductor.Conductor(model, template, noise, reach, policy=policy)
+    c.configure_sequence(
+        start_command=a.sequence_start_command,
+        after=a.sequence_after,
+        run_dir=a.arm_view_run,
+    )
     # Temporary diagnostic (Dana 2026-12-11): every command, with model joints, beside the run (not inside it).
     c.command_log = (
         Path(a.arm_view_run).parent.parent

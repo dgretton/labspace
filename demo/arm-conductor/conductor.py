@@ -111,6 +111,10 @@ class Conductor:
         self.elapsed_ms = elapsed_ms or (lambda: time.monotonic() * 1000)
         self.sequence = None
         self.sequence_unknown = False
+        self.sequence_after = None
+        self.sequence_start_command = None
+        self._sequence_auto_done = False
+        self._sequence_auto_error = None
         try:
             lo, hi = reach.bounds()
             ok = (
@@ -185,6 +189,12 @@ class Conductor:
             return False
 
     # ---------------------------------------------------------------- proposals
+    def _prediction_model(self):
+        """Command limits do not censor reported poses; retain the IK branch convention."""
+        model = copy.deepcopy(self.model)
+        model["firmware_ik"].pop("shoulder_min_rad", None)
+        return model
+
     def _expected(self, xyz):
         return pairing.expectation(list(map(float, xyz)), self.model, self.template)
 
@@ -195,6 +205,8 @@ class Conductor:
             )
         if getattr(self, "sequence", None) is not None:
             return self._propose_sequence()
+        if self._sequence_auto_error:
+            return self._sequence_unavailable(self._sequence_auto_error)
         done = len(self.commands)
         if done < len(self.initial):
             xyz = self.initial[done]
@@ -475,6 +487,19 @@ class Conductor:
             self.in_flight = False
             if seq is not None:
                 self.proposal = None
+            auto = self.sequence_after
+            if (
+                auto is not None
+                and seq is None
+                and not self._sequence_auto_done
+                and sum(c.get("send_ok") is True for c in self.commands) >= auto[0]
+            ):
+                self._sequence_auto_done = True
+                try:
+                    self.start_sequence(auto[1])
+                except (OSError, ValueError, TypeError, KeyError, IndexError) as e:
+                    self._sequence_auto_error = f"Sequence preparation failed: {e}; explicitly prepare or stop sequence mode"
+                    self.log_event({"event": "sequence", "auto_failed": str(e)})
             self._propose()
             refused = (
                 isinstance(reply, dict)
@@ -535,6 +560,26 @@ class Conductor:
         )
 
     # ---------------------------------------------------------------- dock sequence
+    def configure_sequence(self, *, start_command=None, after=None, run_dir=None):
+        """Startup-only declaration; no default physical approach or command restoration."""
+        import sequence as _seq
+
+        if self.commands or self.sequence is not None:
+            raise ValueError("Configure the sequence before commands")
+        start = None if start_command is None else _seq.vector(start_command)
+        if start is not None:
+            generate.inverse(start.tolist(), self.model["firmware_ik"])
+        if after is not None and (
+            type(after) is not int
+            or not 1 <= after <= self.policy["max_commands"]
+            or run_dir is None
+        ):
+            raise ValueError(
+                "Sequence-after requires a positive bounded count and run directory"
+            )
+        self.sequence_start_command = None if start is None else start.tolist()
+        self.sequence_after = None if after is None else (after, str(run_dir))
+
     def start_sequence(self, run_dir):
         """Explicitly select conditional proposals; no dispatch or history restoration."""
         import sequence as _seq
@@ -550,6 +595,8 @@ class Conductor:
                 )
             if self.estimate is None:
                 raise ValueError("No arm estimate in an acquisition reference")
+            if self.sequence_start_command is None:
+                raise ValueError("Explicit arm-frame pre-approach command required")
             for command in self.commands:
                 reply = command.get("reply") or {}
                 known = isinstance(reply, dict) and (
@@ -582,7 +629,10 @@ class Conductor:
                 "first_command": len(self.commands),
                 "model_sha256": _seq.digest(self.model),
                 "scope": {key: copy.deepcopy(binding[key]) for key in _seq.SCOPE_KEYS},
+                "start_command": copy.deepcopy(self.sequence_start_command),
             }
+            self._sequence_auto_done = True
+            self._sequence_auto_error = None
             self.log_event({"event": "sequence", "on": True, "run_dir": str(run_dir)})
             self._propose()
             return copy.deepcopy(self.proposal)
@@ -594,6 +644,8 @@ class Conductor:
                     "Move busy or sequence outcome unknown; no sequence change"
                 )
             self.sequence = None
+            self._sequence_auto_done = True
+            self._sequence_auto_error = None
             self.log_event({"event": "sequence", "on": False})
             self._propose()
             return copy.deepcopy(self.proposal)
@@ -687,11 +739,8 @@ class Conductor:
             pickup = _seq.command_for_ball(tgt["pickup"], self.model)
             started = any(c["sequence"].get("transit_start") for c in cmds)
             if not started:
-                cand = np.asarray(self.candidates)
-                if not len(cand):
-                    raise ValueError("No easy-zone transit start")
-                low = cand[cand[:, 2] <= cand[:, 2].min() + 0.01]
-                here = low[np.argmin(np.linalg.norm(low - pickup, axis=1))]
+                here = _seq.vector(S["start_command"])
+                generate.inverse(here.tolist(), self.model["firmware_ik"])
             else:
                 here = np.asarray(cmds[-1]["xyz_m"])
             # A sampled IK check can reveal infeasibility, not prove continuous clearance.
@@ -709,7 +758,7 @@ class Conductor:
                 return self._sequence_offer(
                     here,
                     grips["open"],
-                    "transit start: low easy-zone command, gripper open",
+                    "transit start: explicitly declared arm-frame command, gripper open; approach clearance unverified",
                     {"transit_start": True, "step": None, **info},
                 )
             gap = pickup - here
@@ -937,7 +986,9 @@ class Conductor:
             if len(commands) < self.policy["min_commands_for_fit"]:
                 return None
             rows.sort(key=lambda r: r["clocks"]["sample_ms"])
-            pairs, _ = pairing.make_pairs(rows, self.model, self.template, self.noise)
+            pairs, _ = pairing.make_pairs(
+                rows, self._prediction_model(), self.template, self.noise
+            )
             est = alignment.solve_pairs(
                 pairs, max_iterations=self.policy["max_iterations"]
             )
@@ -1028,8 +1079,10 @@ class Conductor:
                 T = np.asarray(self.estimate["T_target_source"])
                 try:
                     pts = (
-                        self._expected(
-                            sent[-1].get("xyz_reported_m", sent[-1]["xyz_m"])
+                        pairing.expectation(
+                            sent[-1].get("xyz_reported_m", sent[-1]["xyz_m"]),
+                            self._prediction_model(),
+                            self.template,
                         )
                         @ T[:3, :3].T
                         + T[:3, 3]
@@ -1058,6 +1111,15 @@ class Conductor:
                 "in_flight": self.in_flight,
                 "sequence_unknown": self.sequence_unknown,
                 "sequence_active": self.sequence is not None,
+                "sequence_configuration": {
+                    "start_command_arm_m": copy.deepcopy(self.sequence_start_command),
+                    "after": None
+                    if self.sequence_after is None
+                    else self.sequence_after[0],
+                    "automatic_preparation_attempted": self._sequence_auto_done,
+                    "preparation_error": self._sequence_auto_error,
+                    "status": "explicit proposals only; no automatic dispatch or physical clearance claim",
+                },
                 "noise": copy.deepcopy(self.noise),
                 "noise_override": copy.deepcopy(self.model.get("noise_override")),
                 "commands": copy.deepcopy(self.commands),

@@ -35,6 +35,7 @@ def make(tmp_path):
         clock=lambda: now[0],
         elapsed_ms=lambda: elapsed[0],
     )
+    c.configure_sequence(start_command=[0.12, 0.0, 0.10])
     ref = {"id": "fresh-reference", "type": "local-floor", "generation": 0}
     sid = "new-sequence-acquisition"
     Tqa = np.eye(4)
@@ -335,6 +336,7 @@ def test_real_leanback_limit_refuses_known_infeasible_transit(tmp_path):
     c, _, _, _, _ = make(tmp_path)
     zone = json.loads((conductor.HERE / "models/easy-zone-20261210.json").read_text())
     c.candidates = np.array([x for x in zone["initial_xyz"] if c._feasible(x)])
+    c.configure_sequence(start_command=c.candidates[np.argmin(c.candidates[:, 2])])
     c.start_sequence(tmp_path)
     assert c.proposal["unavailable"] and "infeasible" in c.proposal["why"]
 
@@ -609,3 +611,191 @@ def test_override_flows_through_new_originals_and_actual_fit():
     assert result["reference"] == sim.reference and result["constraint"]
     assert originals == before and list(c.rows.values()) == originals
     assert c.state()["noise"]["view_translation_rms_m"] == 1e-6
+
+
+def test_explicit_arm_start_required_and_limits_preserved(tmp_path):
+    c, now, _, _, _ = make(tmp_path)
+    c.configure_sequence()
+    with pytest.raises(ValueError, match="pre-approach"):
+        c.start_sequence(tmp_path)
+    send = Mock()
+    assert not c.commands and c.sequence is None
+    for point in ([float("nan"), 0, 0], [True, 0, 0], [3, 0, 0]):
+        with pytest.raises(ValueError):
+            c.configure_sequence(start_command=point)
+    c.configure_sequence(start_command=[0.14, 0.0, 0.12])
+    c.start_sequence(tmp_path)
+    assert c.proposal["xyz_m"] == [0.14, 0.0, 0.12]
+    assert c.state()["sequence_configuration"]["start_command_arm_m"] == [
+        0.14,
+        0.0,
+        0.12,
+    ]
+    send.assert_not_called()
+    press(c, now, Mock(return_value={"status": "success"}))
+    with pytest.raises(ValueError, match="before commands"):
+        c.configure_sequence(start_command=[0.13, 0.0, 0.12])
+
+
+def test_auto_prepare_only_once_and_never_dispatches_itself(tmp_path):
+    c, now, _, _, _ = make(tmp_path)
+    c.configure_sequence(start_command=[0.12, 0.0, 0.10], after=2, run_dir=tmp_path)
+    send = Mock(return_value={"status": "success"})
+    press(c, now, send)
+    assert c.sequence is None and send.call_count == 1
+    press(c, now, send)
+    assert c.sequence is not None and send.call_count == 2
+    assert c.proposal["sequence"]["transit_start"]
+    c.stop_sequence()
+    press(c, now, send)
+    assert c.sequence is None and send.call_count == 3
+
+
+def test_failed_auto_prepare_requires_explicit_action_and_no_history_recovery(tmp_path):
+    c, now, _, _, _ = make(tmp_path)
+    for count in (0, -1, True, 2001):
+        with pytest.raises(ValueError):
+            c.configure_sequence(after=count, run_dir=tmp_path)
+    c.configure_sequence(after=1, run_dir=tmp_path)  # no invented pre-approach
+    send = Mock(return_value={"status": "success"})
+    press(c, now, send)
+    assert c.sequence is None and c.proposal["unavailable"]
+    assert "pre-approach" in c.state()["sequence_configuration"]["preparation_error"]
+    for _ in range(3):
+        press(c, now, send)
+    assert send.call_count == 1
+    c.stop_sequence()
+    assert not c.state()["sequence_configuration"]["preparation_error"]
+    assert not hasattr(c, "restore_commands")
+
+
+def test_reported_pose_prediction_does_not_relax_command_limit(tmp_path):
+    c, _, _, _, _ = make(tmp_path)
+    xyz = [-0.18, 0.31, 0.24]
+    with pytest.raises(ValueError, match="shoulder"):
+        conductor.generate.inverse(xyz, c.model["firmware_ik"])
+    model_before = copy.deepcopy(c.model)
+    predicted = conductor.pairing.expectation(xyz, c._prediction_model(), c.template)
+    assert np.isfinite(predicted).all() and c.model == model_before
+    c.commands = [
+        {
+            "id": "reported",
+            "send_ok": True,
+            "xyz_m": [0.12, 0, 0.1],
+            "xyz_reported_m": xyz,
+        }
+    ]
+    current = c.state()["current"]
+    assert current["predicted_joints_quest_m"] is not None
+    assert not c._feasible(xyz)
+
+
+@pytest.mark.parametrize("stage", ["bridge", "connect", "move", "close"])
+def test_connection_failure_known_only_before_move(monkeypatch, stage):
+    import importlib.util
+    import types
+
+    spec = importlib.util.spec_from_file_location(
+        "sequence_link_test", conductor.HERE / "server.py"
+    )
+    service = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(service)
+    attempts = []
+    closed = []
+
+    class Bridge:
+        def __init__(self, **kwargs):
+            pass
+
+        def open(self):
+            if stage == "bridge":
+                raise OSError("not opened")
+
+        def close(self):
+            closed.append("bridge")
+
+    class API:
+        def __init__(self, *args):
+            self.writer = self
+
+        async def connect(self):
+            if stage == "connect":
+                raise OSError("not connected")
+
+        async def move_interp(self, *args, **kwargs):
+            attempts.append(args)
+            if stage == "move":
+                raise OSError("ack lost")
+            return {"status": "success"}
+
+        def close(self):
+            closed.append("api")
+
+        async def wait_closed(self):
+            if stage == "close":
+                raise OSError("close failed")
+
+    monkeypatch.setitem(
+        sys.modules, "bridge", types.SimpleNamespace(RoArmBridge=Bridge)
+    )
+    monkeypatch.setitem(sys.modules, "roarm", types.SimpleNamespace(RoArmAPI=API))
+    arm = service.Arm(True)
+    if stage in ("bridge", "connect"):
+        reply = arm.send([0.2, 0, 0.2])
+        assert reply["outcome"] == "refused-before-dispatch" and reply["sent"] is False
+        assert not attempts and arm.bridge is None and closed == ["bridge"]
+    else:
+        with pytest.raises(OSError):
+            arm.send([0.2, 0, 0.2])
+        assert len(attempts) == 1 and closed == ["api"]
+
+
+def test_first_synthetic_report_beyond_command_limit_still_fits(tmp_path):
+    c, _, _, _, _ = make(tmp_path)
+    xyz = [-0.18, 0.31, 0.24]
+    points = conductor.pairing.expectation(xyz, c._prediction_model(), c.template)
+    T = np.array(c.estimate["T_target_source"])
+    points = points @ T[:3, :3].T + T[:3, 3]
+    ref = c.estimate["reference"]
+    sid = c.estimate["session"]
+    c.estimate = None
+    c.commands = [
+        {
+            "id": "synthetic-only",
+            "send_ok": True,
+            "sent_ms": 0,
+            "xyz_m": [0.12, 0, 0.1],
+            "xyz_reported_m": xyz,
+        }
+    ]
+    rows = [
+        {
+            "format": "labspace-arm-joints-v1",
+            "kind": "hand",
+            "role": "arm",
+            "id": f"new-{i}",
+            "session": sid,
+            "reference": ref,
+            "source": {"kind": "synthetic"},
+            "clocks": {"wallclock_ms": 100 + i},
+            "admission": {"accepted": True, "ready_at_ms": 1},
+            "conductor_command": {"id": "synthetic-only"},
+            "joints": [
+                {"name": n, "position_m": p.tolist()}
+                for n, p in zip(c.template["names"], points, strict=True)
+            ],
+        }
+        for i in range(2)
+    ]
+    originals = copy.deepcopy(rows)
+    assert c.ingest(rows) == 2
+    result = c.refit_once()
+    assert result is not None and result["views"] == 1 and result["pair_count"] == 25, (
+        c.fit_error
+    )
+    assert set(result["source_ids"]) == {
+        conductor.pairing.opaque(f"new-{i}/{n}")
+        for i in range(2)
+        for n in c.template["names"]
+    }
+    assert rows == originals and not c._feasible(xyz)

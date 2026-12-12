@@ -239,7 +239,15 @@ context, resource or model requires an explicit stop and fresh sequence start;
 completed steps do not silently transfer across references. These bounded local
 file checks are not an atomic snapshot, authentication or physical-continuity proof.
 
-The transit starts at a low feasible easy-zone command near pickup and offers
+Sequence preparation requires `--sequence-start-command X Y Z`: an explicit
+pre-approach **command endpoint in arm coordinates**, in metres. There is no
+default dock-relative offset or automatically selected kneeling pose. A point
+outside the nominal command limits refuses at startup. This declares a target;
+neither that check nor the fit establishes clearance for the move to it. In the
+reported q2b run, the first move to the start was large, before the small transit
+increments began. The new point must be selected with the current physical setup.
+
+The transit from that declared start to pickup offers
 5, 20, 45, … mm command-space increments, at most eight increments before the
 pickup target. A 60-point nominal IK sample check reports known infeasibility;
 it neither clamps targets nor proves continuous clearance. The stock −90°
@@ -256,6 +264,26 @@ angles come from the exact dock resource. Successful replies advance the softwar
 proposal only; they do not prove arrival, grasp or release. Exceptions and
 cancellation retain an unknown outcome and never retry. A newly opened browser
 also respects the server's unknown latch for Move, Ready and deck restore.
+
+Optional `--sequence-after N` prepares sequence proposals once after N successful
+current-process commands. It sends nothing automatically; every command still
+needs a fresh Move. Failed preparation remains visible until an explicit sequence
+start or stop; it does not silently continue acquisition or retry preparation.
+Stopping the sequence does not rearm the threshold. Counts and progress are not
+restored from diagnostic logs. The supplied restart/resume shortcut is excluded:
+those logs cannot establish physical continuity or account for an unlogged send.
+
+Failure while opening the bridge or connecting the API is a known non-dispatch
+because the move method has not been invoked. Owned bridge cleanup is attempted;
+another attempt needs a fresh press. Exceptions after invoking Move, including
+acknowledgement or connection-close failure, remain unknown and never retry.
+No bridge or device was opened in the review tests.
+
+Reported endpoints can be predicted and fitted even just past the shoulder
+command limit. This removes that command constraint only from the observation
+prediction model; the signed-radius/base branch convention and command limits
+remain. These are still nominal expectations from reply-time reports, not
+synchronized Ready-time encoders or proof of the physical hand position.
 
 `--mount-correction FILE` is an explicit optional model assumption. The complete
 file contains finite `mount_rotvec` and `mount_offset_m` three-vectors. Composition
