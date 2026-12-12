@@ -38,6 +38,9 @@ with patch.dict(
     spec.loader.exec_module(server)
 
 
+T3 = math.atan2(ik.DEFAULTS["l3B_mm"], ik.DEFAULTS["l3A_mm"])
+
+
 @pytest.mark.parametrize(
     "point", [(-261.7, 20.9, 405.6), (-295.5, 270.3, 245.9), (-168.4, -161.3, 325)]
 )
@@ -47,7 +50,9 @@ def test_supplied_hand_placed_xyz_roundtrips(point):
     # so check the geometry with the limit relaxed to what was placed by hand.
     q = ik.inverse(*point, {**ik.DEFAULTS, "shoulder_min_rad": math.radians(-94)})
     assert abs(q[0]) <= math.pi / 2 and q[1] >= math.radians(-94)
-    np.testing.assert_allclose(ik.forward(*q), point, atol=1e-10)
+    # Commands use the firmware's IK (with its t3 elbow term); its report/FK omits t3.
+    np.testing.assert_allclose(ik.forward(q[0], q[1], q[2] + T3), point, atol=1e-10)
+    assert np.linalg.norm(np.subtract(ik.forward(*q), point)) < 2.0  # mm: the firmware's own report offset
 
 
 @pytest.mark.parametrize(
@@ -109,7 +114,7 @@ def test_kinematics_match_nominal_projection_for_both_sides_and_limits():
                 [
                     a[0],
                     math.pi / 2 - a[1] - cfg["firmware_ik"]["shoulder_link_offset_rad"],
-                    a[2] + cfg["firmware_ik"]["shoulder_link_offset_rad"],
+                    a[2] + cfg["firmware_ik"]["shoulder_link_offset_rad"] - T3,
                 ],
                 atol=1e-12,
             )

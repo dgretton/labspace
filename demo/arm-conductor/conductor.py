@@ -423,6 +423,32 @@ class Conductor:
             }
         )
 
+    def restore_commands(self, path):
+        """Reload earlier commands for this run from the append-only command log (so a restart keeps
+        the fit). Commands keep their original IDs, replies and reported positions; admitted rows
+        bind to them by ID exactly as before. Returns the number restored."""
+        import json as _json
+
+        if path is None or not Path(path).exists():
+            return 0
+        seen = {c["id"] for c in self.commands}
+        keep = ("id", "xyz_m", "sent_ms", "sent_clock", "server_issued_ms", "proposal", "reply",
+                "send_ok", "xyz_reported_m")
+        restored = []
+        for line in Path(path).read_text().splitlines():
+            try:
+                rec = _json.loads(line)
+            except ValueError:
+                continue  # a torn last line from a crash is skipped, never guessed
+            if rec.get("event") != "command" or rec.get("id") in seen:
+                continue
+            restored.append({k: rec[k] for k in keep if k in rec})
+            seen.add(rec["id"])
+        with self.lock:
+            self.commands = sorted(self.commands + restored, key=lambda c: c["sent_ms"])
+            self._propose()
+        return len(restored)
+
     def skip(self, proposal_id):
         with self.lock:
             if self.in_flight:

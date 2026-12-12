@@ -172,6 +172,10 @@ def main():
     c.log_event({"event": "start", "instance": c.instance, "live": a.live, "arm_view_run": str(a.arm_view_run),
                  "model": model, "policy": c.policy, "reach": {"A": reach.A.tolist(), "b": reach.b.tolist()}
                  if hasattr(reach, "A") else None, "argv": sys.argv})
+    restored = c.restore_commands(c.command_log)
+    if restored:
+        LOG.info("Restored %d earlier commands for this run from %s", restored, c.command_log)
+        c.log_event({"event": "restored", "count": restored})
     arm = Arm(a.live, ssh_host=a.roarm_ssh_host)
     stop = threading.Event()
     threading.Thread(

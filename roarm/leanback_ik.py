@@ -79,7 +79,7 @@ def inverse(x, y, z, cfg=DEFAULTS):
         for v in (x, y, z)
     ):
         raise ValueError("XYZ must contain finite numbers")
-    l2, l3, t2, _ = _links(cfg)
+    l2, l3, t2, t3 = _links(cfg)
     limit = cfg["base_limit_rad"]
     r = math.hypot(x, y)
     if r <= 1e-5:
@@ -106,8 +106,11 @@ def inverse(x, y, z, cfg=DEFAULTS):
     lam = math.atan2(z, r)
     psi = math.acos(ca) + t2
     shoulder = math.pi / 2 - lam - psi
-    # The firmware's IK subtracts t3 (0.35 deg) but its position report (T:105) omits it; match the report.
-    elbow = psi + math.acos(cb)
+    # Identical to the firmware's own XYZ IK (simpleLinkageIkRad), including its t3 (0.35 deg) elbow
+    # term, so a forward-half-space XYZ means exactly what it means to the stock firmware (Dana,
+    # 2026-12-11). The firmware's position report (T:105, forward() below) omits t3, so a reported
+    # position differs from the commanded XYZ by ~1.7 mm at full reach; that is the firmware's own convention.
+    elbow = psi + math.acos(cb) - t3
     if shoulder < cfg.get("shoulder_min_rad", -math.inf):
         raise ValueError(
             f"needs shoulder {math.degrees(shoulder):.0f} deg, beyond the {math.degrees(cfg['shoulder_min_rad']):.0f} deg lean-back limit"

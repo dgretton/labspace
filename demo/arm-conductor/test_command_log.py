@@ -30,3 +30,26 @@ def test_log_failure_never_raises(tmp_path):
     (tmp_path / "f").write_text("x")
     c.command_log = tmp_path / "f" / "cannot" / "be" / "here.jsonl"
     c.log_event({"event": "x"})
+
+
+def test_restart_restores_commands_from_log(tmp_path):
+    _, model, template, noise = conductor.nominal()
+    reach = json.load(open(conductor.HERE / "models/easy-zone-20261210.json"))
+    mk = lambda: conductor.Conductor(model, template, noise, conductor.Reach(reach["A"], reach["b"]),  # noqa: E731
+                                     policy={"initial_xyz": reach["initial_xyz"]})
+    c = mk()
+    c.command_log = tmp_path / "run-commands.jsonl"
+    now = [1000.0]
+    c.clock = lambda: now[0]
+    for _ in range(2):
+        c.observe_client_clock(now[0])
+        c.request_move(c.proposal["id"], now[0], lambda xyz: {"status": "success", "reported": {"x_m": xyz[0], "y_m": xyz[1], "z_m": xyz[2]}})
+        now[0] += 5000
+    with open(c.command_log, "a") as f:
+        f.write('{"event": "command", "id": "torn')  # torn last line is ignored
+    d = mk()
+    assert d.restore_commands(c.command_log) == 2
+    assert [x["id"] for x in d.commands] == [x["id"] for x in c.commands]
+    assert d.commands[1]["xyz_reported_m"] == c.commands[1]["xyz_reported_m"]
+    assert d.proposal["why"].startswith("initial spread pose 3/")
+    assert d.restore_commands(c.command_log) == 0  # idempotent
