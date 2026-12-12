@@ -267,3 +267,24 @@ def test_transfer_unknown_step_and_dwell_refuse():
             seq["accepted_for_motion"] = True
         with pytest.raises(ValueError):
             transfer_points_dock_bottom(d)
+
+
+def test_declared_gripper_targets_keep_dana_source_and_refuse_malformed():
+    from copy import deepcopy
+
+    from lab_geometry.dock import transfer_points_dock_bottom
+
+    d = json.loads(RESOURCE.read_bytes())
+    g = declared_dock()["transfer_sequence"]["gripper_rad"]
+    assert g == d["transfer_sequence"]["gripper_rad"]
+    assert g["closed"] == 3.2114 and g["open"] == 2.7838 and "Dana" in g["source"]
+    for key, value in [
+        ("closed", 3.31),
+        ("open", float("nan")),
+        ("open", True),
+        ("source", ""),
+    ]:
+        bad = deepcopy(d)
+        bad["transfer_sequence"]["gripper_rad"][key] = value
+        with pytest.raises(ValueError):
+            transfer_points_dock_bottom(bad)

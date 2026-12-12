@@ -142,6 +142,8 @@ class RoArmServer:
             return await self.move_joints_to_xyz(
                 command["x"], command["y"], command["z"], command["grip_angle"], 0.25
             )
+        elif command.get("type") == "gripper":
+            return await self.set_gripper(command.get("angle"))
         elif command.get("type") == "feedback":
             fb = self.feedback()
             return {
@@ -206,6 +208,120 @@ class RoArmServer:
             except Exception:  # noqa: BLE001 -- even a broken output stream is diagnostic only
                 return
 
+    # Dana 2026-12-11, set on the arm: closed = 184.0 deg commanded (holds the ball, load ~-24 settled;
+    # 184.5 shut the empty jaws), open = 159.5 deg commanded (reports ~159.9-160.2 deg).
+    GRIPPER_CLOSED_RAD = 3.2114
+    GRIPPER_OPEN_RAD = 2.7838
+    GRIPPER_MAX_RAD = 3.30  # Dana 2026-12-11: 3.14 is ~4 deg short of truly closed; allow a little past pi
+
+    async def set_gripper(self, angle):
+        """One T:102 with reported arm joints and a new hand target.
+
+        Reissuing feedback can move arm joints; this is not a stationary-arm guarantee.
+        """
+
+        def refused(reason):
+            self.log_command(
+                {
+                    "event": "refused",
+                    "kind": "gripper",
+                    "gripper_rad": angle,
+                    "reason": reason,
+                }
+            )
+            return {
+                "status": "error",
+                "outcome": "refused-before-dispatch",
+                "message": reason,
+            }
+
+        if (
+            isinstance(angle, bool)
+            or not isinstance(angle, (int, float))
+            or not math.isfinite(angle)
+            or not 0 <= angle <= self.GRIPPER_MAX_RAD
+        ):
+            return refused(f"Gripper angle must be in [0, {self.GRIPPER_MAX_RAD}] rad")
+        before = self.feedback()
+        keys = ("base_rad", "shoulder_rad", "elbow_rad")
+        if not isinstance(before, dict) or any(
+            type(before.get(k)) not in (int, float) or not math.isfinite(before[k])
+            for k in keys
+        ):
+            return refused(
+                "No complete finite joint feedback; gripper command not sent"
+            )
+        leanback_ik.validate_config(self.ik_cfg)
+        if (
+            abs(before["base_rad"]) > self.ik_cfg["base_limit_rad"]
+            or before["shoulder_rad"] < self.ik_cfg["shoulder_min_rad"]
+        ):
+            return refused(
+                "Reported arm joints exceed configured base/shoulder command bounds"
+            )
+        joints = [before[k] for k in keys] + [angle]
+        arm_command = json.dumps(
+            {
+                "T": self.CMD_JOINTS_RAD_CTRL,
+                "base": joints[0],
+                "shoulder": joints[1],
+                "elbow": joints[2],
+                "hand": angle,
+                "spd": 200,
+                "acc": 10,
+            }
+        )
+        move_id = str(uuid.uuid4())
+        self.log_command(
+            {
+                "event": "dispatch",
+                "kind": "gripper",
+                "move_id": move_id,
+                "gripper_rad": angle,
+                "joints_cmd_rad": joints,
+                "serial": arm_command,
+                "before": before,
+                "meaning": "dispatch attempt; reported arm joints reissued; not acceptance, stationary arm, grasp or release proof",
+            }
+        )
+        try:
+            self.send_serial(arm_command)
+            await asyncio.sleep(1.5)
+            after = self.feedback()
+        except (Exception, asyncio.CancelledError) as e:
+            self.log_command(
+                {
+                    "event": "unknown",
+                    "kind": "gripper",
+                    "move_id": move_id,
+                    "reason": str(e),
+                }
+            )
+            raise
+        self.log_command(
+            {
+                "event": "after",
+                "kind": "gripper",
+                "move_id": move_id,
+                "reported": after,
+                "arrival_verified": False,
+                "grasp_verified": False,
+                "release_verified": False,
+            }
+        )
+        return {
+            "status": "success",
+            "move_id": move_id,
+            "gripper_cmd_rad": angle,
+            "joints_cmd_rad": joints,
+            "before": before,
+            "reported": after,
+            "arrival_verified": False,
+            "grasp_verified": False,
+            "release_verified": False,
+            "message": "T:102 sent with reported arm joints and new hand target; arm motion, grasp and release unverified",
+        }
+
     async def move_joints_to_xyz(self, x, y, z, t, speed):
         """XYZ in (metres, arm frame), joints out: our IK, then one T:102 joint command at a speed-derived rate."""
         try:
@@ -217,10 +333,10 @@ class RoArmServer:
                     for v in (x, y, z, t, speed)
                 )
                 or speed <= 0
-                or not 0 <= t <= math.pi
+                or not 0 <= t <= self.GRIPPER_MAX_RAD
             ):
                 raise ValueError(
-                    "Finite XYZ, hand in [0, pi], and positive speed required"
+                    f"Finite XYZ, hand in [0, {self.GRIPPER_MAX_RAD}], and positive speed required"
                 )
             base, shoulder, elbow = leanback_ik.inverse(
                 x * 1000, y * 1000, z * 1000, self.ik_cfg
@@ -274,7 +390,7 @@ class RoArmServer:
                 "xyz_m": [x, y, z],
                 "hand_rad": t,
                 "speed": speed,
-                "ik": "leanback |base|<=90deg",
+                "ik": "leanback |base|<=90deg; firmware t3 elbow convention",
                 "ik_cfg": self.ik_cfg,
                 "joints_cmd_rad": [base, shoulder, elbow, t],
                 "spd": spd,
@@ -305,7 +421,7 @@ class RoArmServer:
             "status": "success",
             "message": f"Joint command sent for x:{x}m, y:{y}m, z:{z}m, t:{t}rad; arrival unverified",
             "arrival_verified": False,
-            "ik": "leanback |base|<=90deg",
+            "ik": "leanback |base|<=90deg; firmware t3 elbow convention",
             "move_id": move_id,  # key into the Pi's ~/roarm-command-log (dispatch + after records)
             "joints_cmd_rad": [base, shoulder, elbow, t],
             "spd": spd,

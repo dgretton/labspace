@@ -105,7 +105,7 @@ or motion authorization. No residual-fitted correction has been installed.
 
 ## Lean-back XYZ profile and easy zone
 
-The stock-tip profile now matches the requested [RoArm lean-back IK](../../roarm/leanback_ik.py):
+The stock-tip profile shares the reach policy of [RoArm lean-back IK](../../roarm/leanback_ik.py):
 base within ±90°, shoulder at least −90°, stock link lengths and the declared stock
 endpoint. XYZ remains the consumer interface; firmware joint commands stay inside
 [RoArm's server](../../roarm/roarm_server.py). The 17.5° mount pitch remains in CAD.
@@ -129,6 +129,31 @@ synchronized gate-time encoder observation or a new calibrated uncertainty model
 The current magenta prediction carries command ID, endpoint basis and fit revision;
 next-proposal geometry is never measurement evidence. Original measured joints and
 all original command/reply history remain available.
+
+The Pi's December 11 pickup update uses the stock firmware's EEMode 0 XYZ IK
+elbow term, subtracting `atan2(l3B,l3A)` (about 0.354°). The pinned
+[firmware source](https://github.com/waveshareteam/roarm_m2/blob/c6ccc5bda2eb92df2f0850d3e63cc42b81557f4f/RoArm-M2_example/RoArm-M2_module.h)
+uses that term in IK but omits it in position reporting. Thus ideal reported XYZ
+has a nominal 1.730008 mm offset from requested XYZ with stock constants. This is
+an algebraic convention difference, not a measured error or correction. Forward
+half-space tests include the firmware's `abs(z)<1e-6 mm` branch. Behind the base,
+our signed-radius lean-back policy and existing bounds remain. New replies/logs
+identify the firmware-t3 convention; old originals are not rewritten. The
+conductor's geometric model remains unchanged: reported XYZ is used when supplied,
+while an absent report leaves a nominal requested-XYZ prediction. Commanded servo
+angles and geometric model angles must not be combined as interchangeable data.
+
+Dana's declared hand targets are **closed 3.2114 rad** and **open 2.7838 rad**;
+the Pi accepts explicit hand targets in `[0,3.30]`. The dock declaration retains
+these values and their source. Existing caller defaults are unchanged.
+`type: "gripper", angle: ...` sends one T:102 using the last reported base,
+shoulder and elbow alongside the new hand target. It therefore reissues arm
+joints too: feedback lag or an already moving arm can produce arm movement.
+Missing/nonfinite feedback or reported base/shoulder outside configured command
+bounds refuses before this T:102. A random move ID pairs exact serial bytes with
+after feedback or an unknown outcome; exceptions and cancellation never retry.
+The reply explicitly leaves arrival, grasp and release unverified. No new
+hardware action, deployment, physical stop or clearance follows from these tests.
 
 The default serial candidates are `/dev/ttyUSB0` through `/dev/ttyUSB7`, then
 `/dev/tty.usbserial-10`; explicit `--usb` still replaces that list. The −90°
@@ -157,7 +182,13 @@ or a synchronized encoder observation at a hand Ready window. Host wall clocks
 are diagnostic timestamps, not a cross-device clock map. File failures do not
 change command results; synchronous logging can delay them. These files are
 unbounded temporary diagnostics, not a durable command/recovery protocol, and
-are never read back to replay motion or automatically fit geometry.
+are never read back to replay motion or automatically fit geometry. The proposed
+startup `restore_commands` reader was excluded from integration: it skipped
+malformed lines and duplicate conflicts, had no run/model/context binding or
+history bound, and could not detect an unlogged in-flight command. A matching
+filename cannot establish complete recovery history. A restart still does not
+restore a live arm fit from these diagnostics; no restart is a physical-continuity
+assertion or permission to repeat an unknown command.
 
 Dana's elbow photo is consistent with a lateral bracket, but supplies no dimensional
 calibration. The existing stock `l2A=236.82 mm`, `l2B=30 mm` components already give

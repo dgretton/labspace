@@ -32,6 +32,19 @@ def transfer_points_dock_bottom(d):
     seq = d["transfer_sequence"]
     if seq["accepted_for_motion"] is not False:
         raise ValueError("Transfer declaration must remain display only")
+    gripper = seq["gripper_rad"]
+    if (
+        not isinstance(gripper, dict)
+        or any(
+            type(gripper.get(k)) not in (int, float)
+            or not math.isfinite(gripper[k])
+            or not 0 <= gripper[k] <= 3.30
+            for k in ("open", "closed")
+        )
+        or not isinstance(gripper.get("source"), str)
+        or not gripper["source"].strip()
+    ):
+        raise ValueError("Explicit finite gripper targets and source required")
     pick = _vector(
         d["pickup_configurations"][seq["pickup_point"]]["point_dock_bottom_m"]
     )

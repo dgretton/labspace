@@ -8,7 +8,8 @@ atan2(y, x) (up to 180 deg) and whips the base around when a path crosses the pl
 Joint conventions, link lengths and the planar solve are copied from the RoArm-M2 firmware
 (RoArm-M2_config.h / RoArm-M2_module.h: simpleLinkageIkRad, RoArmM2_computePosbyJointRad, EEMode 0).
 Coordinates are the firmware's: millimetres, origin on the shoulder axis, x forward, y left, z up
-(along the base axis). Only the base-angle choice differs from the firmware.
+(along the base axis). The base-angle choice and refusal bounds are local policy. Forward targets use the firmware
+planar IK convention; position reporting retains its distinct EEMode 0 FK convention.
 """
 
 import json
@@ -79,7 +80,7 @@ def inverse(x, y, z, cfg=DEFAULTS):
         for v in (x, y, z)
     ):
         raise ValueError("XYZ must contain finite numbers")
-    l2, l3, t2, _ = _links(cfg)
+    l2, l3, t2, t3 = _links(cfg)
     limit = cfg["base_limit_rad"]
     r = math.hypot(x, y)
     if r <= 1e-5:
@@ -95,7 +96,10 @@ def inverse(x, y, z, cfg=DEFAULTS):
         raise ValueError(
             f"target needs base {math.degrees(base):.1f} deg beyond +/-{math.degrees(limit):.0f}"
         )
-    L2C = r * r + z * z
+    # Firmware treats |z| < 1e-6 mm as zero in the forward half-space.
+    # Preserve the signed-radius lean-back solve behind the base.
+    planar_z = 0.0 if r > 0 and abs(z) < 1e-6 else z
+    L2C = r * r + planar_z * planar_z
     LC = math.sqrt(L2C)
     if not abs(l2 - l3) + 1e-5 < LC < l2 + l3 - 1e-5:
         raise ValueError("Unreachable or singular target; not clamped")
@@ -103,11 +107,14 @@ def inverse(x, y, z, cfg=DEFAULTS):
     cb = (l3 * l3 + L2C - l2 * l2) / (2 * LC * l3)
     if not (-1 <= ca <= 1 and -1 <= cb <= 1):
         raise ValueError(f"target out of reach (distance {LC:.0f} mm)")
-    lam = math.atan2(z, r)
+    lam = math.atan2(planar_z, r)
     psi = math.acos(ca) + t2
     shoulder = math.pi / 2 - lam - psi
-    # The firmware's IK subtracts t3 (0.35 deg) but its position report (T:105) omits it; match the report.
-    elbow = psi + math.acos(cb)
+    # Identical to the firmware's own XYZ IK (simpleLinkageIkRad), including its t3 (0.35 deg) elbow
+    # term, so a forward-half-space XYZ means exactly what it means to the stock firmware (Dana,
+    # 2026-12-11). The firmware's position report (T:105, forward() below) omits t3, so a reported
+    # position has a nominal ~1.73 mm offset for these stock constants, not a measured error.
+    elbow = psi + math.acos(cb) - t3
     if shoulder < cfg.get("shoulder_min_rad", -math.inf):
         raise ValueError(
             f"needs shoulder {math.degrees(shoulder):.0f} deg, beyond the {math.degrees(cfg['shoulder_min_rad']):.0f} deg lean-back limit"

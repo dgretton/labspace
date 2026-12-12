@@ -600,6 +600,11 @@
         "note": "drop the ball; it falls back to the pickup point on its own"
       }
     ],
-    "accepted_for_motion": false
+    "accepted_for_motion": false,
+    "gripper_rad": {
+      "closed": 3.2114,
+      "open": 2.7838,
+      "source": "Dana 2026-12-11 on the arm: closed = 184.0 deg commanded, holding the ball (settled load -24); 184.5 deg shuts the empty jaws; open = 159.5 deg commanded (reports ~159.9-160.2). Commanded T:102 hand angles."
+    }
   }
 }
