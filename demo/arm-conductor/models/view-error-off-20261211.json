@@ -1,0 +1,2 @@
+{"view_translation_rms_m": 1e-6, "view_rotation_scale": 1e-6,
+ "_note": "Per-view shared error effectively off (Dana 2026-12-11 pickup night). With the declared per-view error the fit is pulled ~13 deg from the best rigid fit on run q3a; with it off the fit matches the plain fit (0.1 deg, 0.9 mm). Nestbox's reported covariance becomes overconfident; the conductor's ranking does not use it."}

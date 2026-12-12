@@ -135,6 +135,8 @@ def main():
     ap.add_argument("--arm-view-run", required=True, type=Path)
     ap.add_argument("--port", type=int, default=18777)
     ap.add_argument("--live", action="store_true")
+    ap.add_argument("--noise-override", type=Path, default=None,
+                    help="JSON of noise keys to override (e.g. per-view shared error off; see README)")
     ap.add_argument("--mount-correction", type=Path, default=None,
                     help="JSON {mount_rotvec, mount_offset_m}: provisional hand-mount correction")
     ap.add_argument(
@@ -157,6 +159,9 @@ def main():
     )
     a = ap.parse_args()
     config, model, template, noise = conductor.nominal(config=a.model_config)
+    if a.noise_override is not None:
+        noise.update({k: v for k, v in json.loads(a.noise_override.read_text()).items() if not k.startswith("_")})
+        LOG.info("Noise override from %s: %s", a.noise_override, noise)
     if a.mount_correction is not None:
         # Provisional 6-DOF hand-mount correction (fitted from earlier runs; NOT calibration). It moves the
         # hand relative to the tool; the gripper/ball point stays on the nominal tool geometry.
