@@ -177,6 +177,8 @@ class Conductor:
         return pairing.expectation(list(map(float, xyz)), self.model, self.template)
 
     def _propose(self):
+        if getattr(self, "sequence", None) is not None:
+            return self._propose_sequence()
         done = len(self.commands)
         if done < len(self.initial):
             xyz = self.initial[done]
@@ -348,6 +350,7 @@ class Conductor:
                 or age is None
                 or age > self.policy["move_request_max_age_ms"]
                 or age < -1000
+                or now < p.get("not_before_ms", -np.inf)
             ):
                 return {
                     "sent": False,
@@ -355,11 +358,13 @@ class Conductor:
                 }
             self.in_flight = True
             xyz = list(p["xyz_m"])
+            grip = p.get("grip_rad")
+            seq = copy.deepcopy(p.get("sequence"))
             sent_ms = float(
                 requested_ms
             )  # HEADSET clock, the same clock as admitted rows
         try:
-            reply = send(xyz)  # one attempt; never retried or replayed
+            reply = send(xyz) if grip is None else send(xyz, grip=grip)  # one attempt; never retried
             # Only an explicit pre-dispatch refusal establishes that no command was sent.
             ok = not (isinstance(reply, dict) and reply.get("status") == "error")
         except Exception as e:  # noqa: BLE001 -- injected send has unknown failure types; never retry
@@ -375,6 +380,8 @@ class Conductor:
                 "reply": reply,
                 "send_ok": ok,
             }
+            if seq is not None:
+                cmd["sequence"] = {**seq, "grip_rad": grip}
             rep = reply.get("reported") if isinstance(reply, dict) else None
             if (
                 ok
@@ -433,7 +440,7 @@ class Conductor:
             return 0
         seen = {c["id"] for c in self.commands}
         keep = ("id", "xyz_m", "sent_ms", "sent_clock", "server_issued_ms", "proposal", "reply",
-                "send_ok", "xyz_reported_m")
+                "send_ok", "xyz_reported_m", "sequence")
         restored = []
         for line in Path(path).read_text().splitlines():
             try:
@@ -449,9 +456,125 @@ class Conductor:
             self._propose()
         return len(restored)
 
+    # ---------------------------------------------------------------- dock sequence (Dana 2026-12-11)
+    def start_sequence(self, run_dir):
+        """Switch proposals to the declared pickup sequence: a growing-step transit (5 k^2 mm) toward the
+        pickup, then the dock steps. Measurements keep being admitted and fitted exactly as before."""
+        import sequence as _seq
+
+        with self.lock:
+            dock, pts = _seq.load_dock(Path(run_dir))
+            grips = (dock.get("transfer_gripper_rad") or _seq.GRIPPER)
+            self.sequence = {"run_dir": str(run_dir), "points_vantage": pts, "grip": {**_seq.GRIPPER, **grips},
+                             "skipped": [], "started_ms": self.clock(),
+                             "first_command": len(self.commands)}
+            self.log_event({"event": "sequence", "on": True, "run_dir": str(run_dir)})
+            self._propose()
+            return self.proposal
+
+    def stop_sequence(self):
+        with self.lock:
+            self.sequence = None
+            self.log_event({"event": "sequence", "on": False})
+            self._propose()
+            return self.proposal
+
+    def _sequence_unavailable(self, why):
+        self.proposal = {"id": None, "xyz_m": None, "why": why, "unavailable": True,
+                         "issued_ms": self.clock(), "sequence": {"mode": "sequence"}}
+
+    def _propose_sequence(self):
+        import sequence as _seq
+
+        S = self.sequence
+        est = self.estimate
+        T = np.asarray(est["T_target_source"], float) if est is not None else None
+        if (est is None or est.get("nullity") != 0 or T.shape != (4, 4) or not np.all(np.isfinite(T))
+                or not np.allclose(T[:3, :3] @ T[:3, :3].T, np.eye(3), atol=1e-6)):
+            return self._sequence_unavailable("sequence: waiting for an arm fit")
+        deck = _seq.latest_deck(Path(S["run_dir"]), est.get("reference"))
+        if deck is None:
+            return self._sequence_unavailable("sequence: no deck estimate in the arm fit's headset frame")
+        tgt = _seq.targets_in_arm(S["points_vantage"], deck["T_quest_vantage"], est["T_target_source"])
+        cmds = [c for c in self.commands[S["first_command"]:] if c.get("send_ok") and c.get("sequence")]
+        try:
+            cmd_for = {k: _seq.command_for_ball(v, self.model) for k, v in tgt.items()}
+            for k, v in cmd_for.items():
+                generate.inverse(list(v), self.model["firmware_ik"])
+        except ValueError as e:
+            far = {k: round(float(np.linalg.norm(v[:2])), 3) for k, v in tgt.items()}
+            return self._sequence_unavailable(f"sequence: dock target not reachable ({e}); horizontal reach m {far}")
+        path_problem = None
+        if cmds and not any(x["sequence"].get("step") is not None for x in cmds):
+            a0 = np.asarray(cmds[-1]["xyz_m"])
+            for f in np.linspace(0, 1, 60):
+                try:
+                    generate.inverse(list(a0 + (cmd_for["pickup"] - a0) * f), self.model["firmware_ik"])
+                except ValueError as e:
+                    path_problem = f"straight line to pickup unreachable {f * 100:.0f}% of the way: {e}"
+                    break
+        info = {"path_problem": path_problem, "deck_revision": deck.get("revision"), "deck_rms_m": deck.get("rms_m"),
+                "arm_revision": est.get("revision"), "arm_rms_m": est.get("rms_m"),
+                "targets_arm_m": {k: v.tolist() for k, v in tgt.items()}}
+        i = _seq.next_step(cmds, S["skipped"])
+        arrived = any(c["sequence"].get("step") is not None for c in cmds)
+        if not arrived and not any(c["sequence"].get("transit_start") for c in cmds):
+            # Dana: start low in the easy zone, then drive straight to the dock (stays under the opening's top edge).
+            cand = np.asarray(self.candidates)
+            if not len(cand):
+                return self._sequence_unavailable("sequence: no easy-zone points for the low transit start")
+            low = cand[cand[:, 2] <= cand[:, 2].min() + 0.01]
+            start = low[np.argmin(np.linalg.norm(low - cmd_for["pickup"], axis=1))]
+            return self._sequence_offer(start, self.sequence["grip"]["open"],
+                                        f"transit start: low in the easy zone (z {start[2] * 1000:.0f} mm), gripper open",
+                                        {"transit_start": True, "step": None, **info})
+        if not arrived:
+            # Transit toward the pickup command in growing steps; the last one becomes step 1.
+            here = np.asarray(cmds[-1]["xyz_m"])
+            k = sum(1 for c in cmds if c["sequence"].get("transit_k")) + 1
+            gap = cmd_for["pickup"] - here
+            dist = float(np.linalg.norm(gap))
+            step = _seq.transit_step_m(k)
+            if dist > step + 1e-9:
+                xyz = here + gap / dist * step
+                try:
+                    generate.inverse(list(xyz), self.model["firmware_ik"])
+                except ValueError as e:
+                    return self._sequence_unavailable(f"sequence transit step {k} not reachable: {e}"
+                                                      + (f" ({path_problem})" if path_problem else ""))
+                return self._sequence_offer(xyz, self.sequence["grip"]["open"],
+                                            f"transit {k}: {step * 1000:.0f} mm toward pickup ({dist * 1000:.0f} mm left)",
+                                            {"transit_k": k, "step": None, **info})
+        if i is None:
+            return self._sequence_unavailable("sequence complete")
+        st = _seq.STEPS[i]
+        extra = {}
+        if st.get("dwell_s"):
+            prev = [c for c in cmds if c["sequence"].get("step") == _seq.STEPS[i - 1]["n"]]
+            if prev:
+                extra["not_before_ms"] = prev[-1]["server_issued_ms"] + st["dwell_s"] * 1000
+        return self._sequence_offer(cmd_for[st["to"]], self.sequence["grip"][st["grip"]],
+                                    f"step {st['n']}/12: {st['label']}", {"step": st["n"], "to": st["to"], **info},
+                                    **extra)
+
+    def _sequence_offer(self, xyz, grip, why, seq, not_before_ms=None):
+        self.proposal_seq += 1
+        self.proposal = {"id": f"{self.instance}/proposal-{self.proposal_seq}", "xyz_m": np.asarray(xyz).tolist(),
+                         "why": why, "issued_ms": self.clock(), "grip_rad": float(grip),
+                         "sequence": {"mode": "sequence", **seq}}
+        if not_before_ms is not None:
+            self.proposal["not_before_ms"] = float(not_before_ms)
+
     def skip(self, proposal_id):
         with self.lock:
             if self.in_flight:
+                return self.proposal
+            if getattr(self, "sequence", None) is not None:
+                p = self.proposal or {}
+                st = (p.get("sequence") or {}).get("step")
+                if proposal_id == p.get("id") and st is not None:
+                    self.sequence["skipped"].append(st)
+                    self._propose()
                 return self.proposal
             if (
                 self.proposal
@@ -666,6 +789,10 @@ class Conductor:
     def state(self):
         with self.lock:
             prop = copy.deepcopy(self.proposal)
+            if prop and prop.get("not_before_ms") is not None:
+                left = (prop["not_before_ms"] - self.clock()) / 1000
+                if left > 0:
+                    prop["why"] += f" (wait {left:.0f} s before Move)"
             if prop and not prop.get("unavailable") and self.estimate:
                 T = np.asarray(self.estimate["T_target_source"])
                 pts = self._expected(prop["xyz_m"]) @ T[:3, :3].T + T[:3, 3]

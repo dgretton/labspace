@@ -102,11 +102,11 @@ class Arm:
         self.bridge = None
         self.ssh_host = ssh_host
 
-    def send(self, xyz):
+    def send(self, xyz, grip=None):
         """One move per Move press. Each call owns one event loop: connect, move, close.
         The ssh tunnel (RoArmBridge) persists across calls. Failures are not retried."""
         if not self.live:
-            return {"dry_run": True, "xyz_m": xyz}
+            return {"dry_run": True, "xyz_m": xyz, "grip_rad": grip}
         sys.path.insert(0, str(HERE.parent.parent / "roarm"))
         from bridge import RoArmBridge
 
@@ -121,7 +121,7 @@ class Arm:
             await api.connect()
             try:
                 return await api.move_interp(
-                    *xyz, grip_angle=self.grip, speed=self.speed
+                    *xyz, grip_angle=self.grip if grip is None else grip, speed=self.speed
                 )
             finally:
                 api.writer.close()
@@ -135,6 +135,8 @@ def main():
     ap.add_argument("--arm-view-run", required=True, type=Path)
     ap.add_argument("--port", type=int, default=18777)
     ap.add_argument("--live", action="store_true")
+    ap.add_argument("--mount-correction", type=Path, default=None,
+                    help="JSON {mount_rotvec, mount_offset_m}: provisional hand-mount correction")
     ap.add_argument(
         "--model-config",
         type=Path,
@@ -155,6 +157,18 @@ def main():
     )
     a = ap.parse_args()
     config, model, template, noise = conductor.nominal(config=a.model_config)
+    if a.mount_correction is not None:
+        # Provisional 6-DOF hand-mount correction (fitted from earlier runs; NOT calibration). It moves the
+        # hand relative to the tool; the gripper/ball point stays on the nominal tool geometry.
+        from scipy.spatial.transform import Rotation as _R
+
+        mc = json.loads(a.mount_correction.read_text())
+        M = np.eye(4)
+        M[:3, :3] = _R.from_rotvec(mc["mount_rotvec"]).as_matrix()
+        M[:3, 3] = mc["mount_offset_m"]
+        model["T_tool_hand_nominal"] = model["T_tool_hand"]
+        model["T_tool_hand"] = (np.asarray(model["T_tool_hand"]) @ M).tolist()
+        LOG.info("Provisional mount correction from %s", a.mount_correction)
     policy = {}
     if a.reach:
         r = json.loads(a.reach.read_text())
@@ -239,6 +253,13 @@ def main():
                         body.get("proposal_id"), body.get("requested_ms"), arm.send
                     ),
                 )
+            if path == "/sequence":
+                if body.get("on"):
+                    try:
+                        return self._send(200, {"proposal": c.start_sequence(a.arm_view_run)})
+                    except (OSError, ValueError) as e:
+                        return self._send(409, {"error": str(e)})
+                return self._send(200, {"proposal": c.stop_sequence()})
             if path == "/skip":
                 return self._send(200, {"proposal": c.skip(body.get("proposal_id"))})
             self._send(404, {})
