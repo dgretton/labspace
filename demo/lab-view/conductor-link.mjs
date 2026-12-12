@@ -11,7 +11,7 @@ export class ConductorLink {
   try{const s=await this.call(`/state?client_ms=${this.wall()}`);if(s.format!=='labspace-arm-conductor-state-v1'||typeof s.live!=='boolean'||!Array.isArray(s.commands))throw Error('Invalid conductor state');this.state=s;this.received=this.now();this.error=null;}
   catch(e){this.error=String(e);}finally{this.polling=false;}
  }
- canAct(){const p=this.state?.proposal;return this.fresh()&&!this.busy&&!this.state.in_flight&&!this.uncertain&&typeof p?.id==='string'&&!this.used.has(p.id)&&Array.isArray(p.xyz_m)&&p.xyz_m.length===3&&p.xyz_m.every(Number.isFinite);}
+ canAct(){const p=this.state?.proposal;return this.fresh()&&!this.busy&&!this.state.in_flight&&!this.state.sequence_unknown&&!this.uncertain&&typeof p?.id==='string'&&!this.used.has(p.id)&&Array.isArray(p.xyz_m)&&p.xyz_m.length===3&&p.xyz_m.every(Number.isFinite);}
  async act(kind){
   if(!['move','skip'].includes(kind)||!this.canAct())return {ignored:true};
   const proposal_id=this.state.proposal.id;this.used.add(proposal_id);this.busy=true;this.lastCommand=null;
@@ -30,6 +30,6 @@ export class ConductorLink {
   return [`${s?(s.live?'LIVE':'DRY RUN'):'MODE UNKNOWN'} · ${this.fresh()?'conductor connected':'conductor unreachable / stale'}`,
    `${p?.why??'Waiting for proposal'}${Array.isArray(p?.xyz_m)?` · xyz ${p.xyz_m.map(v=>Number(v).toFixed(3)).join(', ')} m`:''}`,
    `${s?.commands?.length??0} commands · ${e?`${e.status} · ${(e.rms_m*1000).toFixed(1)} mm RMS · ${e.views} views${e.constraint?` · ${e.constraint}`:''}`:'waiting for fit'}`,
-   this.uncertain?'UNKNOWN REQUEST OUTCOME — inspect locally; no replay':s?.fit_error?`Fit stale: ${s.fit_error}`:this.error??'Model prediction; physical accuracy unavailable'];
+   this.uncertain||s?.sequence_unknown?'UNKNOWN REQUEST OUTCOME — inspect locally; no replay':s?.fit_error?`Fit stale: ${s.fit_error}`:this.error??'Model prediction; physical accuracy unavailable'];
  }
 }

@@ -102,11 +102,11 @@ class Arm:
         self.bridge = None
         self.ssh_host = ssh_host
 
-    def send(self, xyz):
+    def send(self, xyz, grip=None):
         """One move per Move press. Each call owns one event loop: connect, move, close.
         The ssh tunnel (RoArmBridge) persists across calls. Failures are not retried."""
         if not self.live:
-            return {"dry_run": True, "xyz_m": xyz}
+            return {"dry_run": True, "xyz_m": xyz, "grip_rad": grip}
         sys.path.insert(0, str(HERE.parent.parent / "roarm"))
         from bridge import RoArmBridge
 
@@ -121,7 +121,9 @@ class Arm:
             await api.connect()
             try:
                 return await api.move_interp(
-                    *xyz, grip_angle=self.grip, speed=self.speed
+                    *xyz,
+                    grip_angle=self.grip if grip is None else grip,
+                    speed=self.speed,
                 )
             finally:
                 api.writer.close()
@@ -130,11 +132,95 @@ class Arm:
         return asyncio.run(once())
 
 
+def make_server(c, arm, run_dir, *, port=0, live=False):
+    """Existing loopback routes, with explicit injected owner/transport for local tests."""
+
+    class H(BaseHTTPRequestHandler):
+        def _send(self, code, obj):
+            body = json.dumps(obj).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_OPTIONS(self):
+            self.send_response(204)
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+            self.end_headers()
+
+        def do_GET(self):
+            path, _, query = self.path.partition("?")
+            if path == "/state":
+                q = dict(kv.split("=", 1) for kv in query.split("&") if "=" in kv)
+                if (
+                    "client_ms" in q
+                ):  # the headset's Date.now(); used to estimate its clock offset
+                    try:
+                        c.observe_client_clock(float(q["client_ms"]))
+                    except ValueError:
+                        pass
+                return self._send(
+                    200,
+                    {
+                        **c.state(),
+                        "live": live,
+                        "server_ms": time.time() * 1000,
+                        "client_offset_ms": c.client_offset_ms(),
+                    },
+                )
+            self._send(404, {})
+
+        def do_POST(self):
+            try:
+                size = int(self.headers.get("Content-Length", 0))
+                if not 0 <= size <= 8192:
+                    return self._send(413, {"error": "Request exceeds 8192 bytes"})
+                body = json.loads(self.rfile.read(size) or b"{}")
+                if not isinstance(body, dict):
+                    raise TypeError("object required")
+            except (ValueError, TypeError):
+                return self._send(400, {"error": "bad json"})
+            path = self.path.split("?")[0]
+            if path == "/move":
+                return self._send(
+                    200,
+                    c.request_move(
+                        body.get("proposal_id"), body.get("requested_ms"), arm.send
+                    ),
+                )
+            if path == "/sequence":
+                if set(body) != {"on"} or type(body["on"]) is not bool:
+                    return self._send(400, {"error": "Explicit boolean on required"})
+                try:
+                    if body["on"]:
+                        return self._send(200, {"proposal": c.start_sequence(run_dir)})
+                    return self._send(200, {"proposal": c.stop_sequence()})
+                except (OSError, ValueError, TypeError, KeyError, IndexError) as e:
+                    return self._send(409, {"error": str(e)})
+            if path == "/skip":
+                return self._send(200, {"proposal": c.skip(body.get("proposal_id"))})
+            self._send(404, {})
+
+        def log_message(self, *args):
+            pass
+
+    return ThreadingHTTPServer(("127.0.0.1", port), H)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--arm-view-run", required=True, type=Path)
     ap.add_argument("--port", type=int, default=18777)
     ap.add_argument("--live", action="store_true")
+    ap.add_argument(
+        "--mount-correction",
+        type=Path,
+        default=None,
+        help="Explicit provisional TH @ M correction; offset is in hand-template coordinates",
+    )
     ap.add_argument(
         "--model-config",
         type=Path,
@@ -155,6 +241,11 @@ def main():
     )
     a = ap.parse_args()
     config, model, template, noise = conductor.nominal(config=a.model_config)
+    if a.mount_correction is not None:
+        from sequence import load_mount_correction
+
+        model = load_mount_correction(model, a.mount_correction)
+        LOG.info("Provisional mount correction from %s", a.mount_correction)
     policy = {}
     if a.reach:
         r = json.loads(a.reach.read_text())
@@ -192,70 +283,7 @@ def main():
     ).start()
     threading.Thread(target=c.refit_loop, args=(stop,), daemon=True).start()
 
-    class H(BaseHTTPRequestHandler):
-        def _send(self, code, obj):
-            body = json.dumps(obj).encode()
-            self.send_response(code)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-
-        def do_OPTIONS(self):
-            self.send_response(204)
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type")
-            self.end_headers()
-
-        def do_GET(self):
-            path, _, query = self.path.partition("?")
-            if path == "/state":
-                q = dict(kv.split("=", 1) for kv in query.split("&") if "=" in kv)
-                if (
-                    "client_ms" in q
-                ):  # the headset's Date.now(); used to estimate its clock offset
-                    try:
-                        c.observe_client_clock(float(q["client_ms"]))
-                    except ValueError:
-                        pass
-                return self._send(
-                    200,
-                    {
-                        **c.state(),
-                        "live": a.live,
-                        "server_ms": time.time() * 1000,
-                        "client_offset_ms": c.client_offset_ms(),
-                    },
-                )
-            self._send(404, {})
-
-        def do_POST(self):
-            try:
-                body = json.loads(
-                    self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0)
-                    or b"{}"
-                )
-                if not isinstance(body, dict):
-                    raise TypeError("object required")
-            except (ValueError, TypeError):
-                return self._send(400, {"error": "bad json"})
-            path = self.path.split("?")[0]
-            if path == "/move":
-                return self._send(
-                    200,
-                    c.request_move(
-                        body.get("proposal_id"), body.get("requested_ms"), arm.send
-                    ),
-                )
-            if path == "/skip":
-                return self._send(200, {"proposal": c.skip(body.get("proposal_id"))})
-            self._send(404, {})
-
-        def log_message(self, *args):
-            pass
-
-    srv = ThreadingHTTPServer(("127.0.0.1", a.port), H)
+    srv = make_server(c, arm, a.arm_view_run, port=a.port, live=a.live)
     print(
         json.dumps(
             {
@@ -270,6 +298,7 @@ def main():
         srv.serve_forever()
     finally:
         stop.set()
+        srv.server_close()
 
 
 if __name__ == "__main__":

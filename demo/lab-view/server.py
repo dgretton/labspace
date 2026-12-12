@@ -474,6 +474,16 @@ class Session(vantage.Session):
         ]
         return metadata
 
+    def result_context(self):
+        return {
+            "context_revision": len(self.contexts),
+            "context_action_ids": [
+                op
+                for op, action in self.context_actions.items()
+                if action["context_revision"] == len(self.contexts)
+            ],
+        }
+
     def estimate(self):
         with self.lock:
             return {

@@ -212,3 +212,61 @@ link-angle conventions also need explicit gauges. Retain originals and test
 withheld poses/repeated conditions before adopting a physical model. No new live
 parameters, noise, limits, endpoint correction or acquisition-time mapping were
 installed in this review; the stock numbers remain declared and uncalibrated.
+
+## Explicit dock sequence (December 12 review)
+
+`POST /sequence {"on": true}` prepares proposals against the configured
+`--arm-view-run`; it sends nothing. Each subsequent Move accepts one current
+proposal. `{"on": false}` returns to acquisition proposals; it does not stop
+physical equipment. Skip cancels the remaining sequence instead of marking a
+physical step complete. Mode changes are refused while a send is in flight or
+its outcome is unknown. No sequence/history is restored on process restart.
+
+The source chain is `inverse(T_quest_arm) @ T_quest_vantage` applied to the
+resource's declared Vantage-coordinate targets. Both fits must name the exact
+session/reference/generation. The saved resource, dock declaration, active
+context and selection actions are checked; deck estimates are chosen by input
+revision, not a solver revision that may restart. The fit worker snapshots
+context/action metadata with its inputs before solving. Old estimates lacking
+this binding require a new solve; no historical archive is rewritten.
+
+Proposals expose their complete source binding and provisional fit status. A
+proper provisional transform can propose the next target without a nullity or
+certainty gate. Updates within the same context produce a new proposal ID;
+a press for the former proposal is refused. Sources are checked again after
+preparation, and press age is tested after validation. Changing the acquisition
+context, resource or model requires an explicit stop and fresh sequence start;
+completed steps do not silently transfer across references. These bounded local
+file checks are not an atomic snapshot, authentication or physical-continuity proof.
+
+The transit starts at a low feasible easy-zone command near pickup and offers
+5, 20, 45, … mm command-space increments, at most eight increments before the
+pickup target. A 60-point nominal IK sample check reports known infeasibility;
+it neither clamps targets nor proves continuous clearance. The stock −90°
+shoulder limit can make a lean-back-to-front straight transit infeasible. The
+actual Pi move remains joint-rate interpolation, not a measured Cartesian line.
+After pickup/open, close, waypoint, dropoff/hold and lift, **undefined step 6
+stops the sequence**. There is no invented excursion or skip to the return leg.
+
+The declared return-leg dwell is represented as an explicit acknowledgement
+once 20 monotonic seconds have elapsed after the approach reply. It sends no
+extra motion command and does not assert arrival. Production cannot reach this
+return leg until the excursion is explicitly defined in future work. Gripper
+angles come from the exact dock resource. Successful replies advance the software
+proposal only; they do not prove arrival, grasp or release. Exceptions and
+cancellation retain an unknown outcome and never retry. A newly opened browser
+also respects the server's unknown latch for Move, Ready and deck restore.
+
+`--mount-correction FILE` is an explicit optional model assumption. The complete
+file contains finite `mount_rotvec` and `mount_offset_m` three-vectors. Composition
+is `T_tool_hand_nominal @ M`: the offset is in **hand-template coordinates**.
+The original nominal tool-to-ball geometry is retained separately, so changing
+the hand model does not move the ball. The supplied q3a candidate is not loaded
+by default and is not a physical calibration. Its hash/composition are recorded
+in the selected model and startup diagnostic. Native observations remain original.
+
+Sequence sources are bounded to 2 MiB per file, 128 contexts, 2,048 context
+actions and 1,024 estimates, with 64 MiB per archive read. HTTP action bodies are
+at most 8 KiB. Repeated validation can block the owner and delay HTTP; there is
+no heap, latency, power-loss or complete-history guarantee. These are local
+software checks, not a hardware approval or unattended procedure.

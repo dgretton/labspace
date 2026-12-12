@@ -229,3 +229,55 @@ def test_real_http_edit_acknowledgement_and_current_display_without_solve(tmp_pa
         thread.join()
         http.server_close()
         s.close()
+
+
+def test_solve_archive_retains_input_selection_during_concurrent_edit(
+    tmp_path, monkeypatch
+):
+    """Real solve, with a selection change before the first result is archived."""
+    s, arm, _ = setup(tmp_path)
+    computed, release = threading.Event(), threading.Event()
+    original = server.vantage.solve
+    count = 0
+
+    def delayed(*args, **kwargs):
+        nonlocal count
+        result = original(*args, **kwargs)
+        count += 1
+        if count == 1:
+            computed.set()
+            assert release.wait(10)
+        return result
+
+    monkeypatch.setattr(server.vantage, "solve", delayed)
+    try:
+        sites = list(s.config["sites"])
+        for i, site in enumerate(sites):
+            s.ingest(
+                current_packet(s, deck_rows(s, arm, tag=f"metadata-{i}", site=site))
+            )
+        before_revision = s.revision
+        s.thread = threading.Thread(target=s.work)
+        s.thread.start()
+        assert computed.wait(15)
+        request = edit(s, ["metadata-1"], sites[0], op="during-solve")
+        s.context_action(request)
+        release.set()
+        after = wait_result(s)
+        before = json.loads(
+            (s.output / "estimates" / f"{before_revision:06d}.json").read_text()
+        )
+        assert before["context_revision"] == after["context_revision"] == 1
+        assert before["context_action_ids"] == []
+        assert after["context_action_ids"] == ["during-solve"]
+        assert (
+            next(g for g in before["hand_windows"] if g["id"] == "metadata-1")["site"]
+            == sites[1]
+        )
+        assert (
+            next(g for g in after["hand_windows"] if g["id"] == "metadata-1")["site"]
+            == sites[0]
+        )
+    finally:
+        release.set()
+        s.close()

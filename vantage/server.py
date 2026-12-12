@@ -311,6 +311,7 @@ class Session(base.Session):
                 predecessor = (
                     self.assignment["input_revision"] if self.assignment else None
                 )
+                context_metadata = deepcopy(self.result_context())
                 if not groups and len(probes) < 3:
                     continue
                 self.busy = True
@@ -418,6 +419,7 @@ class Session(base.Session):
                         probe_record_ids=[p["id"] for p in probes],
                     )
                     result.update(self.result_metadata(groups, probes))
+                    result.update(context_metadata)
                 with self.lock:
                     self.expire()
                     if not self.reason and not self.shutdown.is_set():
@@ -458,6 +460,10 @@ class Session(base.Session):
 
     def result_metadata(self, groups, probes):
         """Application audit metadata, bound to the worker's frozen inputs."""
+        return {}
+
+    def result_context(self):
+        """Application context captured under the input lock, before solving."""
         return {}
 
     def close(self):

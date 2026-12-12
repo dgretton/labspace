@@ -93,12 +93,24 @@ def skew(p):
 
 class Conductor:
     def __init__(
-        self, model, template, noise, reach, *, roi_arm_m=None, policy=None, clock=None
+        self,
+        model,
+        template,
+        noise,
+        reach,
+        *,
+        roi_arm_m=None,
+        policy=None,
+        clock=None,
+        elapsed_ms=None,
     ):
         self.model, self.template, self.noise = model, template, noise
         self.reach = reach
         self.policy = {**POLICY, **(policy or {})}
         self.clock = clock or (lambda: time.time() * 1000)
+        self.elapsed_ms = elapsed_ms or (lambda: time.monotonic() * 1000)
+        self.sequence = None
+        self.sequence_unknown = False
         try:
             lo, hi = reach.bounds()
             ok = (
@@ -177,6 +189,12 @@ class Conductor:
         return pairing.expectation(list(map(float, xyz)), self.model, self.template)
 
     def _propose(self):
+        if self.sequence_unknown:
+            return self._sequence_unavailable(
+                "Sequence outcome unknown; inspect locally, no replay"
+            )
+        if getattr(self, "sequence", None) is not None:
+            return self._propose_sequence()
         done = len(self.commands)
         if done < len(self.initial):
             xyz = self.initial[done]
@@ -327,8 +345,35 @@ class Conductor:
     def request_move(self, proposal_id, requested_ms, send):
         """Wearer pressed Move. Stale, mismatched or overlapping requests are dropped quietly."""
         with self.lock:
-            now = self.clock()
+            if self.in_flight or self.sequence_unknown:
+                return {
+                    "sent": False,
+                    "reason": "busy or sequence outcome unknown; ignored",
+                }
+            if self.sequence is not None:
+                self._propose_sequence()  # Changed sources produce a new ID; never dispatch a retargeted press.
             p = self.proposal
+            if self.sequence is not None and p and not p.get("unavailable"):
+                import sequence as _seq
+
+                try:
+                    _, _, binding = _seq.load_sources(
+                        self.sequence["run_dir"], self.estimate
+                    )
+                    binding["model_sha256"] = _seq.digest(self.model)
+                    if binding != p["sequence"]["binding"]:
+                        raise ValueError("Sequence sources changed during preparation")
+                except (
+                    OSError,
+                    ValueError,
+                    TypeError,
+                    KeyError,
+                    IndexError,
+                    OverflowError,
+                ) as e:
+                    self._sequence_unavailable(str(e))
+                    return {"sent": False, "reason": str(e)}
+            now = self.clock()
             if (
                 not finite(requested_ms)
                 or len(self.commands) >= self.policy["max_commands"]
@@ -353,17 +398,45 @@ class Conductor:
                     "sent": False,
                     "reason": "stale, mismatched, busy or unknown headset clock; ignored",
                 }
+            if (p.get("sequence") or {}).get("action") == "dwell":
+                action = {"step": 9, "proposal_id": p["id"], "server_ms": now}
+                self.sequence["actions"].append(action)
+                self.log_event({"event": "sequence-dwell", **action})
+                self._propose()
+                return {
+                    "sent": False,
+                    "sequence_action": action,
+                    "reason": "Dwell elapsed; no command sent",
+                }
             self.in_flight = True
             xyz = list(p["xyz_m"])
+            grip = p.get("grip_rad")
+            seq = copy.deepcopy(p.get("sequence"))
             sent_ms = float(
                 requested_ms
             )  # HEADSET clock, the same clock as admitted rows
+        pending_raise = None
         try:
-            reply = send(xyz)  # one attempt; never retried or replayed
+            reply = (
+                send(xyz) if grip is None else send(xyz, grip=grip)
+            )  # one attempt; never retried
             # Only an explicit pre-dispatch refusal establishes that no command was sent.
             ok = not (isinstance(reply, dict) and reply.get("status") == "error")
-        except Exception as e:  # noqa: BLE001 -- injected send has unknown failure types; never retry
+            if seq is not None:
+                ok = (
+                    isinstance(reply, dict)
+                    and reply.get("status") != "error"
+                    and reply.get("outcome")
+                    not in ("unknown", "refused-before-dispatch")
+                    and reply.get("sent") is not False
+                    and (
+                        reply.get("status") == "success" or reply.get("dry_run") is True
+                    )
+                )
+        except BaseException as e:  # noqa: BLE001 - record cancellation, re-raise below; never retry
             reply, ok = {"error": str(e), "outcome": "unknown"}, False
+            if not isinstance(e, Exception):
+                pending_raise = e
         with self.lock:
             cmd = {
                 "id": f"{self.instance}/command-{len(self.commands) + 1}",
@@ -375,6 +448,20 @@ class Conductor:
                 "reply": reply,
                 "send_ok": ok,
             }
+            if seq is not None:
+                cmd["sequence"] = {**seq, "grip_rad": grip}
+                cmd["server_completed_ms"] = self.clock()
+                refused = (
+                    isinstance(reply, dict)
+                    and reply.get("status") == "error"
+                    and reply.get("outcome") == "refused-before-dispatch"
+                    and reply.get("sent") is not True
+                    and reply.get("dry_run") is not True
+                )
+                if not ok and not refused:
+                    self.sequence_unknown = True
+                if ok:
+                    self.sequence["ack_times"][cmd["id"]] = self.elapsed_ms()
             rep = reply.get("reported") if isinstance(reply, dict) else None
             if (
                 ok
@@ -386,11 +473,23 @@ class Conductor:
             self.commands.append(cmd)
             self._log_command(cmd)
             self.in_flight = False
+            if seq is not None:
+                self.proposal = None
             self._propose()
             refused = (
                 isinstance(reply, dict)
                 and reply.get("outcome") == "refused-before-dispatch"
+                and (
+                    seq is None
+                    or (
+                        reply.get("status") == "error"
+                        and reply.get("sent") is not True
+                        and reply.get("dry_run") is not True
+                    )
+                )
             )
+            if pending_raise is not None:
+                raise pending_raise
             return {"sent": not refused, "command": cmd}
 
     command_log = (
@@ -435,9 +534,257 @@ class Conductor:
             }
         )
 
+    # ---------------------------------------------------------------- dock sequence
+    def start_sequence(self, run_dir):
+        """Explicitly select conditional proposals; no dispatch or history restoration."""
+        import sequence as _seq
+
+        with self.lock:
+            if self.in_flight or self.sequence_unknown:
+                raise ValueError(
+                    "Move busy or sequence outcome unknown; no sequence change"
+                )
+            if self.sequence is not None:
+                raise ValueError(
+                    "Sequence already active; stop it explicitly before restarting"
+                )
+            if self.estimate is None:
+                raise ValueError("No arm estimate in an acquisition reference")
+            for command in self.commands:
+                reply = command.get("reply") or {}
+                known = isinstance(reply, dict) and (
+                    (
+                        command.get("send_ok") is True
+                        and (
+                            reply.get("status") == "success"
+                            or reply.get("dry_run") is True
+                        )
+                        and reply.get("outcome")
+                        not in ("unknown", "refused-before-dispatch")
+                        and reply.get("sent") is not False
+                    )
+                    or (
+                        command.get("send_ok") is False
+                        and reply.get("status") == "error"
+                        and reply.get("outcome") == "refused-before-dispatch"
+                        and reply.get("sent") is not True
+                    )
+                )
+                if not known:
+                    raise ValueError(
+                        "Earlier command outcome unknown; no sequence mode change"
+                    )
+            _, _, binding = _seq.load_sources(run_dir, self.estimate)
+            self.sequence = {
+                "run_dir": str(run_dir),
+                "actions": [],
+                "ack_times": {},
+                "first_command": len(self.commands),
+                "model_sha256": _seq.digest(self.model),
+                "scope": {key: copy.deepcopy(binding[key]) for key in _seq.SCOPE_KEYS},
+            }
+            self.log_event({"event": "sequence", "on": True, "run_dir": str(run_dir)})
+            self._propose()
+            return copy.deepcopy(self.proposal)
+
+    def stop_sequence(self):
+        with self.lock:
+            if self.in_flight or self.sequence_unknown:
+                raise ValueError(
+                    "Move busy or sequence outcome unknown; no sequence change"
+                )
+            self.sequence = None
+            self.log_event({"event": "sequence", "on": False})
+            self._propose()
+            return copy.deepcopy(self.proposal)
+
+    def _sequence_unavailable(self, why):
+        self.proposal = {
+            "id": None,
+            "xyz_m": None,
+            "why": why,
+            "unavailable": True,
+            "issued_ms": self.clock(),
+            "sequence": {"mode": "sequence"},
+        }
+
+    def _propose_sequence(self):
+        try:
+            return self._sequence_plan()
+        except (
+            OSError,
+            ValueError,
+            TypeError,
+            KeyError,
+            IndexError,
+            OverflowError,
+            np.linalg.LinAlgError,
+        ) as e:
+            return self._sequence_unavailable(f"sequence unavailable: {e}")
+
+    def _sequence_plan(self):
+        import sequence as _seq
+
+        S, est = self.sequence, self.estimate
+        if self.sequence_unknown:
+            return self._sequence_unavailable(
+                "sequence outcome unknown; inspect locally, no replay"
+            )
+        if est is None or self.fit_error:
+            raise ValueError("No current arm estimate")
+        if self.rows and list(
+            context_of(
+                max(self.rows.values(), key=lambda r: r["clocks"]["wallclock_ms"])
+            )
+        ) != est.get("context"):
+            raise ValueError("Arm estimate belongs to a former acquisition context")
+        if S["model_sha256"] != _seq.digest(self.model):
+            raise ValueError(
+                "Sequence model changed; stop and explicitly prepare again"
+            )
+        dock, deck, binding = _seq.load_sources(S["run_dir"], est)
+        if S["scope"] != {key: binding[key] for key in _seq.SCOPE_KEYS}:
+            raise ValueError(
+                "Acquisition context or resource changed; stop and explicitly prepare again"
+            )
+        binding["model_sha256"] = S["model_sha256"]
+        tgt = _seq.targets_in_arm(
+            dock["transfer_points_vantage_m"],
+            deck["T_quest_vantage"],
+            est["T_target_source"],
+        )
+        cmds = [
+            c
+            for c in self.commands[S["first_command"] :]
+            if c.get("send_ok") and c.get("sequence")
+        ]
+        spec = dock["transfer_sequence"]
+        grips = spec["gripper_rad"]
+        info = {
+            "binding": binding,
+            "deck_input_revision": deck["input_revision"],
+            "deck_revision": deck.get("revision"),
+            "deck_rms_m": deck.get("rms_m"),
+            "arm_revision": est.get("revision"),
+            "arm_rms_m": est.get("rms_m"),
+            "arm_constraint": est.get("constraint"),
+            "arm_status": est.get("status"),
+            "targets_arm_m": {k: v.tolist() for k, v in tgt.items()},
+            "physical_status": "conditional model; arrival, grasp, release and clearance unverified",
+        }
+        i = _seq.next_step(cmds, S["actions"])
+        if i is None:
+            return self._sequence_unavailable("sequence complete")
+        st = _seq.STEPS[i]
+        if st.get("undefined"):
+            return self._sequence_unavailable(
+                "step 6: excursion undefined; no connecting move or automatic skip"
+            )
+        # Only the next target is required. Later infeasibility is not a certainty barrier.
+        target_command = _seq.command_for_ball(tgt[st["to"]], self.model)
+        entered_dock = any(c["sequence"].get("step") is not None for c in cmds)
+        if not entered_dock:
+            pickup = _seq.command_for_ball(tgt["pickup"], self.model)
+            started = any(c["sequence"].get("transit_start") for c in cmds)
+            if not started:
+                cand = np.asarray(self.candidates)
+                if not len(cand):
+                    raise ValueError("No easy-zone transit start")
+                low = cand[cand[:, 2] <= cand[:, 2].min() + 0.01]
+                here = low[np.argmin(np.linalg.norm(low - pickup, axis=1))]
+            else:
+                here = np.asarray(cmds[-1]["xyz_m"])
+            # A sampled IK check can reveal infeasibility, not prove continuous clearance.
+            for fraction in np.linspace(0, 1, 60):
+                try:
+                    generate.inverse(
+                        list(here + (pickup - here) * fraction),
+                        self.model["firmware_ik"],
+                    )
+                except ValueError as e:
+                    raise ValueError(
+                        f"Transit line has an infeasible sampled command at {fraction:.0%}: {e}"
+                    ) from e
+            if not started:
+                return self._sequence_offer(
+                    here,
+                    grips["open"],
+                    "transit start: low easy-zone command, gripper open",
+                    {"transit_start": True, "step": None, **info},
+                )
+            gap = pickup - here
+            distance = float(np.linalg.norm(gap))
+            k = sum(bool(c["sequence"].get("transit_k")) for c in cmds) + 1
+            step = _seq.transit_step_m(k)
+            if distance > step + 1e-9:
+                xyz = here + gap / distance * step
+                generate.inverse(xyz.tolist(), self.model["firmware_ik"])
+                return self._sequence_offer(
+                    xyz,
+                    grips["open"],
+                    f"transit {k}: {step * 1000:.0f} mm command-space step",
+                    {"transit_k": k, "step": None, **info},
+                )
+        if st.get("dwell"):
+            prev = next(
+                (c for c in reversed(cmds) if c["sequence"].get("step") == 8), None
+            )
+            if prev is None or prev["id"] not in S["ack_times"]:
+                raise ValueError(
+                    "Dwell has no current-process acknowledged approach command"
+                )
+            deadline = (
+                S["ack_times"][prev["id"]]
+                + 1000 * spec["dwell_s"]["settle_above_dropoff"]
+            )
+            if self.elapsed_ms() < deadline:
+                return self._sequence_unavailable(
+                    f"step 9: wait {max(0, (deadline - self.elapsed_ms()) / 1000):.1f} s after reply; arrival unverified"
+                )
+        return self._sequence_offer(
+            target_command,
+            grips[st["grip"]],
+            f"step {st['n']}/12: {st['label']}",
+            {
+                "step": st["n"],
+                "to": st["to"],
+                "action": "dwell" if st.get("dwell") else "move",
+                **info,
+            },
+        )
+
+    def _sequence_offer(self, xyz, grip, why, seq):
+        value = {
+            "xyz_m": np.asarray(xyz).tolist(),
+            "why": why,
+            "grip_rad": float(grip),
+            "sequence": {"mode": "sequence", **seq},
+        }
+        previous = {
+            k: v
+            for k, v in (self.proposal or {}).items()
+            if k not in ("id", "issued_ms")
+        }
+        if previous == value:
+            return
+        self.proposal_seq += 1
+        self.proposal = {
+            "id": f"{self.instance}/proposal-{self.proposal_seq}",
+            "issued_ms": self.clock(),
+            **value,
+        }
+
     def skip(self, proposal_id):
         with self.lock:
             if self.in_flight:
+                return self.proposal
+            if self.sequence_unknown:
+                return self.proposal
+            if self.sequence is not None:
+                if proposal_id is not None and proposal_id == (self.proposal or {}).get(
+                    "id"
+                ):
+                    return self.stop_sequence()  # Skip cancels the sequence; it never fabricates a completed step.
                 return self.proposal
             if (
                 self.proposal
@@ -651,6 +998,8 @@ class Conductor:
     # ---------------------------------------------------------------- state for polling
     def state(self):
         with self.lock:
+            if self.sequence is not None and not self.in_flight:
+                self._propose_sequence()
             prop = copy.deepcopy(self.proposal)
             if prop and not prop.get("unavailable") and self.estimate:
                 T = np.asarray(self.estimate["T_target_source"])
@@ -660,9 +1009,11 @@ class Conductor:
                 )
                 grip = self.model.get("grip_point_arm_mount_cad_m")
                 if grip is not None:
-                    pose = T @ pairing.expected_pose(prop["xyz_m"], self.model)
+                    import sequence as _seq
+
+                    ball = _seq.ball_for_command(prop["xyz_m"], self.model)
                     prop["predicted_grip_quest_m"] = (
-                        pose[:3, :3] @ np.asarray(grip) + pose[:3, 3]
+                        T[:3, :3] @ ball + T[:3, 3]
                     ).tolist()
                     prop["grip_prediction"] = {
                         "status": "nominal uncalibrated model; display only, not observed gripper position",
@@ -705,6 +1056,8 @@ class Conductor:
                 "estimate": copy.deepcopy(self.estimate),
                 "fit_error": self.fit_error,
                 "in_flight": self.in_flight,
+                "sequence_unknown": self.sequence_unknown,
+                "sequence_active": self.sequence is not None,
                 "commands": copy.deepcopy(self.commands),
                 "admitted_rows": len(self.rows),
                 "reach": {"A": self.reach.A.tolist(), "b": self.reach.b.tolist()},

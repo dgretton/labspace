@@ -100,7 +100,7 @@ function action(name){
  if(mode==='arm'&&['view','site','capture','feature'].includes(name)){
   if(name==='view'){
    if(armGate.armedAt!==null){event('arm-view-stopped',{accepted:armGate.accepted});clearCollection('Explicit Stop');notice='Arm collection stopped; saved rows retained. Ready starts a fresh window';buttons();return;}
-   if(dispatching||conductor.busy||conductor.state?.in_flight||conductor.uncertain){notice='Move unresolved; inspect locally before Ready';return;}
+   if(dispatching||conductor.busy||conductor.state?.in_flight||conductor.state?.sequence_unknown||conductor.uncertain){notice='Move unresolved; inspect locally before Ready';return;}
    clearCollection('Explicit Ready');armGate.arm(performance.now());event('arm-ready',{meaning:'Operator confirms move/seating completion; not measured arrival',command_id:conductor.lastCommand?.id??null});notice='Ready: wait for fresh stationary hand pose';buttons();
   }else if(name==='site'||name==='capture'){
    if(dispatching||!conductor.canAct()){notice='Move/Skip ignored: poll first, or inspect stale/busy/unknown state';return;}
@@ -109,7 +109,7 @@ function action(name){
    commandRequest=(async()=>{await stream.drain();
     // Archive the unresolved request before dispatch, so reload cannot erase it.
     if(stream.failure||!active||contextChanging||reference.id!==decisionReference){conductor.uncertain=true;return;}
-    const reply=await conductor.act(kind);event('conductor-reply',{request_id,action:kind,reply});notice=reply.error?'Request outcome unknown; inspect locally':kind==='move'?'After confirmed completion, press Ready':'Proposal skipped; fresh Ready required';
+    const reply=await conductor.act(kind);event('conductor-reply',{request_id,action:kind,reply});notice=reply.error?'Request outcome unknown; inspect locally':kind==='move'?(reply.sent===false?(reply.reason??'No command sent'):'After confirmed completion, press Ready'):'Proposal skipped; fresh Ready required';
    })().finally(()=>{dispatching=false;});
   }else notice=conductor.lines().join(' · ');
   return;
@@ -273,7 +273,7 @@ function tick(t,frame){
   let message=`${tracking}\n${mode.toUpperCase()} · ${mode==='hand'?`${positionStatus()}`:feature()}\n${positionId?`Deck collecting · ${positionRows} rows`:'Deck stopped · estimate is last observation'} · ${notice}\n${siteMode==='infer'?describeAssignment(assignment).split('\n')[0]:result?`${result.solver_status}: ${(result.rms_m*1000).toFixed(1)} mm residual RMS`:''}${guidance?`\n${guidance}`:''}\n${ready?'Bird: reach a button, open then curl index; or aimed right trigger':'Reference settling · three seconds'}\nPackets ${stream.acknowledged}/${stream.packets.length} · conditional model`;
   const extra=head&&ready?overlays(now):{geometry:[],markers:[],armStatus:'Tracking/reference settling'};
   buttons();if(mode==='hand'&&positionId)message=[`HAND · ${siteLabel()} · ${notice}`,...deckGate.lines(),positionStatus(),'Any Bird click stops collection'].join('\n');
-  if(mode==='arm'){const lines=conductor.lines();message=[`${lines[0]} · ${lines[2]}`,lines[1],lines[3],...armGate.lines()].join('\n');}
+  if(mode==='arm'){const lines=conductor.lines();message=[`${lines[0]} · ${lines[2]}`,lines[1],lines[3],notice,...armGate.lines()].join('\n');}
   if(editingDeck)message=`Saved deck positions\n${editStatus()}\n${notice}`;
   const visual=head?controllers.update(frame,ref,resource.tip?.tip_in_grip_m):{geometry:[],warnings:[]},warning=[...warnings(now),...visual.warnings];
   status([message,...warning].join('\n'));draw(frame,ref,message,leftJoints&&ready&&mode!=='arm'?leftJoints.map(j=>j.position_m):[],{warnings:warning,controls:panelControls(),buttonLabels:labels(),control:aim.control,armed:aim.ready,markers:[...extra.markers,...(confirmation&&now<confirmation.until?[confirmation.marker]:[])],geometry:[...extra.geometry,...visual.geometry,...activeSiteGeometry(),...(pointerState?[crosses([pointerState.position],aim.ready?[.3,1,.5,1]:[.7,.6,1,1],.008),{vertices:[...pointerState.origin,...pointerState.position],color:[.7,.6,1,1]}]:controllerRay?[{vertices:[...controllerRay.origin,...(hit?.point??controllerRay.origin.map((v,i)=>v+controllerRay.direction[i]*1.5))],color:[.7,.6,1,1]}]:[]),...(mode==='arm'&&leftJoints&&ready?[crosses(leftJoints.map(j=>j.position_m),armGate.accepted&&!armMissing?[.3,1,.5,1]:[1,.68,.13,1])]:[])]});xr.requestAnimationFrame(tick);
@@ -325,7 +325,7 @@ async function editDeck(edit){
 }
 async function contextAction(name){
  if(restoring||contextChanging||!active||ended)return;
- if(name==='restore'&&(dispatching||conductor.busy||conductor.uncertain||conductor.state?.in_flight)){notice='Move unresolved or in flight; restore is withheld';return;}
+ if(name==='restore'&&(dispatching||conductor.busy||conductor.uncertain||conductor.state?.sequence_unknown||conductor.state?.in_flight)){notice='Move unresolved or in flight; restore is withheld';return;}
  if(name==='restore'&&!restoreAvailable){notice='No previous deck selection available to restore';return;}
  restoring=true;contextReadGeneration++;resetButtons();clearCollection('Explicit reset decision');flush();
  const revision=contextRevision,binding={...reference};
