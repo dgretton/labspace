@@ -393,6 +393,14 @@ class Conductor:
             self.commands.append(cmd)
             self._log_command(cmd)
             self.in_flight = False
+            auto = getattr(self, "sequence_after", None)
+            if (auto and getattr(self, "sequence", None) is None and not getattr(self, "_sequence_auto_done", False)
+                    and sum(1 for x in self.commands if x.get("send_ok")) >= auto[0]):
+                self._sequence_auto_done = True
+                try:
+                    self.start_sequence(auto[1])  # sequence mode after N calibration poses (Dana 2026-12-11)
+                except (OSError, ValueError) as e:
+                    self.log_event({"event": "sequence", "auto_failed": str(e)})
             self._propose()
             refused = (
                 isinstance(reply, dict)

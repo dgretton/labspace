@@ -99,3 +99,15 @@ def test_unreachable_dock_is_reported(tmp_path):
     c.estimate["T_target_source"] = T.tolist()
     c.start_sequence(tmp_path)
     assert c.proposal["unavailable"] and "not reachable" in c.proposal["why"]
+
+
+def test_sequence_starts_automatically_after_n_moves(tmp_path):
+    c, now, pts, model = make(tmp_path)
+    c.sequence = None
+    c.sequence_after = (3, tmp_path)
+    sent = []
+    for _ in range(2):
+        press(c, now, sent)
+        assert c.sequence is None and c.proposal["why"].startswith("initial")
+    press(c, now, sent)
+    assert c.sequence is not None and c.proposal["sequence"]["transit_start"]

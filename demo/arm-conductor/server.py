@@ -137,6 +137,8 @@ def main():
     ap.add_argument("--live", action="store_true")
     ap.add_argument("--noise-override", type=Path, default=None,
                     help="JSON of noise keys to override (e.g. per-view shared error off; see README)")
+    ap.add_argument("--sequence-after", type=int, default=None,
+                    help="switch to the dock sequence automatically after this many successful moves")
     ap.add_argument("--mount-correction", type=Path, default=None,
                     help="JSON {mount_rotvec, mount_offset_m}: provisional hand-mount correction")
     ap.add_argument(
@@ -191,6 +193,8 @@ def main():
     c.log_event({"event": "start", "instance": c.instance, "live": a.live, "arm_view_run": str(a.arm_view_run),
                  "model": model, "policy": c.policy, "reach": {"A": reach.A.tolist(), "b": reach.b.tolist()}
                  if hasattr(reach, "A") else None, "argv": sys.argv})
+    if a.sequence_after:
+        c.sequence_after = (a.sequence_after, a.arm_view_run)
     restored = c.restore_commands(c.command_log)
     if restored:
         LOG.info("Restored %d earlier commands for this run from %s", restored, c.command_log)
