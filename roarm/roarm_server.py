@@ -141,6 +141,8 @@ class RoArmServer:
             return await self.move_joints_to_xyz(
                 command["x"], command["y"], command["z"], command["grip_angle"], 0.25
             )
+        elif command.get("type") == "gripper":
+            return await self.set_gripper(command.get("angle"))
         elif command.get("type") == "feedback":
             fb = self.feedback()
             return {
@@ -200,6 +202,35 @@ class RoArmServer:
         except Exception as e:  # noqa: BLE001
             print(f"command log write failed: {e}")
 
+    GRIPPER_MAX_RAD = 3.30  # Dana 2026-12-11: 3.14 is ~4 deg short of truly closed; allow a little past pi
+
+    async def set_gripper(self, angle):
+        """Gripper only: re-send the arm's current reported joints with a new hand angle (T:102)."""
+        if (
+            isinstance(angle, bool)
+            or not isinstance(angle, (int, float))
+            or not math.isfinite(angle)
+            or not 0 <= angle <= self.GRIPPER_MAX_RAD
+        ):
+            self.log_command({"event": "refused", "gripper_rad": angle, "reason": "out of range"})
+            return {"status": "error", "outcome": "refused-before-dispatch",
+                    "message": f"Gripper angle must be in [0, {self.GRIPPER_MAX_RAD}] rad"}
+        before = self.feedback()
+        if not before:
+            return {"status": "error", "outcome": "refused-before-dispatch",
+                    "message": "No joint feedback; gripper-only command not sent"}
+        arm_command = json.dumps({"T": self.CMD_JOINTS_RAD_CTRL, "base": before["base_rad"],
+                                  "shoulder": before["shoulder_rad"], "elbow": before["elbow_rad"],
+                                  "hand": angle, "spd": 200, "acc": 10})
+        move_id = f"{time.time():.6f}"
+        self.log_command({"event": "dispatch", "kind": "gripper", "move_id": move_id, "gripper_rad": angle,
+                          "serial": arm_command, "before": before})
+        self.send_serial(arm_command)
+        await asyncio.sleep(1.5)
+        after = self.feedback()
+        self.log_command({"event": "after", "move_id": move_id, "reported": after})
+        return {"status": "success", "move_id": move_id, "gripper_cmd_rad": angle, "before": before, "reported": after}
+
     async def move_joints_to_xyz(self, x, y, z, t, speed):
         """XYZ in (metres, arm frame), joints out: our IK, then one T:102 joint command at a speed-derived rate."""
         try:
@@ -211,10 +242,10 @@ class RoArmServer:
                     for v in (x, y, z, t, speed)
                 )
                 or speed <= 0
-                or not 0 <= t <= math.pi
+                or not 0 <= t <= self.GRIPPER_MAX_RAD
             ):
                 raise ValueError(
-                    "Finite XYZ, hand in [0, pi], and positive speed required"
+                    f"Finite XYZ, hand in [0, {self.GRIPPER_MAX_RAD}], and positive speed required"
                 )
             base, shoulder, elbow = leanback_ik.inverse(
                 x * 1000, y * 1000, z * 1000, self.ik_cfg
