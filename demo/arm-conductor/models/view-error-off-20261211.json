@@ -1,0 +1,5 @@
+{
+  "view_translation_rms_m": 1e-06,
+  "view_rotation_scale": 1e-06,
+  "_note": "Explicit experimental option supplied on the pickup branch; NOT loaded by default. Near-zero view translation/rotation error is an uncalibrated modeling assumption. Agreement with a plain fit on the fitting data does not validate covariance or physical accuracy. Shared shape and independent jitter remain. No acquisition-time or backlash model is inferred."
+}

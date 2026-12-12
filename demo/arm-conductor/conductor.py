@@ -1058,6 +1058,8 @@ class Conductor:
                 "in_flight": self.in_flight,
                 "sequence_unknown": self.sequence_unknown,
                 "sequence_active": self.sequence is not None,
+                "noise": copy.deepcopy(self.noise),
+                "noise_override": copy.deepcopy(self.model.get("noise_override")),
                 "commands": copy.deepcopy(self.commands),
                 "admitted_rows": len(self.rows),
                 "reach": {"A": self.reach.A.tolist(), "b": self.reach.b.tolist()},

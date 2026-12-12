@@ -531,3 +531,81 @@ def test_sequence_reads_actual_combined_worker_and_selection_archive(tmp_path):
             sequence.load_sources(s.output, c.estimate)
     finally:
         s.close()
+
+
+def test_explicit_noise_override_validates_and_preserves_default(tmp_path):
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "noise_service_test", conductor.HERE / "server.py"
+    )
+    service = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(service)
+    _, model, template, noise = conductor.nominal()
+    before = copy.deepcopy(noise)
+    selected, provenance = service.load_noise_override(
+        noise, conductor.HERE / "models/view-error-off-20261211.json"
+    )
+    assert noise == before == conductor.nominal()[3]
+    assert selected == {
+        **before,
+        "view_translation_rms_m": 1e-6,
+        "view_rotation_scale": 1e-6,
+    }
+    assert provenance["sha256"] and "uncalibrated" in provenance["status"]
+    model["noise_override"] = provenance
+    c = conductor.Conductor(
+        model,
+        template,
+        selected,
+        conductor.Reach.box([0.12, -0.04, 0.1], [0.14, 0.04, 0.2]),
+    )
+    assert c.state()["noise"] == selected and c.state()["noise_override"] == provenance
+    p = tmp_path / "bad-noise.json"
+    for bad in (
+        {},
+        {"_note": "no settings"},
+        {"typo": 1},
+        {"shape_scale": -1},
+        {"jitter_scale": 0},
+        {"shared_view_fraction": 1.01},
+        {"view_rotation_scale": True},
+        {"jitter_scale": float("nan")},
+        {"shape_scale": 1e300},
+        {"jitter_scale": "1"},
+        {"shape_scale": 1, "_note": False},
+    ):
+        save(p, bad)
+        with pytest.raises((ValueError, TypeError)):
+            service.load_noise_override(noise, p)
+        assert noise == before
+    save(p, {"view_translation_rms_m": 0, "view_rotation_scale": 0})
+    assert service.load_noise_override(noise, p)[0]["view_rotation_scale"] == 0
+
+
+def test_override_flows_through_new_originals_and_actual_fit():
+    import importlib.util
+
+    from test_integration import make as simulation
+    from test_integration import move
+
+    spec = importlib.util.spec_from_file_location(
+        "noise_fit_test", conductor.HERE / "server.py"
+    )
+    service = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(service)
+    c, sim = simulation()
+    c.noise, c.model["noise_override"] = service.load_noise_override(
+        c.noise, conductor.HERE / "models/view-error-off-20261211.json"
+    )
+    command = move(c, sim)
+    originals = sim.drain()
+    for row in originals:
+        row["conductor_command"] = {"id": command["id"]}
+    before = copy.deepcopy(originals)
+    c.ingest(originals)
+    result = c.refit_once()
+    assert result is not None and result["commands"] == 1
+    assert result["reference"] == sim.reference and result["constraint"]
+    assert originals == before and list(c.rows.values()) == originals
+    assert c.state()["noise"]["view_translation_rms_m"] == 1e-6

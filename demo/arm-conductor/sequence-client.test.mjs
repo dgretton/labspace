@@ -18,3 +18,5 @@ assert.equal(calls.filter(c=>c.options.method==='POST').length,2);
 // A newly opened browser must also respect the server's unknown-outcome latch.
 link.uncertain=false;link.state={...state,sequence_unknown:true};assert(!link.canAct());
 console.log('PASS fresh HTTP sequence proposals, one explicit send, unknown latch and no replay');
+
+link.state={...state,noise_override:{status:'explicit uncalibrated'}};assert.match(link.lines()[3],/noise override; covariance uncalibrated/);

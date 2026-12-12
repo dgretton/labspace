@@ -270,3 +270,23 @@ actions and 1,024 estimates, with 64 MiB per archive read. HTTP action bodies ar
 at most 8 KiB. Repeated validation can block the owner and delay HTTP; there is
 no heap, latency, power-loss or complete-history guarantee. These are local
 software checks, not a hardware approval or unattended procedure.
+
+The later supplied `--noise-override FILE` is also opt-in. It accepts a nonempty
+subset of the existing five scalar noise keys and an optional text `_note`.
+Unknown keys, booleans, nonfinite/negative scales, zero independent jitter,
+covariance-square overflow or shared fraction outside `[0,1]` refuse before
+workers/listener startup. The full resulting profile and source hash/overrides
+are retained in startup diagnostics and `/state`; the browser labels an override
+as uncalibrated. No file is automatically selected or reloaded.
+
+`models/view-error-off-20261211.json` declares view translation RMS and rotation
+scale of `1e-6`. This nearly removes those view-error terms while leaving the
+existing shared shape and independent jitter terms. It is an experimental model
+choice, not a measured Quest 3 uncertainty profile. Matching an ordinary fit on
+the fitting data does not validate that choice or its covariance. The numerical
+pairing/likelihood is unchanged; originals are retained. No live conductor was launched
+with these settings during review and no uncertainty was inferred from residuals.
+
+Dana's reported lateral play suggests direction/load dependence; it does not
+justify a constant base-angle correction or a numeric backlash likelihood. The
+report retains that observation separately from the existing refit results.

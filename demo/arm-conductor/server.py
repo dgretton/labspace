@@ -210,11 +210,49 @@ def make_server(c, arm, run_dir, *, port=0, live=False):
     return ThreadingHTTPServer(("127.0.0.1", port), H)
 
 
+def load_noise_override(noise, path):
+    """Explicit scalar assumptions only; validate before any worker or listener."""
+    from sequence import read
+
+    value, sha, _ = read(path)
+    keys = {
+        "jitter_scale",
+        "shape_scale",
+        "view_translation_rms_m",
+        "view_rotation_scale",
+        "shared_view_fraction",
+    }
+    if set(value) - (keys | {"_note"}) or not set(value) & keys:
+        raise ValueError("Unknown or empty noise override")
+    if "_note" in value and not isinstance(value["_note"], str):
+        raise TypeError("Noise note must be text")
+    result = {**noise, **{k: v for k, v in value.items() if k in keys}}
+    if set(result) != keys or any(
+        not conductor.finite(v) or v < 0 for v in result.values()
+    ):
+        raise ValueError("Complete finite nonnegative noise settings required")
+    if result["jitter_scale"] <= 0 or not 0 <= result["shared_view_fraction"] <= 1:
+        raise ValueError("Positive jitter and shared fraction in [0,1] required")
+    if not all(np.isfinite(v * v) for v in result.values()):
+        raise ValueError("Noise scales overflow their covariance")
+    return result, {
+        "sha256": sha,
+        "overrides": {k: value[k] for k in sorted(keys & set(value))},
+        "status": "explicit uncalibrated noise assumptions; covariance is conditional, not physical confidence",
+    }
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--arm-view-run", required=True, type=Path)
     ap.add_argument("--port", type=int, default=18777)
     ap.add_argument("--live", action="store_true")
+    ap.add_argument(
+        "--noise-override",
+        type=Path,
+        default=None,
+        help="Explicit uncalibrated scalar noise assumptions; default model unchanged",
+    )
     ap.add_argument(
         "--mount-correction",
         type=Path,
@@ -241,6 +279,9 @@ def main():
     )
     a = ap.parse_args()
     config, model, template, noise = conductor.nominal(config=a.model_config)
+    if a.noise_override is not None:
+        noise, model["noise_override"] = load_noise_override(noise, a.noise_override)
+        LOG.info("Explicit noise override from %s: %s", a.noise_override, noise)
     if a.mount_correction is not None:
         from sequence import load_mount_correction
 
@@ -269,6 +310,7 @@ def main():
             "live": a.live,
             "arm_view_run": str(a.arm_view_run),
             "model": model,
+            "noise": noise,
             "policy": c.policy,
             "reach": {"A": reach.A.tolist(), "b": reach.b.tolist()}
             if hasattr(reach, "A")
