@@ -30,8 +30,9 @@ def make(tmp_path):
     (tmp_path / "estimates/000001.json").write_text(json.dumps(
         {"format": "labspace-vantage-estimate-v1", "reference": ref, "revision": 3, "rms_m": 0.02,
          "T_quest_vantage": np.eye(4).tolist()}))
+    Td = np.eye(4); Td[:3, :3] = [[0, -1, 0], [1, 0, 0], [0, 0, 1]]  # dock front (+Y) = arm -x (toward the arm)
     (tmp_path / "dock-display.json").write_text(json.dumps(
-        {"transfer_points_vantage_m": {k: v.tolist() for k, v in pts.items()}}))
+        {"transfer_points_vantage_m": {k: v.tolist() for k, v in pts.items()}, "T_vantage_dock_bottom": Td.tolist()}))
     return c, now, pts, model
 
 
@@ -47,8 +48,8 @@ def test_sequence_runs_start_transit_then_steps(tmp_path):
     c.start_sequence(tmp_path)
     p = c.proposal
     assert p["sequence"]["transit_start"] and p["grip_rad"] == sequence.GRIPPER["open"]
-    zmin = np.asarray(c.candidates)[:, 2].min()
-    assert p["xyz_m"][2] <= zmin + 0.01
+    ball = sequence.ball_for_command(p["xyz_m"], model)
+    assert np.allclose(ball, pts["pickup"] + [-0.20, 0, 0.05], atol=1e-5)  # 200 mm out the door, 50 mm up
     sent = []
     press(c, now, sent)
     lengths = []
@@ -111,3 +112,26 @@ def test_sequence_starts_automatically_after_n_moves(tmp_path):
         assert c.sequence is None and c.proposal["why"].startswith("initial")
     press(c, now, sent)
     assert c.sequence is not None and c.proposal["sequence"]["transit_start"]
+
+
+def test_reported_pose_past_shoulder_limit_still_predicts():
+    _, model, template, noise = conductor.nominal()
+    reach = json.load(open(conductor.HERE / "models/easy-zone-20261210.json"))
+    c = conductor.Conductor(model, template, noise, conductor.Reach(reach["A"], reach["b"]),
+                            policy={"initial_xyz": reach["initial_xyz"]})
+    # A point whose IK needs shoulder slightly beyond -90 deg (lean back): limited model refuses, prediction model does not.
+    pm = c._prediction_model()
+    found = None
+    for z in np.linspace(0.30, 0.20, 41):
+        x = np.array([-0.18, 0.31, z])
+        try:
+            generate.inverse(list(x), model["firmware_ik"])
+        except ValueError:
+            try:
+                generate.inverse(list(x), pm["firmware_ik"])
+                found = x
+                break
+            except ValueError:
+                continue
+    assert found is not None
+    assert "shoulder_min_rad" in c.model["firmware_ik"]  # commands still limited

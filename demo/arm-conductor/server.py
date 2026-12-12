@@ -199,6 +199,9 @@ def main():
     if restored:
         LOG.info("Restored %d earlier commands for this run from %s", restored, c.command_log)
         c.log_event({"event": "restored", "count": restored})
+        if a.sequence_after and sum(1 for x in c.commands if x.get("send_ok")) >= a.sequence_after:
+            c._sequence_auto_done = True
+            c.start_sequence(a.arm_view_run)  # restart after the switch: stay in sequence mode
     arm = Arm(a.live, ssh_host=a.roarm_ssh_host)
     stop = threading.Event()
     threading.Thread(

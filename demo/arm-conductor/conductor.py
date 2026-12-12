@@ -173,6 +173,14 @@ class Conductor:
             return False
 
     # ---------------------------------------------------------------- proposals
+    def _prediction_model(self):
+        """The model for PREDICTING where the hand is. Joint limits constrain what may be commanded, not
+        where the arm can be: a reported pose just past the lean-back limit (backlash, firmware report
+        offset) must still be predicted, never fail the whole fit. Base limit kept (it picks the solution)."""
+        m = copy.deepcopy(self.model)
+        m["firmware_ik"].pop("shoulder_min_rad", None)
+        return m
+
     def _expected(self, xyz):
         return pairing.expectation(list(map(float, xyz)), self.model, self.template)
 
@@ -473,7 +481,8 @@ class Conductor:
         with self.lock:
             dock, pts = _seq.load_dock(Path(run_dir))
             grips = (dock.get("transfer_gripper_rad") or _seq.GRIPPER)
-            self.sequence = {"run_dir": str(run_dir), "points_vantage": pts, "grip": {**_seq.GRIPPER, **grips},
+            self.sequence = {"run_dir": str(run_dir), "points_vantage": pts,
+                             "T_vantage_dock": dock["T_vantage_dock_bottom"], "grip": {**_seq.GRIPPER, **grips},
                              "skipped": [], "started_ms": self.clock(),
                              "first_command": len(self.commands)}
             self.log_event({"event": "sequence", "on": True, "run_dir": str(run_dir)})
@@ -527,14 +536,18 @@ class Conductor:
         i = _seq.next_step(cmds, S["skipped"])
         arrived = any(c["sequence"].get("step") is not None for c in cmds)
         if not arrived and not any(c["sequence"].get("transit_start") for c in cmds):
-            # Dana: start low in the easy zone, then drive straight to the dock (stays under the opening's top edge).
-            cand = np.asarray(self.candidates)
-            if not len(cand):
-                return self._sequence_unavailable("sequence: no easy-zone points for the low transit start")
-            low = cand[cand[:, 2] <= cand[:, 2].min() + 0.01]
-            start = low[np.argmin(np.linalg.norm(low - cmd_for["pickup"], axis=1))]
+            # Dana: start low, then drive straight in to the dock under the opening's top edge. "Low" and "out
+            # the door" are measured along the DOCK's axes (the arm base is pitched ~30 deg, so arm z is not up).
+            out, up = self.sequence.get("start_out_m", 0.20), self.sequence.get("start_up_m", 0.05)
+            M = np.linalg.inv(T) @ np.asarray(deck["T_quest_vantage"], float) @ np.asarray(S["T_vantage_dock"], float)
+            ball = tgt["pickup"] + out * (M[:3, :3] @ [0, 1, 0]) + up * (M[:3, :3] @ [0, 0, 1])
+            try:
+                start = _seq.command_for_ball(ball, self.model)
+                generate.inverse(list(start), self.model["firmware_ik"])
+            except ValueError as e:
+                return self._sequence_unavailable(f"sequence: transit start not reachable ({e})")
             return self._sequence_offer(start, self.sequence["grip"]["open"],
-                                        f"transit start: low in the easy zone (z {start[2] * 1000:.0f} mm), gripper open",
+                                        f"transit start: {out * 1000:.0f} mm out the door, {up * 1000:.0f} mm above pickup, gripper open",
                                         {"transit_start": True, "step": None, **info})
         if not arrived:
             # Transit toward the pickup command in growing steps; the last one becomes step 1.
@@ -735,7 +748,7 @@ class Conductor:
             if len(commands) < self.policy["min_commands_for_fit"]:
                 return None
             rows.sort(key=lambda r: r["clocks"]["sample_ms"])
-            pairs, _ = pairing.make_pairs(rows, self.model, self.template, self.noise)
+            pairs, _ = pairing.make_pairs(rows, self._prediction_model(), self.template, self.noise)
             est = alignment.solve_pairs(
                 pairs, max_iterations=self.policy["max_iterations"]
             )
