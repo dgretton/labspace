@@ -11,6 +11,7 @@ import json
 from nestbox.net.substrate import RecordContext
 from nestbox.schema import correspondence as validation
 from nestbox.schema import model_pb2 as pb
+from nestbox.schema import reference_frames
 from nestbox.schema.validation import matrix
 from nestbox.solver.spatial import SpatialGraph
 
@@ -34,6 +35,13 @@ class PointSceneSelection:
             raise ValueError("Explicit bounded spatial definition required")
         identifier(domain)
         identifier(author)
+        self._frame_map = reference_frames.from_definition(definition)
+        if self._frame_map is not None and any(
+            key[1] != target for key, target in self._frame_map.items()
+        ):
+            raise ValueError(
+                "Finite scene requires native frame identities; remapped historical contexts need the continuous-pose profile"
+            )
         graph = SpatialGraph.from_definition(definition)
         try:
             if graph.evidence.domain != domain:
@@ -134,6 +142,12 @@ class PointSceneSelection:
                     if term.id in shared:
                         raise ValueError("Repeated shared error")
                     shared[term.id] = matrix(term.loading).tolist()
+                if (
+                    self._frame_map is not None
+                    and reference_frames.context(observation) not in self._frame_map
+                ):
+                    unsupported.append((key, "unregistered original reference context"))
+                    continue
                 core.submit(
                     {
                         "id": key,

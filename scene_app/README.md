@@ -2,6 +2,51 @@
 
 This is a working application profile for the independent [posterior reconciler](../reconcile/POSTERIOR.md): explicit measurement ingress, durable local history, revisable interpretation, immutable proposal publication, real leased selection, downstream estimation and one continuous desktop/WebXR view. It is separate from the older conservative `SiteRuntime` profile and the historical gate-journal observer. There is no mandatory shape/stillness/fit-consistency gate.
 
+Numerical definitions can now be extended through the existing **Revise the scene
+model** form and protected `/configuration` route. Supply the complete scene,
+matching geometry or null, and optional complete `definition` JSON plus
+`expected_definition_sha256`. The initial application binding stays fixed; the
+active configuration reports the new definition hash. An extension adds frames
+and exact recorded-context bindings, with at most128 total numerical frames and
+128 context bindings. Existing frame definitions/initial guesses, landmarks,
+fixed/estimated choices, gauge, epoch, model ID, calibrations and process assumptions
+must remain unchanged. Existing context bindings cannot be removed or rebound.
+Introducing or extending a closed table must cover then-available original
+contexts using previous numerical frames; this check uses source identities, never
+fits or posterior scores. Later unregistered originals may wait without blocking
+other supported data.
+No automatic frame allocation, identity pose prior or geometry migration occurs.
+
+The complete extension and scene revision are one durable journal event before
+acknowledgement. Exact manual retry recovers the original acknowledgement after a
+lost response, later revision or restart. Restart still uses the INITIAL files and
+same owned directory. All originals and old claims remain; the policy creates new
+claims for the active definition and leased selection publishes usable subsets
+while others wait. Calculation state is cleared on revision; availability backoff,
+read history, leases and permission refusal latches survive. Existing32-revision,
+64MiB journal,6MiB complete request and2MiB individual file bounds still apply.
+
+Nestbox's private `nestbox.spatial-definition/v5` adds a closed `reference_frames`
+table. Each row has `origin`, `native_frame`, `session`, `reference`, `generation`
+and target `frame`; exact contexts map to distinct declared frames. Capture shows
+its source-qualified recorded context, including acquisition/session, before any
+sample. With a v5 table, browser Start and server ingress require that exact
+context to be registered to its native frame first. Reset requires a fresh frame
+and explicit extension; loaded profiles can supply that frame. Capture remains
+stopped after application and never retries automatically. A pending old sample
+still retains its original context and can be retried exactly against its retained
+registration. Files/profiles are caller-owned; none are installed automatically.
+
+The generic join can also resolve historical observations that reused a native
+frame name, without rewriting original bytes. **The current finite scene policy
+does not yet consume such remappings**: it explicitly refuses nonidentity frame
+bindings. Its finite rotations, translation priors and normalized alternative
+probabilities remain unchanged. General arbitrary-reset recovery in this app still
+needs the explicit continuous-pose policy and spatial presentation; direction
+measurements remain separate pending work. Definition extension is the durable
+foundation for that work, not a claim of measured registration or completed reset
+recovery. The demo's separately delivered joint recovery is unchanged.
+
 The supported model is still the explicitly configured finite [point scene](../reconcile_plugins/point_scene.py). This is an integration of that model, not automatic discovery of every lab condition or a calibrated live hand sensor model. It does not infer absence, contact, dropout, physical frame continuity, or sensor noise. No device is captured or controlled by starting the application or opening its view.
 
 ## Start and resume

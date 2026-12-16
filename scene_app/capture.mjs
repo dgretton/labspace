@@ -41,6 +41,7 @@ export class HandCapture {
   if(this.busy||this.pending)throw Error('Resolve the pending sample before starting again');
   this.active=true;this.count=0;this.started=now;this.next=now;this.source=null;this.notice='Collecting original left-hand poses';this.changed();
  }
+ recordedContext(){return this.context&&this.profile&&this.binding?{origin:this.binding.origin,native_frame:this.profile.frame,session:this.acquisition,reference:this.context.reference,generation:this.context.generation}:null;}
  descriptor(){return this.context&&this.profile?{frame:this.profile.frame,...this.context,group:this.profile.group,clock:this.clock}:null;}
  descriptors(){
   if(!this.context||!this.profiles.length)return null;

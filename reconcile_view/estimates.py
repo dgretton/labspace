@@ -23,6 +23,14 @@ class EstimateInspection:
     def discard_calculation(self):
         self._estimate = self._computed_at = None
 
+    def replace_definition(self, definition):
+        """Discard an incompatible calculation, preserving availability backoff."""
+        if type(definition) is not bytes or not 0 < len(definition) <= 2 * 1024 * 1024:
+            raise ValueError("Explicit nonempty definition, at most 2 MiB, required")
+        self._definition = definition
+        self._hash = hashlib.sha256(definition).hexdigest()
+        self.discard_calculation()
+
     def clear(self):
         self.discard_calculation()
         self._next, self._delay = 0.0, 1.0

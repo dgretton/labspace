@@ -2,9 +2,10 @@ const hash=x=>typeof x==='string'&&/^[0-9a-f]{64}$/.test(x);
 export class SceneView {
   constructor(){this.value=null;this.received=null;this.binding=null;this.error='';this.transit=0;this.configuration=null;}
   checkConfiguration(c){
-    if(!c||Object.keys(c).sort().join(',')!=='operation_id,revision,revision_sha256,scene_sha256'||!Number.isInteger(c.revision)||c.revision<0||c.revision>32||!hash(c.scene_sha256)||!hash(c.revision_sha256)||(c.revision===0?c.operation_id!==null:typeof c.operation_id!=='string'))throw Error('Malformed scene revision');
+    if(!c||!['operation_id,revision,revision_sha256,scene_sha256','definition_sha256,operation_id,revision,revision_sha256,scene_sha256'].includes(Object.keys(c).sort().join(','))||(Object.hasOwn(c,'definition_sha256')&&!hash(c.definition_sha256))||!Number.isInteger(c.revision)||c.revision<0||c.revision>32||!hash(c.scene_sha256)||!hash(c.revision_sha256)||(c.revision===0?c.operation_id!==null:typeof c.operation_id!=='string'))throw Error('Malformed scene revision');
     const old=this.configuration;
-    if(old&&(c.revision<old.revision||(c.revision===old.revision&&['scene_sha256','revision_sha256','operation_id'].some(k=>c[k]!==old[k]))))throw Error('Scene revision history changed; reopen page');
+    if(old?.definition_sha256&&!c.definition_sha256)throw Error('Numerical definition history disappeared');
+    if(old&&(c.revision<old.revision||(c.revision===old.revision&&['scene_sha256','revision_sha256','operation_id','definition_sha256'].some(k=>c[k]!==old[k]))))throw Error('Scene revision history changed; reopen page');
   }
   expectConfiguration(ack){const c=Object.fromEntries(Object.entries(ack).filter(([k])=>k!=='accepted'));if(this.configuration&&c.revision<this.configuration.revision)return;this.checkConfiguration(c);this.configuration=structuredClone(c);this.fail('Scene revision accepted; awaiting current state');}
   accept(value,now,duration=0){
@@ -13,6 +14,8 @@ export class SceneView {
     const binding=JSON.stringify(b);if(this.binding&&binding!==this.binding)throw Error('Application binding changed; reopen page');
     this.checkConfiguration(value.configuration);
     if(value.configuration.revision===0&&value.configuration.scene_sha256!==b.scene_sha256)throw Error('Initial scene differs');
+    const registered=value.registered_references;
+    if(registered!==undefined&&registered!==null){if(!Array.isArray(registered)||registered.length<1||registered.length>128||registered.some(r=>!r||Object.keys(r).sort().join(',')!=='frame,generation,native_frame,origin,reference,session'||['frame','native_frame','origin','reference'].some(k=>typeof r[k]!=='string'||!r[k])||typeof r.session!=='string'||!Number.isSafeInteger(r.generation)||r.generation<0)||new Set(registered.map(r=>r.frame)).size!==registered.length)throw Error('Malformed recorded-context registrations');}
     if(p){
       if(!hash(p.basis_sha256)||p.model_sha256!==value.configuration.scene_sha256||!['local-only','local-and-authorized'].includes(p.evidence_scope)||!p.probabilities||!p.interpretation||!Array.isArray(p.waiting)||!Array.isArray(p.tied))throw Error('Malformed posterior');
       const entries=Object.entries(p.probabilities);
@@ -32,7 +35,7 @@ export class SceneView {
     if(s?.state==='available'&&(!p||s.basis_sha256!==p.basis_sha256||!Array.isArray(s.contexts)||s.contexts.length>128||s.contexts.some(c=>!hash(c.key)||typeof c.frame!=='string'||typeof c.reference!=='string'||!Number.isInteger(c.generation)||c.generation<0||!Number.isInteger(c.count)||c.count<0)||(s.geometry_sha256!==null&&!hash(s.geometry_sha256))))throw Error('Malformed spatial context');
     if(value.state==='refused'&&(p!==null||value.calculation!==null))throw Error('Refused application retained details');
     const c=value.calculation;
-    if(c?.delivery==='available'&&(!value.inputs.snapshot_current||c.definition_sha256!==b.definition_sha256||c.snapshot?.input_sha256!==value.inputs.snapshot?.content_sha256))throw Error('Calculation input binding differs');
+    if(c?.delivery==='available'&&(!value.inputs.snapshot_current||c.definition_sha256!==(value.configuration.definition_sha256??b.definition_sha256)||c.snapshot?.input_sha256!==value.inputs.snapshot?.content_sha256))throw Error('Calculation input binding differs');
     this.binding=binding;this.configuration=structuredClone(value.configuration);this.value=structuredClone(value);this.received=now;this.transit=Math.max(0,duration)/1000;this.error='';
   }
   fail(reason){this.error=String(reason);this.value=null;}

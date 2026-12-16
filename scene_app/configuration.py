@@ -3,6 +3,10 @@
 import hashlib
 import json
 
+from nestbox.schema import model_pb2 as pb
+from nestbox.schema.reference_frames import FIELDS, context, from_definition
+from nestbox.solver.spatial import SpatialGraph
+
 from reconcile.core import canonical, identifier
 
 MAX_REVISIONS = 32
@@ -19,7 +23,8 @@ def request(value):
     if len(raw) > MAX_REVISION_BYTES:
         raise ValueError("Scene revision exceeds 6 MiB")
     value = json.loads(raw)
-    if set(value) != {"operation_id", "expected_scene_sha256", "scene", "geometry"}:
+    base = {"operation_id", "expected_scene_sha256", "scene", "geometry"}
+    if set(value) not in (base, base | {"definition", "expected_definition_sha256"}):
         raise ValueError("Exact scene revision declaration required")
     identifier(value["operation_id"])
     expected = value["expected_scene_sha256"]
@@ -31,7 +36,84 @@ def request(value):
         or len(canonical(value["scene"])) > 2 * 1024 * 1024
     ):
         raise ValueError("Exact current hash and bounded explicit scene required")
+    if "definition" in value:
+        expected = value["expected_definition_sha256"]
+        if (
+            not isinstance(value["definition"], dict)
+            or len(canonical(value["definition"])) > 2 * 1024 * 1024
+            or not isinstance(expected, str)
+            or len(expected) != 64
+            or any(c not in "0123456789abcdef" for c in expected)
+        ):
+            raise ValueError(
+                "Bounded complete definition and exact current hash required"
+            )
     return value
+
+
+def extend_definition(previous, value):
+    """Append pose variables/context bindings, without revising old model assumptions."""
+    if "definition" not in value:
+        return previous
+    if hashlib.sha256(previous).hexdigest() != value["expected_definition_sha256"]:
+        raise ValueError("Numerical definition revision basis changed")
+    current, proposed = json.loads(previous), value["definition"]
+    raw = canonical(proposed)
+    graph = SpatialGraph.from_definition(raw)
+    graph.seal_private_history()
+    excluded = {"format", "frames", "reference_frames"}
+    if {k: v for k, v in current.items() if k not in excluded} != {
+        k: v for k, v in proposed.items() if k not in excluded
+    }:
+        raise ValueError(
+            "Definition extension must preserve all existing model assumptions"
+        )
+    if proposed["format"] not in (current["format"], "nestbox.spatial-definition/v5"):
+        raise ValueError("Definition extension cannot downgrade the format")
+
+    def frames(document):
+        return {
+            pb.Frame.FromString(bytes.fromhex(row["definition"])).id: row
+            for row in document["frames"]
+        }
+
+    old, new = frames(current), frames(proposed)
+    if len(new) > 128 or any(new.get(k) != v for k, v in old.items()):
+        raise ValueError(
+            "Extension requires unchanged old frames and at most 128 total frames"
+        )
+
+    def bindings(document):
+        return {
+            tuple(row[k] for k in FIELDS): row
+            for row in document.get("reference_frames", [])
+        }
+
+    old_bindings, new_bindings = bindings(current), bindings(proposed)
+    if any(new_bindings.get(k) != v for k, v in old_bindings.items()):
+        raise ValueError("Recorded-context bindings cannot be removed or rebound")
+    return raw
+
+
+def reference_coverage(previous, proposed, originals):
+    """A newly closed table must account for then-available old frame contexts.
+
+    Check original identities, never posterior eligibility or fitted agreement.
+    Later unregistered arrivals may still wait; this is not a past-time replay test.
+    """
+    mapping = from_definition(proposed)
+    if mapping is None or previous == proposed:
+        return
+    frames = {
+        pb.Frame.FromString(bytes.fromhex(row["definition"])).id
+        for row in json.loads(previous)["frames"]
+    }
+    for raw in originals:
+        original = pb.Observation.FromString(raw)
+        if original.native_frame in frames and context(original) not in mapping:
+            raise ValueError(
+                "Extension omits a then-available original reference context"
+            )
 
 
 def initial(binding):
@@ -56,6 +138,10 @@ def event(value, current):
         "previous_revision_sha256": current["revision_sha256"],
         "scene_sha256": digest(value["scene"]),
     }
+    if "definition" in value:
+        result["definition_sha256"] = digest(value["definition"])
+    elif "definition_sha256" in current:
+        result["definition_sha256"] = current["definition_sha256"]
     result["revision_sha256"] = digest(result)
     return result
 
@@ -67,4 +153,9 @@ def receipt(record):
         "revision": record["revision"],
         "scene_sha256": record["scene_sha256"],
         "revision_sha256": record["revision_sha256"],
+        **(
+            {"definition_sha256": record["definition_sha256"]}
+            if "definition_sha256" in record
+            else {}
+        ),
     }

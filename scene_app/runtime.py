@@ -141,8 +141,10 @@ class SceneRuntime:
                     raise ValueError("Scene revision history changed")
                 if value["operation_id"] in self._revision_receipts:
                     raise ValueError("Repeated revision operation in history")
-                model, policy, geometry = self._build_configuration(value)
+                model, policy, geometry, definition = self._build_configuration(value)
                 self._model, self._policy, self._geometry = model, policy, geometry
+                self._definition = definition
+                self._estimate.replace_definition(definition)
                 self._remember_revision(record)
             # Reconstruct from the originals, never saved beliefs or old claims.
             self._policy.prepare(EMPTY, local_observations=self._outbox.observations())
@@ -175,6 +177,7 @@ class SceneRuntime:
     def ingest_webxr(self, raw):
         """Explicit foreground capture through the existing owned durable queue."""
         from nestbox.schema import model_pb2 as pb
+        from nestbox.schema import reference_frames
 
         from observation_ingest.webxr import observation
 
@@ -191,6 +194,14 @@ class SceneRuntime:
             if value.native_frame not in frames:
                 raise ValueError(
                     "Collector frame must already exist in the numerical definition"
+                )
+            mapping = reference_frames.from_definition(self._definition)
+            if (
+                mapping is not None
+                and mapping.get(reference_frames.context(value)) != value.native_frame
+            ):
+                raise ValueError(
+                    "Collector context must be registered before emitting originals"
                 )
             added, value = self._outbox.ingest_webxr(raw)
             return {
@@ -248,12 +259,13 @@ class SceneRuntime:
         }
 
     def _build_configuration(self, value):
+        definition = configuration.extend_definition(self._definition, value)
         model = PointSceneModel(value["scene"])
         policy = PointSceneSelection(
-            model, self._definition, domain=self._scope, author=self._origin
+            model, definition, domain=self._scope, author=self._origin
         )
-        geometry = geometry_config(value["geometry"], value["scene"], self._definition)
-        return model, policy, geometry
+        geometry = geometry_config(value["geometry"], value["scene"], definition)
+        return model, policy, geometry, definition
 
     def _remember_revision(self, record):
         ack = configuration.receipt(record)
@@ -279,7 +291,7 @@ class SceneRuntime:
             revision, review = prepare_capture_scene(
                 self._model.definition, self._geometry, self._configuration, value
             )
-            _, policy, _ = self._build_configuration(revision)
+            _, policy, _, _ = self._build_configuration(revision)
             current = self._reader.current_inputs() if not self._blocked else None
             if not self._blocked and self._reader.status()["delivery"] == "stale":
                 raise ValueError(
@@ -329,16 +341,23 @@ class SceneRuntime:
                     raise ValueError("Revision operation ID reused with changed data")
                 return json.loads(canonical(old[1]))
             record = configuration.event(value, self._configuration)
-            model, policy, geometry = self._build_configuration(value)
+            model, policy, geometry, definition = self._build_configuration(value)
             local = self._outbox.observations()
             current = self._reader.current_inputs() if not self._blocked else None
             inputs = current if current is not None else EMPTY
+            configuration.reference_coverage(
+                self._definition,
+                definition,
+                (*local, *(r.data for r in inputs.observations)),
+            )
             prepared = policy.prepare(inputs, local_observations=local)
             if current is not None and self._reader.current_inputs() is None:
                 raise ValueError("Authorized inputs aged while checking scene revision")
             try:
                 self._journal.append(record)  # Durable before acknowledgement/use.
                 self._model, self._policy, self._geometry = model, policy, geometry
+                self._definition = definition
+                self._estimate.replace_definition(definition)
                 self._remember_revision(record)
                 # Selection always re-derives using the supplied policy. Preserve
                 # its input history, leases and failure backoff across revisions.
@@ -448,6 +467,9 @@ class SceneRuntime:
                     "format": "labspace-scene-state-v1",
                     "binding": dict(self._binding),
                     "configuration": dict(self._configuration),
+                    "registered_references": json.loads(self._definition).get(
+                        "reference_frames"
+                    ),
                     "state": self._state,
                     "reason": self._reason,
                     "posterior": posterior,
