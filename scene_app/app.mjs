@@ -123,7 +123,7 @@ $('applyRevision').onclick=async()=>{
 };
 $('retryRevision').onclick=()=>submitRevision();
 $('clearRevision').onclick=()=>{if(revisionBusy)return;pendingRevision=null;revisionActivity(false);$('revisionAck').textContent='Retry cleared locally; any accepted revision remains. Check current scene revision before submitting another.';};
-function setupDescriptor(){return $('captureSceneAll').checked?capture.descriptors():capture.descriptor();}
+function setupDescriptor(){return $('captureSceneKnown').checked?capture.setupDescriptors($('captureSceneAll').checked,$('captureSceneAxis').checked):$('captureSceneAll').checked?capture.descriptors():capture.descriptor();}
 function setupAvailable(){return state.current(performance.now())&&!captureLoadBusy&&!capture.active&&!capture.axisArmed&&!capture.busy&&!capture.pending&&!revisionBusy&&!pendingRevision;}
 function renderCaptureSetup(){
  const valid=captureSetup.preview&&captureSetup.matches(setupDescriptor(),state.value?.configuration,ref);
@@ -131,11 +131,12 @@ function renderCaptureSetup(){
  $('prepareCaptureScene').disabled=setupBusy||!setupAvailable()||!setupDescriptor();
  $('applyCaptureScene').disabled=setupBusy||!setupAvailable()||!valid;
  $('exportCaptureScene').disabled=!valid;
- $('captureSceneAll').disabled=setupBusy||!setupAvailable();
+ for(const id of ['captureSceneAll','captureSceneKnown','captureSceneAxis'])$(id).disabled=setupBusy||!setupAvailable();
+ $('captureSceneAxis').disabled||=!$('captureSceneKnown').checked;
  $('captureSceneFile').disabled=setupBusy||revisionBusy||!!pendingRevision;
 }
 $('captureSceneFile').onchange=()=>{if(setupBusy||revisionBusy||pendingRevision)return;captureSetup.clear();$('captureSceneReview').textContent='';$('captureSceneStatus').textContent='Declaration changed; prepare again.';renderCaptureSetup();};
-$('captureSceneAll').onchange=()=>{captureSetup.clear();$('captureSceneReview').textContent='';$('captureSceneStatus').textContent='Setup scope changed; load its complete declaration and prepare again.';clearAim();renderCaptureSetup();};
+for(const id of ['captureSceneAll','captureSceneKnown','captureSceneAxis'])$(id).onchange=()=>{captureSetup.clear();$('captureSceneReview').textContent='';$('captureSceneStatus').textContent='Setup scope changed; load its complete declaration and prepare again.';clearAim();renderCaptureSetup();};
 $('prepareCaptureScene').onclick=async()=>{
  if(setupBusy||!setupAvailable())return;
  setupBusy=true;captureSetup.clear();$('captureSceneReview').textContent='';renderCapture();
@@ -143,12 +144,12 @@ $('prepareCaptureScene').onclick=async()=>{
   const descriptor=setupDescriptor(),configuration=state.value.configuration,reference=ref;
   const bytes=await fileBytes('captureSceneFile',2*1024*1024);
   if(!setupAvailable()||reference!==ref||JSON.stringify(descriptor)!==JSON.stringify(setupDescriptor())||JSON.stringify(configuration)!==JSON.stringify(state.value.configuration))throw Error('Reference or model changed while loading; prepare again');
-  const raw=captureSetup.begin(descriptor,configuration,reference,JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)),crypto.randomUUID()),began=performance.now();
+  const raw=captureSetup.begin(descriptor,configuration,reference,JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)),crypto.randomUUID(),$('captureSceneKnown').checked?(configuration.definition_sha256??state.value.binding.definition_sha256):null,$('captureSceneKnown').checked?state.value.registered_references:null),began=performance.now();
   const value=await send('/capture-scene',raw,'application/json');
   if(!setupAvailable())throw Error('Application or capture changed while preparing');
   captureSetup.accept(value,setupDescriptor(),state.value.configuration,ref,performance.now()-began);
   $('captureSceneReview').textContent=JSON.stringify(value.review,null,2);
-  $('captureSceneStatus').textContent='Prepared only. Review the supplied priors, then apply or export the complete revision. Validation is repeated on application.';
+  $('captureSceneStatus').textContent='Prepared only. Review the explicit declarations, then apply or export the complete revision. Validation is repeated on application.';
  }catch(e){captureSetup.clear();$('captureSceneStatus').textContent=e.message;}
  finally{setupBusy=false;renderCapture();}
 };

@@ -1,0 +1,26 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+import {HandCapture,JOINTS} from './capture.mjs';
+import {CaptureSetup} from './capture_setup.mjs';
+const input=process.argv[2]?JSON.parse(await fs.readFile(process.argv[2],'utf8')):{origin:'synthetic-owner',scope:'synthetic-domain',points:JOINTS.map((_,i)=>[i*.01,(i%3)*.02,(i%5)*.03])};
+const hand={frame:'capture/new',group:'capture-hand',interval_ms:500,maximum_samples:1,maximum_seconds:10,uncertainty:{model_id:input.model_id??'synthetic193',complete:true,conditions:'SYNTHETIC TEST ONLY; no installed live noise',joints:Object.fromEntries(JOINTS.map(n=>[n,{covariance_m2:[[.0001,0,0],[0,.0001,0],[0,0,.0001]],shared:[]}]))}};
+const axis={format:'labspace-reference-axis-profile-v1',frame:'capture/new',group:'axis',slot:'up',uncertainty:{model_id:input.model_id??'synthetic193',complete:true,conditions:'SYNTHETIC TEST ONLY; reference convention is not calibrated gravity',tangent_basis:[[1,0],[0,0],[0,1]],covariance_rad2:[[.001,0],[0,.001]],shared:[]}};
+const requests=[];
+const c=new HandCapture(async(path,raw)=>{assert.equal(path,'/xr-observations');requests.push(raw);const r=JSON.parse(raw);return {accepted:true,added:true,sha256:createHash('sha256').update(raw).digest('hex'),id:'synthetic-ack',frame:r.profile.frame,group:r.profile.group,reference:r.sample.reference,generation:r.sample.generation,native_time_ns:'1000000'};});
+c.configure(hand,input);c.configureAxis(axis,input);assert.equal(c.setupDescriptors(false,true),null);
+const ref={},session={visibilityState:'visible',inputSources:[{handedness:'left',hand:new Map(JOINTS.map(n=>[n,n])),profiles:['synthetic']} ]};c.open(session,ref,'local-floor');
+const ds=c.setupDescriptors(false,true);assert.equal(ds.length,2);assert.deepEqual(ds[0].slots,JOINTS);assert.deepEqual(ds[1].slots,['up']);assert.equal(ds[0].reference,ds[1].reference);assert.equal(ds[0].session,ds[1].session);assert.equal(ds[0].native_frame,ds[1].native_frame);assert.equal(c.active,false);assert.equal(requests.length,0);
+const copy=c.setupDescriptors(false,true);copy[0].slots.pop();assert.equal(c.setupDescriptors(false,true)[0].slots.length,25);
+const config={revision:0,scene_sha256:'a'.repeat(64),revision_sha256:'b'.repeat(64)},hash='c'.repeat(64),declaration={frames:{explicit:true},bindings:{explicit:true}};
+const before=[{origin:input.origin,native_frame:'old/frame',session:'old',reference:'old-ref',generation:0,frame:'old/frame'}],after=[...before,{origin:input.origin,native_frame:ds[0].native_frame,session:ds[0].session,reference:ds[0].reference,generation:ds[0].generation,frame:ds[0].native_frame}];
+const start=()=>{const s=new CaptureSetup();const request=JSON.parse(s.begin(ds,config,ref,declaration,'setup193',hash,before));assert.equal(request.format,'labspace-known-capture-setup-v1');assert.equal(request.expected_definition_sha256,hash);return s;};
+const preview={format:'labspace-capture-scene-preview-v1',configuration:config,request:{operation_id:'setup193',expected_scene_sha256:config.scene_sha256,expected_definition_sha256:hash,definition:{reference_frames:after},scene:{explicit:true},geometry:null},review:{kind:'known-capture',descriptors:ds,declaration,registered_references_before:before,registered_references_after:after}};
+const setup=start();setup.accept(preview,ds,config,ref,2);assert.deepEqual(JSON.parse(setup.request(ds,config,ref).raw),preview.request);
+for(const mutate of [p=>p.request.expected_definition_sha256='d'.repeat(64),p=>delete p.request.definition,p=>p.review.declaration.bindings={},p=>p.review.descriptors[0].session='other',p=>p.review.descriptors[0].slots.pop(),p=>p.review.kind='finite',p=>p.review.descriptors.reverse(),p=>p.request.definition.reference_frames.pop(),p=>p.request.definition.reference_frames[1].frame='wrong',p=>p.review.registered_references_before[0].session='changed',p=>p.review.registered_references_after.push(p.review.registered_references_after[0])]){const p=structuredClone(preview);mutate(p);assert.throws(()=>start().accept(p,ds,config,ref,1));}
+assert.throws(()=>start().accept(preview,ds,config,ref,5001));assert.throws(()=>setup.request(ds,config,{}));
+const frame={session,getJointPose(name){const p=input.points[JOINTS.indexOf(name)];return {emulatedPosition:false,radius:.01,transform:{position:{x:p[0],y:p[1],z:p[2]},orientation:{x:0,y:0,z:0,w:1}}};}};
+c.sample(frame,ref,100,100);assert.equal(requests.length,0);c.start(100);c.sample(frame,ref,100,100);while(c.busy)await new Promise(r=>setTimeout(r,1));c.stop();c.requestAxis();c.sample(frame,ref,101,101);while(c.busy)await new Promise(r=>setTimeout(r,1));assert.equal(requests.length,2);
+c.reset();assert.throws(()=>setup.request(c.setupDescriptors(false,true),config,ref));assert.equal(c.active,false);
+if(process.argv[3])await fs.writeFile(process.argv[3],JSON.stringify({descriptors:ds,hand,axis,requests:requests.map(JSON.parse)},null,2));
+console.log('Known capture descriptors, original identity/slots, no auto capture, exact definition/declaration binding, caller-copy and reset/age refusal PASS');

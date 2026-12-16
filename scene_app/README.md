@@ -70,7 +70,9 @@ origin, native frame, acquisition/session, reference and generation. Reused nati
 names stay exact in originals and resolve only through the explicit table. A new
 collector frame must be registered before capture, using the existing profile and
 complete definition form. The finite-site capture-setup helper remains specific
-to finite site declarations; known-point setup uses the complete configuration.
+to finite site declarations. Known-point and mixed point/direction profiles also
+have an explicit [capture reference setup](#known-correspondence-capture-setup) path;
+the complete configuration form remains available for broader changes.
 
 Known correspondences produce claims immediately, even for a single point or
 while other claims are undelivered. Claim eligibility never runs or reads a pose
@@ -1032,6 +1034,84 @@ later Front-to-Rear revision, reverse-arrival equivalence, original/history
 preservation, outage/restart and exact lost-ack recovery. Browser/shared-renderer
 checks use those real HTTP replies and synthetic reference objects; no headset or
 physical capture is exercised.
+
+## Known-correspondence capture setup
+
+For `labspace-known-point-scene-v1` or `labspace-known-spatial-scene-v1`, the existing
+**Set up this capture reference** panel can prepare registration of a new foreground
+reference and its declared slots. Load explicit capture profiles with the intended
+new native/numerical frame name, open XR, check **Prepare a known-correspondence
+reference**, and choose the current hand placement or **all loaded capture placements**.
+Optionally include the loaded reference-axis profile. Axis-only setup works without a
+hand profile. Opening XR or preparing a model emits no measurements.
+
+Supply one declaration with exactly `frames` and `bindings`:
+
+```text
+frames:
+  each NEW frame named by the requested profiles:
+    owner: explicit frame owner ID
+    initial: explicit proper 4-by-4 T_gauge_frame numerical seed
+bindings:
+  each requested group:
+    every requested original slot: existing numerical feature ID
+```
+
+The matrix maps that frame into the numerical definition's gauge. It is an optimizer
+seed, **not a pose prior, measured registration, or identity-continuity assertion**.
+No seed, frame name, correspondence, feature, noise or clock mapping is filled in.
+Existing frames take no replacement seed. After a reset, an old registered numerical
+frame cannot be recycled for the new context; load a profile naming a fresh frame.
+Hand and axis profiles may deliberately name the same new frame; they then share
+one registered pose. Every hand descriptor has all 25 canonical joint slots; an axis
+descriptor has its one supplied slot. Axis setup requires the mixed known-spatial
+scene format. Their feature kinds must match. Features must
+already exist in the definition; adding geometry or a new direction feature uses
+the complete configuration form first. Axis uncertainty remains in its separate
+explicit profile and is checked on original ingress.
+
+Requested slots can add correspondences or repeat identical existing ones. They
+cannot change an old correspondence; use an explicit complete scene revision for
+relabeling. Other groups/slots remain exact. Profiles sharing a frame/group use one
+hand descriptor. Different settings for that pair remain collector settings, not
+new modelled placements. The helper adds no placement discovery or segmentation.
+
+**Prepare** shows the exact source-qualified descriptors, old/new registration
+lists, previous bindings and complete supplied declaration. The browser verifies that the prepared registration table is exactly the current
+table plus the requested contexts, including the actual definition returned for Apply.
+Preparation writes nothing and never invokes a fit. Old frames, initial seeds, feature definitions, fixed/estimated
+choices, original records, claims and model assumptions remain unchanged. Display
+geometry keeps its coordinates and provenance; only scene/definition hash bindings
+change. Validation includes then-available authorized and owned originals, both
+before/after read-age checks, the existing extension rules and known-policy bounds.
+Offline/refused preparation is labelled local-only and does not clear a refusal.
+
+**Apply** submits one ordinary durable configuration revision. Capture remains
+stopped; hand Start and Record reference axis are separate explicit actions. A lost
+acknowledgement retains the exact revision, including its complete definition, for
+manual retry even after a reference reset. Accepted history reconstructs from the
+INITIAL files and same owned directory. Unapplied review is invalidated by mode,
+scope, declaration file, profile settings/selection, actual XR reference object,
+reference generation or model changes. A later arrival is revalidated on Apply.
+There is no auto-retry, auto-capture, saved fit as evidence, or second store/client.
+
+The same `SceneRuntime.prepare_capture_scene` / protected `POST /capture-scene`
+accepts `labspace-known-capture-setup-v1` with exactly `operation_id`,
+`expected_scene_sha256`, `expected_definition_sha256`, `descriptors`, `declaration`
+and `format`. Each descriptor contains `origin`, `native_frame`, `session`,
+`reference`, `generation`, `group`, `clock`, `kind` (`hand` or `reference-axis`) and
+ordered `slots`. All use the application's origin and same actual acquisition,
+reference, generation and native clock. Preparation returns the existing preview
+format with an ordinary complete revision request; it does not create an evidence
+record from the descriptor or assert that its clock is mapped.
+
+At most eight distinct hand frame/group pairs and one axis descriptor may be prepared
+at once. The resulting known profile retains at most 16 registered contexts; all
+other feature/evidence/definition/revision bounds still apply. Preparation request
+and complete preview each remain at most 2 MiB; oversized responses refuse without
+truncation. Validation can block the single owner; a client timeout does not cancel
+server work. Review/export copies live only in browser memory until retained by the
+caller. Existing exact-retry and owned-history duties still apply.
 
 ## Shared template alternatives
 

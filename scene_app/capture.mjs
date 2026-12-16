@@ -48,6 +48,14 @@ export class HandCapture {
   if(!this.context||!this.profiles.length)return null;
   const seen=new Set();return this.profiles.flatMap(({profile})=>{const key=JSON.stringify([profile.frame,profile.group]);if(seen.has(key))return [];seen.add(key);return [{frame:profile.frame,...this.context,group:profile.group,clock:this.clock}];});
  }
+ setupDescriptors(all=false,includeAxis=false){
+  if(!this.context||!this.binding||!this.referenceSpace)return null;
+  const profiles=all?this.profiles.map(p=>p.profile):this.profile?[this.profile]:[],seen=new Set(),result=[];
+  const add=(profile,kind,slots)=>{const key=JSON.stringify([profile.frame,profile.group,kind]);if(seen.has(key))return;seen.add(key);result.push({origin:this.binding.origin,native_frame:profile.frame,session:this.acquisition,...this.context,group:profile.group,clock:this.clock,kind,slots});};
+  for(const profile of profiles)add(profile,'hand',[...JOINTS]);
+  if(includeAxis){if(!this.axisProfile)return null;add(this.axisProfile,'reference-axis',[this.axisProfile.slot]);}
+  return result.length?result:null;
+ }
  matches(context,referenceSpace){const d=this.descriptor();return !!d&&this.referenceSpace===referenceSpace&&this.session?.visibilityState==='visible'&&context?.frame===d.frame&&context.reference===d.reference&&context.generation===d.generation&&(context.origin===undefined||(context.origin===this.recordedContext().origin&&context.acquisition===this.acquisition));}
  configureAxis(profile,binding){this.mutable();const validated=validateAxis(profile);if(!binding?.origin||!binding.scope)throw Error('Current application binding required');this.axisProfile=validated;this.binding={origin:binding.origin,scope:binding.scope};this.notice='Reference-axis profile loaded; record explicitly once per context/model. Not calibrated gravity.';this.changed();}
  axisContext(){return axisContext(this);}

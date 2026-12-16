@@ -8,7 +8,8 @@ import {SpatialView,geometry,displayedOriginals} from './spatial.mjs';
 import {HandCapture} from './capture.mjs';
 const revisionReplies=JSON.parse(await fs.readFile(process.argv[2],'utf8'));
 const axisReplies=process.argv[3]?JSON.parse(await fs.readFile(process.argv[3],'utf8')):null;
-const replies={first:revisionReplies.state},setupReplies={},allSpatial=[...revisionReplies.allSpatial,...(axisReplies?.allSpatial??[])];
+const knownSetupReplies=process.argv[4]?JSON.parse(await fs.readFile(process.argv[4],'utf8')):null;
+const replies={first:revisionReplies.state},setupReplies={},allSpatial=[...revisionReplies.allSpatial,...(axisReplies?.allSpatial??[]),...(knownSetupReplies?.allSpatial??[])];
 const pause=()=>new Promise(resolve=>setTimeout(resolve,10));
 async function fixture(initial=replies.first,uuids=[],setupMode=false){
  const setupData=typeof setupMode==='object'?setupMode:setupReplies;
@@ -68,4 +69,27 @@ if(axisReplies){
  assert.ok(live.nodes.directionDetails.textContent.includes('covariance_rad2'));
  live.setReply(axisReplies.states.denied);await live.timers.at(-1).f();assert.equal(live.nodes.directionDetails.textContent,'No current authorized direction view');assert.equal(live.nodes.axisRecord.disabled,true);
  console.log('Actual app/shared renderer direction HTTP: original charts/uncertainty, malformed/aged/refused clearing, explicit desktop/XR control, no auto capture, exact unknown retry after reset PASS');
+}
+
+if(knownSetupReplies){
+ const data=knownSetupReplies,sample=data.browser.requests[0].sample;
+ async function opened(){
+  const live=await fixture(data.before,[sample.session,sample.clock.slice('xr-display-'.length),sample.reference,...Array(8).fill(data.proposal.operation_id)],data);
+  const file=(node,value)=>{const bytes=new TextEncoder().encode(JSON.stringify(value));node.files=[{size:bytes.length,arrayBuffer:async()=>bytes.buffer}];};
+  file(live.nodes.captureProfile,data.browser.hand);await live.nodes.captureLoad.onclick();file(live.nodes.axisProfile,data.browser.axis);await live.nodes.axisLoad.onclick();
+  await live.nodes.enter.onclick();assert.equal(live.nodes.captureStart.disabled,true);assert.equal(live.nodes.axisRecord.disabled,true);
+  live.nodes.captureSceneKnown.checked=true;live.nodes.captureSceneKnown.onchange();live.nodes.captureSceneAxis.checked=true;live.nodes.captureSceneAxis.onchange();file(live.nodes.captureSceneFile,data.proposal.declaration);
+  await live.nodes.prepareCaptureScene.onclick();assert.match(live.nodes.captureSceneStatus.textContent,/Prepared only/);assert.equal(live.nodes.applyCaptureScene.disabled,false);
+  assert.equal(live.requests.filter(r=>['/configuration','/xr-observations'].includes(r.path)).length,0);
+  assert.match(live.nodes.captureSceneReview.textContent,/registered_references_before/);assert.match(live.nodes.captureSceneReview.textContent,/numerical seeds/);
+  return live;
+ }
+ const live=await opened();
+ live.nodes.captureSceneAll.checked=true;live.nodes.captureSceneAll.onchange();assert.equal(live.nodes.applyCaptureScene.disabled,true);await live.nodes.prepareCaptureScene.onclick();assert.equal(live.nodes.applyCaptureScene.disabled,false);
+ live.setRevisionLoss(true);await live.nodes.applyCaptureScene.onclick();let posts=live.requests.filter(r=>r.path==='/configuration');assert.equal(posts.length,1);assert.deepEqual(JSON.parse(posts[0].options.body),data.preview.request);assert.match(live.nodes.revisionAck.textContent,/unresolved/);assert.equal(live.nodes.axisLoad.disabled,true);
+ live.resets.reset();await live.nodes.retryRevision.onclick();posts=live.requests.filter(r=>r.path==='/configuration');assert.equal(posts.length,2);assert.equal(posts[1].options.body,posts[0].options.body);assert.equal(live.requests.filter(r=>r.path==='/xr-observations').length,0);
+ live.setReply(data.registered);await live.timers.at(-1).f();assert.equal(live.nodes.captureStart.disabled,true);assert.equal(live.nodes.axisRecord.disabled,true); // Reset after apply needs another explicit new frame.
+ const accepted=await opened();await accepted.nodes.applyCaptureScene.onclick();accepted.setReply(data.registered);await accepted.timers.at(-1).f();assert.equal(accepted.nodes.captureStart.disabled,false);assert.equal(accepted.nodes.axisRecord.disabled,false);assert.equal(accepted.requests.filter(r=>r.path==='/xr-observations').length,0);accepted.frame(200);assert.ok(accepted.painted.includes('Record reference axis'));
+ accepted.nodes.captureSceneKnown.onchange();assert.equal(accepted.nodes.applyCaptureScene.disabled,true);
+ console.log('Actual known setup app HTTP: exact source-qualified descriptors/definition/declaration, hand+axis registration, review without writes, stopped Apply, no automatic sample, scope invalidation, lost-ack/reset/exact retry PASS');
 }

@@ -23,6 +23,8 @@ from reconcile_plugins.selection import SelectionReconciler
 from reconcile_view.estimates import EstimateInspection
 from scene_app import configuration
 from scene_app.capture_setup import prepare as prepare_capture_scene
+from scene_app.known_capture_setup import FORMAT as KNOWN_CAPTURE_FORMAT
+from scene_app.known_capture_setup import prepare as prepare_known_capture
 from scene_app.spatial import contexts, geometry_config, snapshot
 
 EMPTY = CorrespondenceInputs((), (), None)
@@ -336,17 +338,33 @@ class SceneRuntime:
             )
         self._busy = True
         try:
-            revision, review = prepare_capture_scene(
-                self._model.definition, self._geometry, self._configuration, value
-            )
-            _, policy, _, _ = self._build_configuration(revision)
+            if isinstance(value, dict) and value.get("format") == KNOWN_CAPTURE_FORMAT:
+                revision, review = prepare_known_capture(
+                    self._model.definition,
+                    self._geometry,
+                    self._definition,
+                    self._configuration,
+                    value,
+                    origin=self._origin,
+                )
+            else:
+                revision, review = prepare_capture_scene(
+                    self._model.definition, self._geometry, self._configuration, value
+                )
+            _, policy, _, definition = self._build_configuration(revision)
             current = self._reader.current_inputs() if not self._blocked else None
             if not self._blocked and self._reader.status()["delivery"] == "stale":
                 raise ValueError(
                     "Authorized inputs aged before preparing capture scene"
                 )
             inputs = current if current is not None else EMPTY
-            policy.prepare(inputs, local_observations=self._outbox.observations())
+            local = self._outbox.observations()
+            configuration.reference_coverage(
+                self._definition,
+                definition,
+                (*local, *(r.data for r in inputs.observations)),
+            )
+            policy.prepare(inputs, local_observations=local)
             if current is not None and self._reader.current_inputs() is None:
                 raise ValueError("Authorized inputs aged while preparing capture scene")
             review.update(
