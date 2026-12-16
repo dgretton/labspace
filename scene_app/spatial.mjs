@@ -25,6 +25,19 @@ function validatePage(page,features,ids,bindings=null){
  if(!page||!Array.isArray(page.points)||page.points.length>256||!Number.isInteger(page.offset)||page.offset<0||!Number.isInteger(page.total)||page.total!==page.context.count||page.total>10000||page.offset>page.total||(page.offset>0&&page.offset===page.total)||page.points.length!==Math.min(256,page.total-page.offset)||page.next_offset!==(page.offset+page.points.length<page.total?page.offset+page.points.length:null))throw Error('Malformed spatial page');
  for(const r of page.points){if(!r.id||ids.has(r.id)||!finite3(r.point)||(r.predicted!==null&&!finite3(r.predicted))||typeof r.used!=='boolean'||typeof r.clock!=='string'||typeof r.time_ns!=='string'||!Array.isArray(r.sources)||typeof r.entity!=='string'||typeof r.slot!=='string'||(r.used&&(!r.feature||(bindings?bindings[r.entity]?.[r.slot]!==r.feature:!features[r.feature]))))throw Error('Malformed original point');ids.add(r.id);}
 }
+function validateDirections(page,ids,bindings){
+ const rows=page.directions??[],count=page.context?.direction_count??0;
+ if(!Array.isArray(rows)||rows.length!==count||count>128||count<0||(!bindings&&count))throw Error('Direction count differs');
+ const mat=(v,n,m)=>Array.isArray(v)&&v.length===n&&v.every(r=>Array.isArray(r)&&r.length===m&&r.every(Number.isFinite));
+ const positive=c=>{const n=c?.length;if(!Number.isInteger(n)||n<1||n>64||!mat(c,n,n))return false;const a=c.map(r=>[...r]);for(let i=0;i<n;i++){for(let j=0;j<n;j++)if(Math.abs(c[i][j]-c[j][i])>1e-12)return false;if(!(a[i][i]>0))return false;for(let j=i+1;j<n;j++)for(let k=i+1;k<n;k++)a[j][k]-=a[j][i]*a[i][k]/a[i][i];}return true;};
+ for(const r of rows){
+  if(r.kind!=='unit-direction'||typeof r.id!=='string'||!r.id||ids.has(r.id)||!finite3(r.direction)||Math.abs(dot(r.direction,r.direction)-1)>1e-10||!mat(r.tangent_basis,3,2)||!mat(r.covariance_rad2,2,2)||!positive(r.covariance_rad2)||typeof r.time_ns!=='string'||! /^-?\d+$/.test(r.time_ns)||BigInt(r.time_ns)<-(2n**63n)||BigInt(r.time_ns)>=2n**63n||typeof r.clock!=='string'||!r.clock||typeof r.model_id!=='string'||!r.model_id||!Array.isArray(r.sources)||!r.sources.length||r.sources.some(x=>typeof x!=='string'||!x)||new Set(r.sources).size!==r.sources.length||typeof r.used!=='boolean'||typeof r.entity!=='string'||typeof r.slot!=='string'||(r.used&&bindings[r.entity]?.[r.slot]!==r.feature))throw Error('Malformed original direction');
+  for(const k of ['origin','frame','acquisition','reference','generation'])if(r[k]!==page.context[k])throw Error('Direction context differs');
+  for(let i=0;i<2;i++){const a=r.tangent_basis.map(x=>x[i]);if(Math.abs(dot(a,r.direction))>1e-10)throw Error('Direction chart is not tangent');for(let j=0;j<2;j++)if(Math.abs(dot(a,r.tangent_basis.map(x=>x[j]))-(i===j?1:0))>1e-10)throw Error('Direction chart is not orthonormal');}
+  if(!Array.isArray(r.shared)||r.shared.length>16||new Set(r.shared.map(t=>t.id)).size!==r.shared.length||r.shared.some(t=>typeof t.id!=='string'||!t.id||!positive(t.covariance)||!mat(t.loading,2,t.covariance.length)))throw Error('Malformed shared direction uncertainty');
+  ids.add(r.id);
+ }
+}
 export class SpatialView {
  constructor(){this.value=null;this.received=0;this.duration=0;this.error='';this.selected=null;}
  clear(reason=''){this.value=null;this.error=reason;}
@@ -33,10 +46,10 @@ export class SpatialView {
   if(!p||s?.state!=='available'||value?.format!=='labspace-spatial-scene-v1'||JSON.stringify(value.binding)!==JSON.stringify(state.value.binding)||value.basis_sha256!==p.basis_sha256||value.model_sha256!==p.model_sha256||!hash(value.context?.key)||!s.contexts.some(c=>JSON.stringify(c)===JSON.stringify(value.context))||value.geometry_sha256!==s.geometry_sha256||(known?(value.policy!=='known-continuous'||value.condition!=='declared'||value.probability!==null):(!Object.hasOwn(p.probabilities,value.condition)||value.probability!==p.probabilities[value.condition]))||value.best!==p.best)throw Error('Spatial evidence binding differs');
   if(Object.keys(value.features??{}).length>1024||!Array.isArray(value.objects)||value.objects.length>128)throw Error('Malformed spatial bounds');
   if(known){if(!value.pose_status||!(value.pose_status.nullity===null||Number.isInteger(value.pose_status.nullity)&&value.pose_status.nullity>=0&&value.pose_status.nullity<=6)||typeof value.pose_status.state!=='string')throw Error('Malformed observability');if(value.frame_pose){if(value.pose_status.nullity!==0||value.frame_pose.basis!=='joint')throw Error('Underconstrained joint geometry');jointPose(value.frame_pose);}if(value.projection)jointPose(value.projection);}
-  const ids=new Set(),bindings=known?p.interpretation.bindings:null;validatePage(value,value.features,ids,bindings);
+  const ids=new Set(),bindings=known?p.interpretation.bindings:null;validatePage(value,value.features,ids,bindings);validateDirections(value,ids,bindings);
   if(value.overlay!==null&&value.overlay!==undefined){
    if(!value.projection||value.overlay.context?.key===value.context.key||JSON.stringify(value.overlay.context)!==JSON.stringify(value.projection.target))throw Error('Overlay reference differs');
-   validatePage(value.overlay,value.features,ids,bindings);
+   validatePage(value.overlay,value.features,ids,bindings);validateDirections(value.overlay,ids,bindings);
   }
   if(Object.values(value.features).some(v=>!finite3(v)))throw Error('Malformed scene features');
   let count=0;for(const obj of value.objects){if(!obj.id||typeof obj.label!=='string'||typeof obj.provenance!=='string'||!Array.isArray(obj.segments))throw Error('Malformed scene object');count+=obj.segments.length;for(const line of obj.segments)if(!Array.isArray(line)||line.length!==2||!line.every(finite3))throw Error('Malformed object segment');}if(count>4096)throw Error('Object expansion exceeded');

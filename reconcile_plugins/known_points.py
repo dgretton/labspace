@@ -9,6 +9,8 @@ import json
 from reconcile.core import canonical, identifier
 
 FORMAT = "labspace-known-point-scene-v1"
+SPATIAL_FORMAT = "labspace-known-spatial-scene-v1"
+FORMATS = (FORMAT, SPATIAL_FORMAT)
 
 
 class KnownPoints:
@@ -17,7 +19,7 @@ class KnownPoints:
         if len(raw) > 2 * 1024 * 1024:
             raise ValueError("Known-point declaration exceeds 2 MiB")
         value = json.loads(raw)
-        if set(value) != {"format", "id", "bindings"} or value["format"] != FORMAT:
+        if set(value) != {"format", "id", "bindings"} or value["format"] not in FORMATS:
             raise ValueError("Complete known-point declaration required")
         identifier(value["id"])
         bindings = value["bindings"]

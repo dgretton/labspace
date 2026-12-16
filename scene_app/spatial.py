@@ -73,7 +73,10 @@ def frame_key(frame, reference, generation):
 
 
 def contexts(model, posterior):
-    if model.definition.get("format") == "labspace-known-point-scene-v1":
+    if model.definition.get("format") in (
+        "labspace-known-point-scene-v1",
+        "labspace-known-spatial-scene-v1",
+    ):
         from scene_app.known_spatial import contexts as known_contexts
 
         return known_contexts(posterior)
@@ -123,7 +126,10 @@ def snapshot(
     target_offset=None,
 ):
     """Page original points, but condition on ALL supported evidence in the model."""
-    if model.definition.get("format") == "labspace-known-point-scene-v1":
+    if model.definition.get("format") in (
+        "labspace-known-point-scene-v1",
+        "labspace-known-spatial-scene-v1",
+    ):
         from scene_app.known_spatial import snapshot as known_snapshot
 
         return known_snapshot(

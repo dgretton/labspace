@@ -41,8 +41,7 @@ The generic join resolves historical observations that reused a native frame nam
 without rewriting original bytes. The explicit **known-point continuous policy**
 now uses those source-qualified bindings in the running application. The existing
 finite point scene remains supported with its original normalized probabilities;
-it still requires identity native-to-numerical frame bindings. Gravity/direction
-measurements remain pending. The demo's separate joint recovery is unchanged.
+it still requires identity native-to-numerical frame bindings. The explicit mixed known-correspondence profile also supports oriented unit directions, as described below. The demo's separate joint recovery is unchanged.
 
 ## Known correspondences and continuous reset poses
 
@@ -119,8 +118,114 @@ response and authorization limits remain. No pruning or frame recycling. A solve
 can block the single application owner and exceed HTTP deadlines. No heap, latency,
 disk, power-loss, global convergence or physical readiness guarantee is implied.
 This profile does not score arbitrary alternatives; those require a justified
-normalized model such as the existing finite policy. Direction support is separate
-work; no headset gravity, noise or time settings are installed here.
+normalized model such as the existing finite policy. The mixed profile below adds typed directions; no calibrated headset noise or time settings are installed.
+
+## Oriented directions and the reference up axis
+
+Use `labspace-known-spatial-scene-v1` with the same exact `format`, `id`, `bindings`
+shape as the known-point declaration to explicitly bind both point and oriented
+unit-direction slots. Feature kinds come from the complete numerical definition.
+A direction slot cannot bind a point feature or vice versa. The old known-point
+format and finite models retain their original meanings. There are no inferred
+alternative probabilities or fit-based admission tests in this declared policy.
+
+Nestbox spatial-definition/v6 adds `Landmark.UNIT_DIRECTION`, with three unit
+parameters and two estimated tangent degrees of freedom. The shared domain
+vector is estimated unless explicitly fixed; an initial vector is a numerical
+seed, not a gravity prior. A floor/deck is not assumed level. The ordinary durable
+configuration revision can append new direction features and frame/context rows,
+while retaining every old feature, fixed/estimated choice, pose initialization,
+process assumption and original. Only new unit directions are allowed by this
+feature extension; existing geometry cannot be replaced. New claims are projected
+from originals at the new exact definition hash, with partial leased publication.
+Lost acknowledgements, INITIAL-file reconstruction, grant refusal and exact manual
+retry use the existing journal and queue paths.
+
+A typed original direction has a three-component unit value, an explicit3×2
+orthonormal basis tangent at that value, positive2×2 angular covariance in rad²,
+and dimension-correct2×k loadings for each shared source. The shortest S2 logarithm
+in this measured chart is the residual. Opposite directions differ. The antipode
+and its numerical singular neighbourhood refuse instead of choosing a bearing or
+returning zero. A changed basis requires correspondingly transformed covariance
+and shared loadings. Point and direction measurements can share a latent error
+with different row counts, retaining their dependence in the same joint solve.
+This is local nonlinear uncertainty, not a normalized global S2 posterior.
+
+A direction constrains tilt, leaving yaw and translation free. One point plus one
+direction still leaves yaw free. The app reports the resulting nullity and retains
+originals/claims even when full spatial placement is underconstrained. A full labelled
+fiducial can supply the remaining information. No complete-delivery, confidence or
+all-old-sites-superseded barrier is introduced. Original directions are inspected
+under **Original directions in these recordings**, including context, native integer
+time, source IDs, chart/covariance/shared terms and declared correspondence. They
+are not drawn as fake positions or translated points. Both point and direction
+originals condition the same current pose query; existing cross covariance and
+origin-contour semantics remain.
+
+**Record the reference up axis** is an explicit foreground action, also available
+as a shared XR control after loading a profile and registering the exact current
+context. The browser must hold the actual visible `local-floor` reference object.
+It records +Y as a **reference-axis-derived** convention, not raw IMU or calibrated
+gravity. It does not observe whether the deck is level. There is no supplied live
+Quest2/Quest3 noise profile, precision ranking or acquisition-time mapping.
+
+The complete profile has exactly:
+
+```text
+format: labspace-reference-axis-profile-v1
+frame: the registered numerical/native frame
+group: explicit placement/measurement group
+slot: explicit unit-direction slot
+uncertainty:
+  model_id: exact numerical model ID
+  complete: true
+  conditions: explicit nonempty uncertainty/dependency assumptions, including cross-reset dependence
+  tangent_basis: supplied 3x2 orthonormal columns at [0,1,0]
+  covariance_rad2: supplied positive 2x2 angular covariance
+  shared: complete list of {id, covariance, loading}; each loading is 2xk
+```
+
+The indentation above is descriptive; the actual file is JSON. No numerical noise
+values are suggested. Reference conventions provide no calibrated covariance.
+The primary [WebXR specification](https://www.w3.org/TR/2026/CRD-webxr-20261204/)
+defines reference-space conventions, not raw IMU precision or sensor timestamps.
+Cross-reference uncertainty must be declared, including shared loadings where
+appropriate. An explicit empty shared list asserts independence under that model;
+it is not inferred from a reset or two different clocks.
+
+A fresh explicit action records on the next visible XR callback while hand capture
+stays stopped. It reads no hand/device sensor pose. Callback time is retained as
+native **display/declaration time**, not sensor acquisition time. Exact callback,
+performance, time-origin and wallclock values remain in the audit; mapped time is
+absent. The existing local static pose calculation may use it immediately while
+ordinary downstream time-dependent admission waits for a justified mapping.
+
+The action uses the SAME `/xr-observations` endpoint, pending request, atomic owned
+outbox, protected loopback transport and exact manual retry/export/import controls.
+There is no second client, store or automatic sampler. Observation identity is
+stable per origin/acquisition/reference/generation/model. Renaming frame, group or
+slot cannot create another observation of that same constant axis. Source identity
+also remains common across model IDs. Another callback with changed original fields
+refuses; exact request retry deduplicates even after reconstruction. Clearing a local
+retry cannot remove an accepted original. A reset changes the reference and still
+requires explicit frame registration/profile/action; shared cross-reset errors are
+never filled in automatically. Loss/hidden/reset cancels an unsubmitted action;
+unknown submitted outcomes keep the exact original request across resets.
+
+The mixed known profile permits128 total point/direction features,128 direction
+originals across16 registered contexts,16 shared terms per direction,10,000 total
+supported slots,128 shared latent dimensions and64MiB original evidence. Existing
+2MiB profile/request/definition/scene/reply,32 revisions/64MiB journal and point-page
+bounds remain. All direction originals in each displayed context are returned in
+the same bounded current-read spatial reply; oversized replies refuse, without
+thinning inference. Browser validation includes direction counts, unique source
+rows, exact context, unit/basis/covariance/loadings and the existing5-second request
+age. Direction details clear on stale/malformed/refused reads. One owner can block;
+there is no heap/disk/latency/power-loss/global-convergence guarantee.
+
+This completes the requested software direction path. Actual calibrated live
+uncertainty, sensor acquisition-time adapters, device deployment and wearer testing
+remain separate. Gravity is not added to the bounded WebXR demo.
 
 ## Start and resume
 

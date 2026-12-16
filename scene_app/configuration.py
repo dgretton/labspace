@@ -52,7 +52,7 @@ def request(value):
 
 
 def extend_definition(previous, value):
-    """Append pose variables/context bindings, without revising old model assumptions."""
+    """Append poses, context bindings and directions; preserve all old assumptions."""
     if "definition" not in value:
         return previous
     if hashlib.sha256(previous).hexdigest() != value["expected_definition_sha256"]:
@@ -61,15 +61,44 @@ def extend_definition(previous, value):
     raw = canonical(proposed)
     graph = SpatialGraph.from_definition(raw)
     graph.seal_private_history()
-    excluded = {"format", "frames", "reference_frames"}
+    excluded = {"format", "frames", "reference_frames", "landmarks", "fixed_landmarks"}
     if {k: v for k, v in current.items() if k not in excluded} != {
         k: v for k, v in proposed.items() if k not in excluded
     }:
         raise ValueError(
             "Definition extension must preserve all existing model assumptions"
         )
-    if proposed["format"] not in (current["format"], "nestbox.spatial-definition/v5"):
+    allowed_formats = (current["format"], "nestbox.spatial-definition/v6")
+    if current["format"] != "nestbox.spatial-definition/v6":
+        allowed_formats += ("nestbox.spatial-definition/v5",)
+    if proposed["format"] not in allowed_formats:
         raise ValueError("Definition extension cannot downgrade the format")
+
+    def landmarks(document):
+        return {
+            pb.Landmark.FromString(bytes.fromhex(raw)).id: raw
+            for raw in document["landmarks"]
+        }
+
+    old_features, new_features = landmarks(current), landmarks(proposed)
+    old_fixed, new_fixed = (
+        set(current.get("fixed_landmarks", [])),
+        set(proposed.get("fixed_landmarks", [])),
+    )
+    if (
+        (new_features.keys() - old_features.keys() and len(new_features) > 128)
+        or any(new_features.get(k) != v for k, v in old_features.items())
+        or new_fixed & old_features.keys() != old_fixed
+        or any(
+            pb.Landmark.FromString(bytes.fromhex(raw)).kind
+            != pb.Landmark.UNIT_DIRECTION
+            for name, raw in new_features.items()
+            if name not in old_features
+        )
+    ):
+        raise ValueError(
+            "Extension preserves old features/fixed choices and only adds unit directions (128 total)"
+        )
 
     def frames(document):
         return {

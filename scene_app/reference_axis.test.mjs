@@ -1,0 +1,27 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {webcrypto,createHash} from 'node:crypto';
+import {HandCapture} from './capture.mjs';
+import {validateAxis} from './reference_axis.mjs';
+Object.defineProperty(globalThis,'crypto',{value:webcrypto,configurable:true});
+const profile={format:'labspace-reference-axis-profile-v1',frame:'sensor/a',group:'axis',slot:'up',uncertainty:{model_id:'synthetic192',complete:true,conditions:'SYNTHETIC TEST ONLY. Declared common angular error across references; no live calibration.',tangent_basis:[[1,0],[0,0],[0,1]],covariance_rad2:[[.0001,0],[0,.0002]],shared:[{id:'synthetic-cross-reset',covariance:[[.0004,0],[0,.0004]],loading:[[1,0],[0,1]]}]}};
+const requests=[];let lose=true;
+const binding={origin:process.argv[3]??'synthetic-owner',scope:process.argv[4]??'synthetic-domain'};
+const c=new HandCapture(async(path,raw)=>{assert.equal(path,'/xr-observations');requests.push(raw);if(lose)throw Error('lost acknowledgement');const d=JSON.parse(raw);return {accepted:true,added:true,sha256:createHash('sha256').update(raw).digest('hex'),frame:d.profile.frame,group:d.profile.group,reference:d.sample.reference,generation:d.sample.generation,native_time_ns:'42750000',id:'synthetic-ack'};});
+const session={visibilityState:'visible'},ref={};
+const flush=async()=>{for(let i=0;i<10;i++)await new Promise(r=>setImmediate(r));};
+c.configureAxis(profile,binding);c.open(session,ref,'local-floor');assert.equal(requests.length,0);assert.throws(()=>c.start(0),/profile/);
+c.requestAxis();assert.throws(()=>c.configureAxis(profile,binding),/Stop/);c.sample({session},ref,42.75,43);await flush();assert.ok(c.pending);assert.equal(c.active,false);assert.equal(requests.length,1);
+const exact=c.pending.raw;const restore=new HandCapture(()=>{});restore.loadPending(exact);assert.equal(restore.pending.raw,exact);
+c.reset();assert.equal(c.pending.raw,exact);lose=false;await c.retry();assert.equal(requests[1],exact);assert.equal(c.pending,null);
+// Replaying the first live context cannot manufacture an independent observation.
+const first=JSON.parse(exact);c.context={reference:first.sample.reference,generation:first.sample.generation};assert.throws(()=>c.requestAxis(),/already submitted/);
+c.configureAxis({...profile,frame:'sensor/b'},binding);assert.throws(()=>c.requestAxis(),/already submitted/);c.reset();c.configureAxis({...profile,frame:'sensor/b'},binding);c.requestAxis();c.stop('hidden');c.sample({session},ref,44,44);assert.equal(requests.length,2);
+c.requestAxis();c.sample({session},{},44,44);assert.equal(requests.length,2);assert.equal(c.axisArmed,false);
+c.requestAxis();c.sample({session},ref,45,46);await flush();assert.equal(requests.length,3);
+const second=JSON.parse(requests[2]);assert.notEqual(first.sample.reference,second.sample.reference);assert.equal(first.sample.session,second.sample.session);assert.equal(second.profile.frame,'sensor/b');
+assert.deepEqual(first.profile.uncertainty,profile.uncertainty);
+for(const invalid of [{...profile,uncertainty:{}},{...profile,uncertainty:{...profile.uncertainty,covariance_rad2:[[1,2],[2,1]]}},{...profile,uncertainty:{...profile.uncertainty,tangent_basis:[[1,0],[0,1],[0,0]]}}])assert.throws(()=>validateAxis(invalid));
+c.open(session,ref);assert.throws(()=>c.requestAxis(),/local-floor/);assert.equal(c.active,false);
+if(process.argv[2])fs.writeFileSync(process.argv[2],JSON.stringify({first:JSON.parse(exact),second,profile}));
+console.log('Reference-axis sampler: explicit action, original context, one pending request, exact retry/reset, once-only, profile/visibility/refusal PASS');

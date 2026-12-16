@@ -15,6 +15,7 @@ from nestbox.schema.validation import matrix
 from nestbox.solver.spatial import SpatialGraph
 
 from reconcile.core import canonical, identifier
+from reconcile_plugins.known_points import SPATIAL_FORMAT
 from reconcile_plugins.point_scene_selection import PointSceneSelection
 
 
@@ -76,16 +77,25 @@ class KnownPointSelection(PointSceneSelection):
                 for raw in declared["landmarks"]
                 for p in [pb.Landmark.FromString(bytes.fromhex(raw))]
             }
+            mixed = model.definition["format"] == SPATIAL_FORMAT
+            if mixed:
+                self.selection_profile = "known-spatial-selection-v1"
+            allowed = (
+                (pb.Landmark.POINT, pb.Landmark.UNIT_DIRECTION)
+                if mixed
+                else (pb.Landmark.POINT,)
+            )
+            self._feature_kinds = {k: p.kind for k, p in landmarks.items()}
             for slots in model.definition["bindings"].values():
                 for feature in slots.values():
                     p = landmarks.get(feature)
                     if (
                         p is None
-                        or p.kind != pb.Landmark.POINT
+                        or p.kind not in allowed
                         or p.parent_frame != declared["gauge"]
                     ):
                         raise ValueError(
-                            "Known correspondence requires a declared gauge-frame point"
+                            "Known correspondence requires a supported declared gauge-frame feature"
                         )
             frames = [
                 pb.Frame.FromString(bytes.fromhex(f["definition"]))
@@ -143,17 +153,26 @@ class KnownPointSelection(PointSceneSelection):
             target = self._frame_map.get(reference_frames.context(observation))
             chosen = {}
             for sample in observation.samples:
+                direction = sample.kind == pb.ObservationSample.UNIT_DIRECTION
                 sample_id = validation.sample_identity(key, sample.slot)
                 if (
-                    sample.kind != pb.ObservationSample.POINT
+                    (
+                        sample.kind != pb.ObservationSample.POINT
+                        and not (
+                            direction
+                            and self.model.definition["format"] == SPATIAL_FORMAT
+                        )
+                    )
                     or sample.noise.kernel != pb.NoiseModel.GAUSSIAN
                     or not sample.provenance.noise_model_complete
                     or sample.provenance.model_id != self._model_id
                 ):
                     unsupported.append(
-                        (sample_id, "unsupported point uncertainty/model")
+                        (sample_id, "unsupported measurement uncertainty/model")
                     )
                     continue
+                if direction and len(sample.shared_noise) > 16:
+                    raise ValueError("At most 16 shared terms per displayed direction")
                 provenance = set(sample.provenance.source_ids)
                 if sources & provenance:
                     raise ValueError("Original source already represented")
@@ -177,8 +196,35 @@ class KnownPointSelection(PointSceneSelection):
                     "time_ns": observation.native_time_ns,
                     "point": list(sample.value),
                 }
+                if direction:
+                    row.pop("point")
+                    row.update(
+                        kind="unit-direction",
+                        direction=list(sample.value),
+                        tangent_basis=matrix(sample.tangent_basis).tolist(),
+                        covariance_rad2=matrix(sample.noise.covariance).tolist(),
+                        shared=[
+                            {
+                                "id": t.id,
+                                "covariance": matrix(t.covariance).tolist(),
+                                "loading": matrix(t.loading).tolist(),
+                            }
+                            for t in sample.shared_noise
+                        ],
+                        model_id=sample.provenance.model_id,
+                    )
                 rows.append(canonical(row))
                 feature = bindings.get(observation.group, {}).get(sample.slot)
+                expected_kind = (
+                    pb.Landmark.UNIT_DIRECTION if direction else pb.Landmark.POINT
+                )
+                if (
+                    feature is not None
+                    and self._feature_kinds[feature] != expected_kind
+                ):
+                    raise ValueError(
+                        "Declared correspondence disagrees with original measurement kind"
+                    )
                 if target is None or feature is None:
                     waiting.append(
                         (
@@ -204,11 +250,22 @@ class KnownPointSelection(PointSceneSelection):
                         frame=target, landmark=feature, point=sample.value
                     ),
                 )
+                if direction:
+                    factor.direction_in_frame.CopyFrom(
+                        pb.DirectionInFrame(
+                            frame=target,
+                            landmark=feature,
+                            direction=sample.value,
+                            tangent_basis=sample.tangent_basis,
+                        )
+                    )
                 factors.append(factor.SerializeToString(deterministic=True))
             if chosen and key in addressed:
                 record = addressed[key]
                 basis = {
-                    "profile": "known-point-claim-v1",
+                    "profile": "known-spatial-claim-v1"
+                    if self.model.definition["format"] == SPATIAL_FORMAT
+                    else "known-point-claim-v1",
                     "domain": self.scope,
                     "author": self.author,
                     "definition": self._definition,
@@ -240,19 +297,22 @@ class KnownPointSelection(PointSceneSelection):
                 for slot, feature in sorted(chosen.items()):
                     claim.bindings.add(
                         slot=slot,
-                        residual=pb.ClaimBinding.POINT_IN_FRAME,
+                        residual=pb.ClaimBinding.DIRECTION_IN_FRAME
+                        if self._feature_kinds[feature] == pb.Landmark.UNIT_DIRECTION
+                        else pb.ClaimBinding.POINT_IN_FRAME,
                         variables=[feature],
                     )
                 claims.append(validation.claim(claim))
         if (
-            len(rows) > 10000
+            sum(json.loads(r).get("kind") == "unit-direction" for r in rows) > 128
+            or len(rows) > 10000
             or sum(
                 matrix(pb.Matrix.FromString(raw)).shape[0] for raw in shared.values()
             )
             > 128
         ):
             raise ValueError(
-                "Known-point profile exceeds 10000 slots or 128 shared dimensions"
+                "Known profile exceeds 10000 slots, 128 directions or 128 shared dimensions"
             )
         basis = hashlib.sha256(
             canonical(

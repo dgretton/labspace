@@ -48,7 +48,10 @@ def contexts(solution):
             }
             | {"key": identity, "numerical_frame": None, "count": 0},
         )
-        item["count"] += 1
+        if row.get("kind") == "unit-direction":
+            item["direction_count"] = item.get("direction_count", 0) + 1
+        else:
+            item["count"] += 1
     if len(values) > 128:
         raise ValueError("At most 128 original contexts can be displayed")
     return [values[k] for k in sorted(values)]
@@ -137,7 +140,9 @@ def snapshot(
     }
     for raw in declared["landmarks"]:
         landmark = pb.Landmark.FromString(bytes.fromhex(raw))
-        if landmark.id in declared.get("fixed_landmarks", []):
+        if landmark.kind == pb.Landmark.POINT and landmark.id in declared.get(
+            "fixed_landmarks", []
+        ):
             points[landmark.id] = list(landmark.parameters)
 
     def features(at):
@@ -171,11 +176,29 @@ def snapshot(
     originals = [json.loads(raw) for raw in solution.evidence]
 
     def page(frame, start, predicted):
-        rows = [row for row in originals if key(row) == frame["key"]]
+        rows = [
+            row
+            for row in originals
+            if key(row) == frame["key"] and row.get("kind") != "unit-direction"
+        ]
+        directions = [
+            dict(
+                row,
+                time_ns=str(row["time_ns"]),
+                used=row["id"] in solution.used,
+                feature=model.definition["bindings"]
+                .get(row["entity"], {})
+                .get(row["slot"]),
+                waiting=dict(solution.waiting).get(row["id"]),
+            )
+            for row in originals
+            if key(row) == frame["key"] and row.get("kind") == "unit-direction"
+        ]
         if start and start >= len(rows):
             raise ValueError("Original page no longer exists")
         return {
             "context": frame,
+            **({"directions": directions} if directions else {}),
             "points": _points(
                 rows[start : start + 256],
                 model.definition["bindings"],

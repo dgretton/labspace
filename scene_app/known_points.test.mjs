@@ -7,7 +7,8 @@ import {SceneView} from './state.mjs';
 import {SpatialView,geometry,displayedOriginals} from './spatial.mjs';
 import {HandCapture} from './capture.mjs';
 const revisionReplies=JSON.parse(await fs.readFile(process.argv[2],'utf8'));
-const replies={first:revisionReplies.state},setupReplies={},allSpatial=revisionReplies.allSpatial;
+const axisReplies=process.argv[3]?JSON.parse(await fs.readFile(process.argv[3],'utf8')):null;
+const replies={first:revisionReplies.state},setupReplies={},allSpatial=[...revisionReplies.allSpatial,...(axisReplies?.allSpatial??[])];
 const pause=()=>new Promise(resolve=>setTimeout(resolve,10));
 async function fixture(initial=replies.first,uuids=[],setupMode=false){
  const setupData=typeof setupMode==='object'?setupMode:setupReplies;
@@ -52,3 +53,19 @@ const capture=new HandCapture({changed(){},send:async()=>{}});capture.descriptor
 const denied=structuredClone(replies.first);denied.state='refused';denied.reason='read grant lost';denied.posterior=null;denied.calculation=null;denied.spatial=null;
 app.setReply(denied);await app.timers.at(-1).f();assert.match(app.nodes.best.textContent,/No current interpretation/);
 console.log('Known continuous actual HTTP state/shared renderer: no fake probability, source-qualified dual pages, original values, malformed/aged refusal, read-only desktop and permission clearing PASS');
+
+if(axisReplies){
+ const state=new SceneView();state.accept(axisReplies.state,0);const spatial=new SpatialView();for(const reply of axisReplies.allSpatial){spatial.accept(reply,state,0,0);assert.equal(reply.directions.length,1);assert.deepEqual(reply.directions[0].direction,[0,1,0]);assert.equal(reply.directions[0].sources.length,1);assert.equal(spatial.current(state,5001),null);}
+ const reply=axisReplies.allSpatial[0];
+ for(const mutate of [v=>delete v.directions,v=>v.directions[0].direction[0]=1,v=>v.directions[0].tangent_basis[1][0]=1,v=>v.directions[0].covariance_rad2[0][0]=-1,v=>v.directions[0].shared[0].loading.push([0,0]),v=>v.directions[0].reference='other',v=>v.directions.push(v.directions[0]),v=>v.directions[0].time_ns='999999999999999999999999']){const bad=structuredClone(reply);mutate(bad);assert.throws(()=>new SpatialView().accept(bad,state,0,0));}
+ const first=axisReplies.requests[0],sample=first.sample;
+ const live=await fixture(axisReplies.state,[sample.session,sample.clock.slice('xr-display-'.length),sample.reference]);
+ const bytes=new TextEncoder().encode(JSON.stringify(first.profile));live.nodes.axisProfile.files=[{size:bytes.length,arrayBuffer:async()=>bytes.buffer}];await live.nodes.axisLoad.onclick();assert.equal(live.requests.filter(r=>r.path==='/xr-observations').length,0);
+ await live.nodes.enter.onclick();assert.match(live.nodes.axisContext.textContent,/reference-axis-derived/);assert.equal(live.nodes.axisRecord.disabled,false);
+ live.frame(100);assert.ok(live.painted.includes('Record reference axis'));assert.equal(live.requests.filter(r=>r.path==='/xr-observations').length,0);
+ live.nodes.axisRecord.onclick();live.frame(101);await pause();let posted=live.requests.filter(r=>r.path==='/xr-observations');assert.equal(posted.length,1);const original=posted[0].options.body,d=JSON.parse(original);assert.equal(d.format,'labspace-reference-axis-v1');assert.deepEqual(d.profile,first.profile);assert.equal(d.sample.session,sample.session);assert.equal(d.sample.reference,sample.reference);assert.match(live.nodes.captureStatus.textContent,/unknown/);
+ assert.equal(live.nodes.axisLoad.disabled,true);live.resets.reset();assert.equal(live.nodes.captureRetry.disabled,false);live.nodes.captureRetry.onclick();await pause();posted=live.requests.filter(r=>r.path==='/xr-observations');assert.equal(posted.length,2);assert.equal(posted[1].options.body,original);assert.equal(live.nodes.captureStart.disabled,true);
+ assert.ok(live.nodes.directionDetails.textContent.includes('covariance_rad2'));
+ live.setReply(axisReplies.states.denied);await live.timers.at(-1).f();assert.equal(live.nodes.directionDetails.textContent,'No current authorized direction view');assert.equal(live.nodes.axisRecord.disabled,true);
+ console.log('Actual app/shared renderer direction HTTP: original charts/uncertainty, malformed/aged/refused clearing, explicit desktop/XR control, no auto capture, exact unknown retry after reset PASS');
+}

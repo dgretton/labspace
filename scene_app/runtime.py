@@ -15,7 +15,7 @@ from reconcile import Journal
 from reconcile.core import canonical
 from reconcile_plugins.inputs import InputReader
 from reconcile_plugins.known_point_selection import KnownPointSelection
-from reconcile_plugins.known_points import FORMAT as KNOWN_FORMAT
+from reconcile_plugins.known_points import FORMATS as KNOWN_FORMATS
 from reconcile_plugins.known_points import KnownPoints
 from reconcile_plugins.point_scene import PointSceneModel
 from reconcile_plugins.point_scene_selection import PointSceneSelection
@@ -64,7 +64,7 @@ class SceneRuntime:
             raise ValueError("Bounded delivery and age settings required")
         self._model = (
             KnownPoints(scene)
-            if scene.get("format") == KNOWN_FORMAT
+            if scene.get("format") in KNOWN_FORMATS
             else PointSceneModel(scene)
         )
         self._max_iterations = max_iterations
@@ -213,6 +213,13 @@ class SceneRuntime:
                     "Collector frame must already exist in the numerical definition"
                 )
             mapping = reference_frames.from_definition(self._definition)
+            if mapping is None and any(
+                sample.kind == pb.ObservationSample.UNIT_DIRECTION
+                for sample in value.samples
+            ):
+                raise ValueError(
+                    "Reference-axis capture requires explicit context registration"
+                )
             if (
                 mapping is not None
                 and mapping.get(reference_frames.context(value)) != value.native_frame
@@ -287,7 +294,7 @@ class SceneRuntime:
         definition = configuration.extend_definition(self._definition, value)
         model = (
             KnownPoints(value["scene"])
-            if value["scene"].get("format") == KNOWN_FORMAT
+            if value["scene"].get("format") in KNOWN_FORMATS
             else PointSceneModel(value["scene"])
         )
         policy = (

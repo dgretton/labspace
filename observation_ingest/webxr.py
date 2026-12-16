@@ -12,6 +12,10 @@ def observation(raw, *, origin, scope):
     if type(raw) is not bytes or not 0 < len(raw) <= PACKET_BYTES:
         raise ValueError("WebXR observation request must be 1 byte..2 MiB")
     d = decode(raw)
+    if d.get("format") == "labspace-reference-axis-v1":
+        from .reference_axis import observation as axis_observation
+
+        return axis_observation(d, origin=origin, scope=scope)
     if set(d) != {"format", "origin", "scope", "profile", "sample"} or (
         d["format"] != "labspace-current-xr-v1"
         or d["origin"] != origin
