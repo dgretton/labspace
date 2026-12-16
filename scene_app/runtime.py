@@ -25,6 +25,7 @@ from scene_app import configuration
 from scene_app.capture_setup import prepare as prepare_capture_scene
 from scene_app.known_capture_setup import FORMAT as KNOWN_CAPTURE_FORMAT
 from scene_app.known_capture_setup import prepare as prepare_known_capture
+from scene_app.measurement import original_point
 from scene_app.spatial import contexts, geometry_config, snapshot
 
 EMPTY = CorrespondenceInputs((), (), None)
@@ -567,7 +568,15 @@ class SceneRuntime:
         }
 
     def spatial(
-        self, *, basis, context, condition, offset=0, target=None, target_offset=None
+        self,
+        *,
+        basis,
+        context,
+        condition,
+        offset=0,
+        target=None,
+        target_offset=None,
+        inspect=None,
     ):
         self._ready()
         if (
@@ -576,6 +585,7 @@ class SceneRuntime:
             or basis != self._spatial.basis_sha256
         ):
             raise ValueError("Spatial evidence basis changed or unavailable")
+        current = None
         if self._uses_remote:
             current = self._reader.current_inputs()
             if (
@@ -593,6 +603,14 @@ class SceneRuntime:
             target_offset=target_offset,
             geometry=self._geometry,
         )
+        if inspect is not None:
+            result["original_measurement"] = original_point(
+                result,
+                (*self._outbox.observations(), *(r.data for r in current.observations))
+                if current is not None
+                else self._outbox.observations(),
+                inspect,
+            )
         # Rendering work can age the authorized read just like a calculation.
         if self._uses_remote and self._reader.current_inputs() is None:
             raise ValueError("Spatial evidence read aged during projection")

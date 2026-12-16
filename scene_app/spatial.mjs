@@ -1,4 +1,5 @@
 // Spatial inspection only. These transforms never relabel or rewrite evidence.
+import {validateMeasurement} from './measurement.mjs';
 const finite3=v=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite);
 const hash=v=>typeof v==='string'&&/^[0-9a-f]{64}$/.test(v);
 const add=(a,b)=>a.map((x,i)=>x+b[i]),sub=(a,b)=>a.map((x,i)=>x-b[i]),mul=(a,s)=>a.map(x=>x*s),dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0);
@@ -68,6 +69,7 @@ export class SpatialView {
    if(!value.projection||value.overlay.context?.key===value.context.key||JSON.stringify(value.overlay.context)!==JSON.stringify(value.projection.target))throw Error('Overlay reference differs');
    validatePage(value.overlay,value.features,ids,bindings);validateDirections(value.overlay,ids,bindings);
   }
+  validateMeasurement(value);
   if(Object.values(value.features).some(v=>!finite3(v)))throw Error('Malformed scene features');
   let count=0;for(const obj of value.objects){if(!obj.id||typeof obj.label!=='string'||typeof obj.provenance!=='string'||!Array.isArray(obj.segments))throw Error('Malformed scene object');count+=obj.segments.length;for(const line of obj.segments)if(!Array.isArray(line)||line.length!==2||!line.every(finite3))throw Error('Malformed object segment');}if(count>4096)throw Error('Object expansion exceeded');
   if(value.frame_pose){const f=value.frame_pose;if(!finite3(f.translation_mean)||!Array.isArray(f.translation_axes)||f.translation_axes.length!==3||!f.translation_axes.every(finite3)||f.reference!==value.context.reference||f.generation!==value.context.generation)throw Error('Frame pose binding differs');}

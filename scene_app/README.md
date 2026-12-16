@@ -171,6 +171,46 @@ disk, power-loss, global convergence or physical readiness guarantee is implied.
 This profile does not score arbitrary alternatives; those require a justified
 normalized model such as the existing finite policy. The mixed profile below adds typed directions; no calibrated headset noise or time settings are installed.
 
+### Inspect the original point uncertainty
+
+Select a point in the existing desktop scene, then choose **Inspect original
+uncertainty**. This read-only action adds the selected original's declared noise
+and provenance to the same `/spatial` response. It works with the finite and known
+policies, including waiting or locally queued originals that are on the displayed
+page. A selected target original is resolved in its own recorded context. Inspection
+neither revises a model nor submits, relabels, selects or excludes evidence.
+
+The detail shows the original independent residual covariance in square metres,
+kernel fields, shared source IDs with their covariance and three-row loadings,
+model ID, completeness assertion and provenance origin. Shared latent units come
+from that declared model; they are not all metres. The terms stay separate, retaining
+their cross-observation meaning. They are not added to the fitted `model_point`
+covariance or presented as predictive residual uncertainty or calibrated noise.
+Collector profile/audit conditions remain in the retained capture audit; this is
+inspection of canonical observation fields, not a new calibration record.
+
+Original origin/acquisition, native clock and exact integer time are shown. Mapped
+time/uncertainty appears only if the original supplied it; a native-only original
+does not acquire a clock map. Observation/sample SHA256 values identify canonical
+bytes, not sensor authentication or an external integrity anchor.
+
+Only one selected sample on the requested source/target pages can be inspected per
+reply. The runtime resolves it from then-current authorized originals and its owned
+outbox, checking identity, coordinates, sources and recorded context against the
+page. It retains no new private-read cache. The same basis/condition/request binding,
+before/after read-age check and 2MiB reply cap apply. Original inspection scans at most
+64MiB of deduplicated observation bytes and refuses inconsistencies or oversize
+replies without thinning. Work can block the serialized owner. Ordinary pages do
+not carry every point's uncertainty, avoiding that repeated payload.
+
+The client checks the requested sample and original fields, and clears the detail
+on selection changes, stale/malformed replies or permission loss. An explicitly
+opened detail refreshes with that selected point while it remains on the current
+pages. Page/basis changes first display the ordinary page and then refresh the detail
+if the same selected original remains visible. There is no second client, new store,
+capture action, timestamp/noise inference, posterior feedback or physical-readiness
+claim. The original raw records and existing command/acknowledgement rules remain.
+
 ## Oriented directions and the reference up axis
 
 Use `labspace-known-spatial-scene-v1` with the same exact `format`, `id`, `bindings`

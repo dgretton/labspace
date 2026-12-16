@@ -30,6 +30,7 @@ ASSETS.update(
         "/spatial.mjs": (ROOT / "spatial.mjs", "text/javascript"),
         "/direction_view.mjs": (ROOT / "direction_view.mjs", "text/javascript"),
         "/point_view.mjs": (ROOT / "point_view.mjs", "text/javascript"),
+        "/measurement.mjs": (ROOT / "measurement.mjs", "text/javascript"),
         "/capture.mjs": (ROOT / "capture.mjs", "text/javascript"),
         "/reference_axis.mjs": (ROOT / "reference_axis.mjs", "text/javascript"),
         "/capture_setup.mjs": (ROOT / "capture_setup.mjs", "text/javascript"),
@@ -107,7 +108,7 @@ class Handler(BaseHTTPRequestHandler):
                     strict_parsing=True,
                     keep_blank_values=True,
                 )
-                if set(query) not in (
+                if set(query) - {"inspect"} not in (
                     {"basis", "context", "condition", "offset"},
                     {"basis", "context", "condition", "offset", "target"},
                     {
@@ -130,6 +131,7 @@ class Handler(BaseHTTPRequestHandler):
                         target_offset=int(query["target_offset"][0])
                         if "target_offset" in query
                         else None,
+                        inspect=query.get("inspect", [None])[0],
                     )
                 )
             except (ValueError, KeyError) as error:

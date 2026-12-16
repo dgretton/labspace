@@ -9,7 +9,10 @@ import {ScenePointer} from './interaction.mjs';
 import {CaptureSetup} from './capture_setup.mjs';
 const $=id=>document.getElementById(id),state=new SceneView(),controls=['condition','frame','exit'];
 const spatial=new SpatialView();let spatialRequest=0,contextChoice='',targetChoice='',conditionChoice='',pointOffset=0,targetOffset=0,overlayChoice=false,virtualOffset=null,virtualContext=null,pointAim=null;
-const orbit=new Orbit($('sceneCanvas'),id=>{spatial.selected=id;renderSpatial();});
+let inspectChoice=null;
+function selectOriginal(id){if(spatial.selected!==id)inspectChoice=null;spatial.selected=id;renderSpatial();}
+const orbit=new Orbit($('sceneCanvas'),selectOriginal);
+$('inspectUncertainty').onclick=()=>{if(displayedOriginals(spatial.current(state,performance.now())).some(p=>p.row.id===spatial.selected)){inspectChoice=spatial.selected;void refreshSpatial();}};
 let xr=null,ref=null,gl=null,draw=null,attempt=0,lastFrame=null,aim=null,delay=1000;
 let pendingRevision=null,revisionBusy=false,setupBusy=false,captureLoadBusy=false;
 const captureSetup=new CaptureSetup();
@@ -33,6 +36,8 @@ function renderSpatial(){
  $('previousPoints').disabled=!v||v.offset===0;$('nextPoints').disabled=!v||v.next_offset===null;
  const selected=displayedOriginals(v).find(p=>p.row.id===spatial.selected),p=selected?.row,posterior=state.posterior(now);
  drawPoint($('pointCanvas'),selected);$('pointCanvas').hidden=!p?.model_point;
+ $('inspectUncertainty').disabled=!p;const original=v?.original_measurement;
+ $('originalUncertainty').textContent=p&&inspectChoice===p.id&&original?.id===p.id?JSON.stringify({...original,meaning:'Original declared uncertainty in this recording. Independent residual covariance and shared latent covariance/loadings stay separate; their units follow the declared model. Shared IDs retain dependence across originals. These are supplied assumptions, not calibration or predictive residual noise. Hashes identify canonical bytes, not sensor authentication. Mapped time is present only when supplied in the original.'},null,2):'Select a point and inspect its original declared uncertainty.';
  $('pointDetails').textContent=p?JSON.stringify({...p,frame:selected.context,...(v.projection?{displayed_point:selected.point,displayed_frame:v.projection.target,projected:selected.projected,conditional_relationship:selected.projected?v.projection:null}:{}),alternatives:posterior?.interpretation.marginals[p.entity]?.[p.slot]??{},...(p.model_point?{solver:v.solver,query_note:'model_point is a joint marginal in this original recording, without the comparison transform. It uses this observation and shared errors, is correlated with originals and other queries, and is not independent evidence, predictive residual noise or calibrated confidence.'}:{}),note:'Original point and time unchanged; this correspondence is conditional and revisable.'},null,2):'Select an observation in the scene.';
 }
 function options(element,items,chosen){const signature=JSON.stringify(items);if(element.dataset?.options===signature){element.value=chosen;return;}element.replaceChildren(...items.map(([value,label])=>{const o=document.createElement('option');o.value=value;o.textContent=label;return o;}));if(element.dataset)element.dataset.options=signature;element.value=chosen;}
@@ -49,10 +54,12 @@ async function refreshSpatial(){
  options($('sceneFrame'),s.contexts.map(c=>[c.key,`${c.frame} · ${c.reference.slice(0,12)} / ${c.generation} · ${c.count}`]),contextChoice);
  options($('sceneCondition'),[['','Follow working choice'],...Object.entries(p.probabilities).map(([k,v])=>[k,`${conditionLabel(p,k)} · ${(v*100).toFixed(2)}%`])],conditionChoice);
  const condition=conditionChoice||p.best;if(!contextChoice||!condition){spatial.clear('No supported conditional geometry');renderSpatial();return;}
- const query=new URLSearchParams({basis:p.basis_sha256,context:contextChoice,condition,offset:String(pointOffset)}),requestedTarget=targetChoice,requestedOverlay=overlayChoice&&!!targetChoice&&targetChoice!==contextChoice?targetOffset:null,began=performance.now();if(requestedTarget)query.set('target',requestedTarget);if(requestedOverlay!==null)query.set('target_offset',String(requestedOverlay));
- try{const value=await body(await fetch('/spatial?'+query,{cache:'no-store',signal:AbortSignal.timeout(3000)}));if(token!==spatialRequest)return;if(value.context?.key!==contextChoice||value.condition!==condition||value.offset!==pointOffset||(value.projection?.target.key??'')!==requestedTarget||targetChoice!==requestedTarget||(value.overlay?.offset??null)!==requestedOverlay)throw Error('Spatial reply differs from requested inspection');const end=performance.now();spatial.accept(value,state,end,end-began);}
+ const prior=spatial.current(state,now),requestedInspection=inspectChoice===spatial.selected&&prior?.context.key===contextChoice&&prior.condition===(conditionChoice||p.best)&&prior.offset===pointOffset&&(prior.projection?.target.key??'')===targetChoice&&(prior.overlay?.offset??null)===(overlayChoice&&targetChoice&&targetChoice!==contextChoice?targetOffset:null)&&displayedOriginals(prior).some(r=>r.row.id===inspectChoice)?inspectChoice:null;
+ const query=new URLSearchParams({basis:p.basis_sha256,context:contextChoice,condition,offset:String(pointOffset)}),requestedTarget=targetChoice,requestedOverlay=overlayChoice&&!!targetChoice&&targetChoice!==contextChoice?targetOffset:null,began=performance.now();if(requestedInspection)query.set('inspect',requestedInspection);if(requestedTarget)query.set('target',requestedTarget);if(requestedOverlay!==null)query.set('target_offset',String(requestedOverlay));
+ try{const value=await body(await fetch('/spatial?'+query,{cache:'no-store',signal:AbortSignal.timeout(3000)}));if(token!==spatialRequest)return;if(value.context?.key!==contextChoice||value.condition!==condition||value.offset!==pointOffset||(value.projection?.target.key??'')!==requestedTarget||targetChoice!==requestedTarget||(value.overlay?.offset??null)!==requestedOverlay||(value.original_measurement?.id??null)!==requestedInspection)throw Error('Spatial reply differs from requested inspection');const end=performance.now();spatial.accept(value,state,end,end-began);}
  catch(e){if(token!==spatialRequest)return;spatial.clear(e.message);}
  renderSpatial();
+ const current=spatial.current(state,performance.now());if(current&&inspectChoice===spatial.selected&&!requestedInspection){if(displayedOriginals(current).some(r=>r.row.id===inspectChoice))void refreshSpatial();else inspectChoice=null;}
 }
 $('sceneFrame').onchange=()=>{contextChoice=$('sceneFrame').value;pointOffset=0;spatial.clear();if(!targetChoice)virtualOffset=null;void refreshSpatial();};
 $('sceneTarget').onchange=()=>{targetChoice=$('sceneTarget').value;targetOffset=0;spatial.clear();virtualOffset=null;clearAim();void refreshSpatial();};
@@ -206,7 +213,7 @@ function frame(_t,f){
     if(hand){aim={control:hand.control,ready:hand.ready};pointAim=hand.point;
       if(hand.action==='stop')capture.stop('Capture stopped by Bird click');
       else if(hand.action?.startsWith('control:')){navigate(hand.action.slice(8));return;}
-      else if(hand.action?.startsWith('point:')){spatial.selected=hand.action.slice(6);renderSpatial();}
+      else if(hand.action?.startsWith('point:')){selectOriginal(hand.action.slice(6));}
     }else{aim=draw.aim(head,now,activeControls);if(offset){const origin=head.position_m.map((x,i)=>x-offset[i]),front=transformPoint(head,[0,0,-1]),direction=front.map((x,i)=>x-head.position_m[i]);pointAim=pickRay(v,origin,direction);}}
     // Stop intent is resolved before this frame can submit another left-hand sample.
     try{capture.sample(f,ref,_t,now);}catch(e){capture.stop('Capture stopped: '+e.message);}
@@ -238,7 +245,7 @@ async function enterXR(){
     session.addEventListener('select',event=>{
       const right=Array.from(session.inputSources).filter(s=>s.handedness==='right');
       if(xr!==session||session.visibilityState!=='visible'||right.length!==1||right[0].hand||event.inputSource!==right[0]||lastFrame===null||performance.now()-lastFrame>250||(!aim?.ready&&!pointAim))return;
-      if(aim?.ready)navigate(aim.control);else{spatial.selected=pointAim;renderSpatial();}
+      if(aim?.ready)navigate(aim.control);else{selectOriginal(pointAim);}
     });
     $('xrStatus').textContent='Bird: reach and click an original point · gaze/right trigger also available · virtual inspection';session.requestAnimationFrame(frame);
   }catch(error){if(session){try{await session.end();}catch{}}if(xr===session)ended(session);$('xrStatus').textContent=error.message;}
