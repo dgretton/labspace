@@ -43,7 +43,9 @@ class KnownSolution:
                 for raw in self.factors:
                     graph.evidence.admit(pb.Factor.FromString(raw))
                 self.result = graph.solve(
-                    max_iterations=self.max_iterations, direction_queries=True
+                    max_iterations=self.max_iterations,
+                    direction_queries=True,
+                    point_queries=True,
                 )
             finally:
                 graph.seal_private_history()

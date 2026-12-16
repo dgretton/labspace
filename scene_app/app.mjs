@@ -1,4 +1,5 @@
 import {directionRows,drawDirection} from './direction_view.mjs';
+import {drawPoint} from './point_view.mjs';
 import {SceneView} from './state.mjs';
 import {renderer} from './shared/view.mjs';
 import {pose,transformPoint} from './shared/point.mjs';
@@ -31,7 +32,8 @@ function renderSpatial(){
  $('previousTargetPoints').disabled=!v?.overlay||v.overlay.offset===0;$('nextTargetPoints').disabled=!v?.overlay||v.overlay.next_offset===null;
  $('previousPoints').disabled=!v||v.offset===0;$('nextPoints').disabled=!v||v.next_offset===null;
  const selected=displayedOriginals(v).find(p=>p.row.id===spatial.selected),p=selected?.row,posterior=state.posterior(now);
- $('pointDetails').textContent=p?JSON.stringify({...p,frame:selected.context,...(v.projection?{displayed_point:selected.point,displayed_frame:v.projection.target,projected:selected.projected,conditional_relationship:selected.projected?v.projection:null}:{}),alternatives:posterior?.interpretation.marginals[p.entity]?.[p.slot]??{},note:'Original point and time unchanged; this correspondence is conditional and revisable.'},null,2):'Select an observation in the scene.';
+ drawPoint($('pointCanvas'),selected);$('pointCanvas').hidden=!p?.model_point;
+ $('pointDetails').textContent=p?JSON.stringify({...p,frame:selected.context,...(v.projection?{displayed_point:selected.point,displayed_frame:v.projection.target,projected:selected.projected,conditional_relationship:selected.projected?v.projection:null}:{}),alternatives:posterior?.interpretation.marginals[p.entity]?.[p.slot]??{},...(p.model_point?{solver:v.solver,query_note:'model_point is a joint marginal in this original recording, without the comparison transform. It uses this observation and shared errors, is correlated with originals and other queries, and is not independent evidence, predictive residual noise or calibrated confidence.'}:{}),note:'Original point and time unchanged; this correspondence is conditional and revisable.'},null,2):'Select an observation in the scene.';
 }
 function options(element,items,chosen){const signature=JSON.stringify(items);if(element.dataset?.options===signature){element.value=chosen;return;}element.replaceChildren(...items.map(([value,label])=>{const o=document.createElement('option');o.value=value;o.textContent=label;return o;}));if(element.dataset)element.dataset.options=signature;element.value=chosen;}
 async function refreshSpatial(){

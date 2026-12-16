@@ -24,6 +24,15 @@ export function displayedOriginals(value){
 function validatePage(page,features,ids,bindings=null){
  if(!page||!Array.isArray(page.points)||page.points.length>256||!Number.isInteger(page.offset)||page.offset<0||!Number.isInteger(page.total)||page.total!==page.context.count||page.total>10000||page.offset>page.total||(page.offset>0&&page.offset===page.total)||page.points.length!==Math.min(256,page.total-page.offset)||page.next_offset!==(page.offset+page.points.length<page.total?page.offset+page.points.length:null))throw Error('Malformed spatial page');
  for(const r of page.points){if(!r.id||ids.has(r.id)||!finite3(r.point)||(r.predicted!==null&&!finite3(r.predicted))||typeof r.used!=='boolean'||typeof r.clock!=='string'||typeof r.time_ns!=='string'||!Array.isArray(r.sources)||typeof r.entity!=='string'||typeof r.slot!=='string'||(r.used&&(!r.feature||(bindings?bindings[r.entity]?.[r.slot]!==r.feature:!features[r.feature]))))throw Error('Malformed original point');ids.add(r.id);}
+ if(bindings)for(const r of page.points){
+  const q=r.model_point;
+  if(!q||Object.keys(q).sort().join(',')!=='axes_m,basis,covariance_m2,feature,frame,mean,nullity,state'||q.basis!=='joint'||q.frame!==page.context.numerical_frame||q.feature!==r.feature||!['observable','underconstrained','unavailable'].includes(q.state))throw Error('Point query binding differs');
+  if(q.state==='observable'){
+   if(!r.used||q.nullity!==0||!finite3(q.mean)||!matrix(q.covariance_m2)||!matrix(q.axes_m))throw Error('Malformed joint point');
+   const c=q.covariance_m2,a=q.axes_m,tol=1e-12*Math.max(1,...c.flat().map(Math.abs));
+   for(let i=0;i<3;i++)for(let j=0;j<3;j++)if(Math.abs(c[i][j]-c[j][i])>tol||Math.abs(c[i][j]-a.reduce((s,r)=>s+r[i]*r[j],0))>tol)throw Error('Invalid joint point covariance');
+  }else if(q.mean!==null||q.covariance_m2!==null||q.axes_m!==null||(q.state==='unavailable'?q.nullity!==null:!r.used||![1,2,3].includes(q.nullity)))throw Error('Unsupported joint point must be withheld');
+ }
 }
 function validateDirections(page,ids,bindings){
  const rows=page.directions??[],count=page.context?.direction_count??0;

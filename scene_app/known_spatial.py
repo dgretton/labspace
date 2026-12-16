@@ -222,17 +222,45 @@ def snapshot(
         ]
         if start and start >= len(rows):
             raise ValueError("Original page no longer exists")
+        page_points = _points(
+            rows[start : start + 256],
+            model.definition["bindings"],
+            set(solution.used),
+            dict(solution.waiting),
+            True,
+            predicted,
+        )
+        for row in page_points:
+            estimate = result.inspect_point(frame["numerical_frame"], row["feature"])
+            available = row["used"] and estimate is not None
+            nullity = (
+                len(estimate.nullspace[0])
+                if available and estimate.nullspace is not None
+                else None
+            )
+            observable = available and nullity == 0
+            row["model_point"] = {
+                "frame": frame["numerical_frame"],
+                "feature": row["feature"],
+                "basis": "joint",
+                "state": "observable"
+                if observable
+                else "underconstrained"
+                if nullity is not None
+                else "unavailable",
+                "nullity": nullity,
+                "mean": list(estimate.mean) if observable else None,
+                "covariance_m2": estimate.constrained_covariance
+                if observable
+                else None,
+                "axes_m": translation_axes(estimate.constrained_covariance)
+                if observable
+                else None,
+            }
         return {
             "context": frame,
             **({"directions": directions} if directions else {}),
-            "points": _points(
-                rows[start : start + 256],
-                model.definition["bindings"],
-                set(solution.used),
-                dict(solution.waiting),
-                True,
-                predicted,
-            ),
+            "points": page_points,
             "offset": start,
             "total": len(rows),
             "next_offset": start + 256 if start + 256 < len(rows) else None,

@@ -133,6 +133,34 @@ underconstrained comparisons refuse rather than substitute identity. Current XR
 placement additionally matches the original origin/acquisition and actual live
 reference object; historical reuse cannot pass by matching a frame label alone.
 
+Selecting an original point in the existing desktop scene also opens three
+component projections in **that original recording's native axes**. Cyan is the
+untouched original; gold is the joint model point. Purple ellipses project its
+local one-standard-deviation Cartesian covariance. A common metre scale and centre
+are shown for all three planes. Selecting a projected source or an untouched target
+still inspects its own native recording; the comparison transform and virtual
+presentation offset are not applied to this diagram. Exact values stay in the
+selected-point details. Numerically unrepresentable diagrams are withheld, never
+clipped. Permission loss, stale replies and malformed bindings clear the diagram.
+
+Each known-policy point row carries a separate `model_point` from the SAME joint
+solve, including frame/feature cross covariance and shared-error marginalization.
+A single observed point may be locally observable even while its full frame pose
+and absolute feature are unresolved. The main scene's pose, feature-glyph and object
+rules above remain unchanged. Unsupported originals remain inspectable with the
+query marked unavailable. A partially unresolved query does not draw a mean or
+ellipse. Finite policy geometry and probabilities are unchanged.
+
+This covariance is correlated with the original and with other queries. It is not
+predictive residual noise, an independent measurement, a reusable posterior, a
+globally normalized nonlinear distribution, calibrated physical confidence or an
+optimization-error bound. The query inherits the solve status and read binding;
+it never gates claims or feeds back as evidence. No sensor noise or timestamp is
+invented. At most16 contexts ×128 features imply at most2048 observed point query
+pairs in this application; only actual observed pairs are requested. Existing
+10,000-slot evidence,256-point pages/512 dual display and2MiB reply bounds remain;
+an oversized reply refuses rather than thinning. Computation may block the owner.
+
 Bounds for this profile:1–16 registered contexts,1–128 groups with1–128 slots each,
 128 total numerical point landmarks,10,000 supported point slots,128 shared-error
 dimensions,2MiB declaration/definition and64MiB original evidence. The existing
