@@ -192,6 +192,33 @@ The profile has exactly these fields, with no default sensor model:
 | `maximum_seconds` | Integer 1–3,600 per explicit Start. |
 | `uncertainty` | Existing complete 25-joint uncertainty object: explicit `model_id`, `complete: true`, `conditions`, and every joint's `covariance_m2` plus `shared` dependency list. |
 
+A single profile file still works. To prepare several placements before entering XR,
+load one `labspace-capture-profiles-v1` file with exactly `format` and `profiles`.
+The latter is a list of 1–8 entries, each containing exactly `id` (distinct, nonempty,
+at most 128 characters), `label` (nonblank, at most 80 characters), and `profile`
+(the complete six-field object above). The entire file is limited to 2 MiB. Every
+entry is checked before any replaces the current list; full uncertainty validation
+still occurs on server acceptance. No missing uncertainty is filled in or copied
+from another placement.
+
+Select a placement on desktop, or use **Next capture placement** with Bird or the
+existing gaze/controller controls in XR. The panel shows its label, group and frame.
+Selection only changes future capture requests. It keeps the actual XR reference,
+generation, acquisition and native clock; it does not retag accepted originals,
+revise the scene, create a frame, relabel evidence or start capture. Use explicit
+Start each time. Selecting a different group declares a different placement to the
+model; it does not establish where the hand is or automatically segment motion.
+Profiles may deliberately share a group, but repeated use asserts that same modelled
+placement. Shared error IDs retain their original declared dependence.
+
+Stop and resolve any pending sample before loading or switching profiles. Model
+preparation/application and profile loading also lock switching. Selecting a profile
+invalidates any unapplied capture-reference review, even if only uncertainty changed.
+A held Bird click cannot select again or start capture; the existing any-click Stop
+rule still takes priority while collecting. Closing the page loses the loaded list,
+so retain the original file. Accepted history and exact exported pending requests
+keep their existing recovery rules.
+
 The [existing uncertainty format](../observation_ingest/README.md) applies unchanged.
 The profile must actually justify its independent and shared terms across all
 samples where it is used. Repeating a profile does not make tracking errors

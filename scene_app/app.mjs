@@ -9,10 +9,10 @@ const $=id=>document.getElementById(id),state=new SceneView(),controls=['conditi
 const spatial=new SpatialView();let spatialRequest=0,contextChoice='',targetChoice='',conditionChoice='',pointOffset=0,targetOffset=0,overlayChoice=false,virtualOffset=null,virtualContext=null,pointAim=null;
 const orbit=new Orbit($('sceneCanvas'),id=>{spatial.selected=id;renderSpatial();});
 let xr=null,ref=null,gl=null,draw=null,attempt=0,lastFrame=null,aim=null,delay=1000;
-let pendingRevision=null,revisionBusy=false,setupBusy=false;
+let pendingRevision=null,revisionBusy=false,setupBusy=false,captureLoadBusy=false;
 const captureSetup=new CaptureSetup();
 const capture=new HandCapture(send,renderCapture),pointer=new ScenePointer();
-function renderCapture(){ renderCaptureSetup(); $('captureStatus').textContent=capture.notice;$('captureContext').textContent=capture.descriptor()?JSON.stringify(capture.descriptor(),null,2):'Open XR with a loaded profile to obtain a new reference descriptor.';$('captureStart').disabled=!capture.profile||!capture.referenceSpace||capture.session?.visibilityState!=='visible'||capture.active||capture.busy||!!capture.pending;$('captureStop').disabled=!capture.active;$('captureRetry').disabled=!capture.pending||capture.busy;$('captureExport').disabled=!capture.pending;$('captureClear').disabled=capture.busy||!capture.pending; }
+function renderCapture(){ renderCaptureSetup();const choices=capture.choices();options($('captureChoice'),choices.map(p=>[p.id,`${p.label} · ${p.group} / ${p.frame}`]),capture.profileId??'');const locked=!captureEditable();$('captureChoice').disabled=locked||!choices.length;$('captureNext').disabled=locked||choices.length<2;$('captureLoad').disabled=locked;$('captureProfile').disabled=locked; $('captureStatus').textContent=capture.notice;$('captureContext').textContent=capture.descriptor()?JSON.stringify(capture.descriptor(),null,2):'Open XR with a loaded profile to obtain a new reference descriptor.';$('captureStart').disabled=captureLoadBusy||setupBusy||revisionBusy||!!pendingRevision||!capture.profile||!capture.referenceSpace||capture.session?.visibilityState!=='visible'||capture.active||capture.busy||!!capture.pending;$('captureStop').disabled=!capture.active;$('captureRetry').disabled=!capture.pending||capture.busy;$('captureExport').disabled=!capture.pending;$('captureClear').disabled=capture.busy||!capture.pending; }
 
 const conditionLabel=(p,id)=>p?.interpretation.condition_labels?.[id]??id;
 function renderSpatial(){
@@ -55,7 +55,7 @@ $('previousTargetPoints').onclick=()=>{targetOffset=Math.max(0,targetOffset-256)
 $('nextTargetPoints').onclick=()=>{targetOffset=spatial.value?.overlay?.next_offset??0;spatial.clear();clearAim();void refreshSpatial();};
 $('fitScene').onclick=()=>{orbit.fit();virtualOffset=null;};
 function render(){
- renderCaptureSetup();
+ renderCapture();
  const now=performance.now(),v=state.value,p=state.posterior(now);
  $('connection').textContent=state.current(now)?v.state+' · '+v.reason:state.error||'Waiting for a current reply';
  $('binding').textContent=v?`${v.binding.scope} · ${v.binding.origin} · scene r${v.configuration.revision} ${v.configuration.scene_sha256.slice(0,12)}`:'';
@@ -106,7 +106,7 @@ async function submitRevision(){
  catch(e){$('revisionAck').textContent=e.message+' · acknowledgement unresolved; retain files and explicitly retry the exact request or clear this retry. No automatic retry.';if(pendingRevision?.source==='capture-setup')$('captureSceneStatus').textContent=$('revisionAck').textContent;}
  finally{revisionActivity(false);}
 }
-function revisionActivity(busy){revisionBusy=busy;$('applyRevision').disabled=busy||!!pendingRevision;$('retryRevision').disabled=busy||!pendingRevision;$('clearRevision').disabled=busy;renderCaptureSetup();}
+function revisionActivity(busy){revisionBusy=busy;$('applyRevision').disabled=busy||!!pendingRevision;$('retryRevision').disabled=busy||!pendingRevision;$('clearRevision').disabled=busy;renderCapture();}
 $('applyRevision').onclick=async()=>{
  if(revisionBusy||pendingRevision||setupBusy)return;revisionActivity(true);
  try{if(!state.current(performance.now()))throw Error('A current application state is required');
@@ -120,7 +120,7 @@ $('applyRevision').onclick=async()=>{
 };
 $('retryRevision').onclick=()=>submitRevision();
 $('clearRevision').onclick=()=>{if(revisionBusy)return;pendingRevision=null;revisionActivity(false);$('revisionAck').textContent='Retry cleared locally; any accepted revision remains. Check current scene revision before submitting another.';};
-function setupAvailable(){return state.current(performance.now())&&!capture.active&&!capture.busy&&!capture.pending&&!revisionBusy&&!pendingRevision;}
+function setupAvailable(){return state.current(performance.now())&&!captureLoadBusy&&!capture.active&&!capture.busy&&!capture.pending&&!revisionBusy&&!pendingRevision;}
 function renderCaptureSetup(){
  const valid=captureSetup.preview&&captureSetup.matches(capture.descriptor(),state.value?.configuration,ref);
  if(captureSetup.preview&&!valid){captureSetup.clear();$('captureSceneReview').textContent='';$('captureSceneStatus').textContent='Reference or model changed; prepare again.';}
@@ -132,7 +132,7 @@ function renderCaptureSetup(){
 $('captureSceneFile').onchange=()=>{if(setupBusy||revisionBusy||pendingRevision)return;captureSetup.clear();$('captureSceneReview').textContent='';$('captureSceneStatus').textContent='Declaration changed; prepare again.';renderCaptureSetup();};
 $('prepareCaptureScene').onclick=async()=>{
  if(setupBusy||!setupAvailable())return;
- setupBusy=true;captureSetup.clear();$('captureSceneReview').textContent='';renderCaptureSetup();
+ setupBusy=true;captureSetup.clear();$('captureSceneReview').textContent='';renderCapture();
  try{
   const descriptor=capture.descriptor(),configuration=state.value.configuration,reference=ref;
   const bytes=await fileBytes('captureSceneFile',2*1024*1024);
@@ -144,7 +144,7 @@ $('prepareCaptureScene').onclick=async()=>{
   $('captureSceneReview').textContent=JSON.stringify(value.review,null,2);
   $('captureSceneStatus').textContent='Prepared only. Review the supplied priors, then apply or export the complete revision. Validation is repeated on application.';
  }catch(e){captureSetup.clear();$('captureSceneStatus').textContent=e.message;}
- finally{setupBusy=false;renderCaptureSetup();}
+ finally{setupBusy=false;renderCapture();}
 };
 $('applyCaptureScene').onclick=async()=>{
  if(setupBusy||!setupAvailable())return;
@@ -159,8 +159,12 @@ function blank(){if(gl&&xr?.renderState.baseLayer){gl.bindFramebuffer(gl.FRAMEBU
 function clearAim(){pointer.reset();aim=null;pointAim=null;lastFrame=null;draw?.clearAim();}
 function ended(session){if(xr!==session)return;capture.close();xr=null;ref=null;draw=null;gl=null;clearAim();$('enter').disabled=false;$('exit').disabled=true;$('xrStatus').textContent='XR view closed; scene application continues.';}
 async function exitXR(){attempt++;const session=xr;if(session){try{await session.end();}catch(error){$('xrStatus').textContent='Exit failed: '+error.message;}}else $('xrStatus').textContent='XR entry cancelled; scene application continues.';}
-function startCapture(){const now=performance.now();if(!state.current(now)||state.value.state==='refused')throw Error('Current available application state required');capture.start(now);}
-function navigate(action){if(action==='overlay'){overlayChoice=!overlayChoice;targetOffset=0;spatial.clear();clearAim();void refreshSpatial();return;}if(action==='targetPoints'){targetOffset=spatial.value?.overlay?.next_offset??0;spatial.clear();clearAim();void refreshSpatial();return;}if(action==='comparison'){const keys=['',...(state.value?.spatial?.contexts.map(c=>c.key)??[])];targetChoice=keys[(keys.indexOf(targetChoice)+1)%keys.length];targetOffset=0;spatial.clear();clearAim();virtualOffset=null;void refreshSpatial();return;}if(action==='points'){pointOffset=spatial.value?.next_offset??0;spatial.clear();clearAim();void refreshSpatial();return;}if(action==='clear'){spatial.selected=null;clearAim();renderSpatial();return;}if(action==='capture'){try{if(capture.active)capture.stop();else startCapture();}catch(e){capture.stop(e.message);}return;}if(action==='exit')void exitXR();else if(action==='condition'){const p=state.posterior(performance.now()),keys=['',...Object.keys(p?.probabilities??{})];conditionChoice=keys[(keys.indexOf(conditionChoice)+1)%keys.length];spatial.clear();void refreshSpatial();}else if(action==='frame'){const keys=state.value?.spatial?.contexts.map(c=>c.key)??[];if(keys.length){contextChoice=keys[(keys.indexOf(contextChoice)+1)%keys.length];pointOffset=0;spatial.clear();if(!targetChoice)virtualOffset=null;void refreshSpatial();}}}
+function captureEditable(){return state.current(performance.now())&&!capture.active&&!capture.busy&&!capture.pending&&!captureLoadBusy&&!setupBusy&&!revisionBusy&&!pendingRevision;}
+function captureProfileChanged(){captureSetup.clear();$('captureSceneReview').textContent='';$('captureSceneStatus').textContent='Capture profile changed; prepare again if its reference or placement needs a model declaration.';clearAim();renderCapture();}
+function chooseCaptureProfile(id){try{if(!captureEditable())throw Error('Stop capture and resolve pending actions before selecting a placement');capture.selectProfile(id);captureProfileChanged();}catch(e){capture.notice=e.message;renderCapture();}}
+function nextCaptureProfile(){const profiles=capture.choices(),i=profiles.findIndex(p=>p.id===capture.profileId);if(profiles.length>1)chooseCaptureProfile(profiles[(i+1)%profiles.length].id);}
+function startCapture(){if(captureLoadBusy||setupBusy||revisionBusy||pendingRevision)throw Error('Resolve pending profile/model actions before capture');const now=performance.now();if(!state.current(now)||state.value.state==='refused')throw Error('Current available application state required');capture.start(now);}
+function navigate(action){if(action==='captureProfile'){nextCaptureProfile();return;}if(action==='overlay'){overlayChoice=!overlayChoice;targetOffset=0;spatial.clear();clearAim();void refreshSpatial();return;}if(action==='targetPoints'){targetOffset=spatial.value?.overlay?.next_offset??0;spatial.clear();clearAim();void refreshSpatial();return;}if(action==='comparison'){const keys=['',...(state.value?.spatial?.contexts.map(c=>c.key)??[])];targetChoice=keys[(keys.indexOf(targetChoice)+1)%keys.length];targetOffset=0;spatial.clear();clearAim();virtualOffset=null;void refreshSpatial();return;}if(action==='points'){pointOffset=spatial.value?.next_offset??0;spatial.clear();clearAim();void refreshSpatial();return;}if(action==='clear'){spatial.selected=null;clearAim();renderSpatial();return;}if(action==='capture'){try{if(capture.active)capture.stop();else startCapture();}catch(e){capture.stop(e.message);}return;}if(action==='exit')void exitXR();else if(action==='condition'){const p=state.posterior(performance.now()),keys=['',...Object.keys(p?.probabilities??{})];conditionChoice=keys[(keys.indexOf(conditionChoice)+1)%keys.length];spatial.clear();void refreshSpatial();}else if(action==='frame'){const keys=state.value?.spatial?.contexts.map(c=>c.key)??[];if(keys.length){contextChoice=keys[(keys.indexOf(contextChoice)+1)%keys.length];pointOffset=0;spatial.clear();if(!targetChoice)virtualOffset=null;void refreshSpatial();}}}
 function frame(_t,f){
   if(f.session!==xr)return;
   try{
@@ -172,13 +176,13 @@ function frame(_t,f){
     if((state.value?.spatial?.contexts.length??0)>1)activeControls.splice(2,0,'comparison');
     if(v?.projection&&v.projection.target.key!==v.context.key)activeControls.splice(activeControls.length-1,0,'overlay');
     if(v?.overlay?.total>256)activeControls.splice(activeControls.length-1,0,'targetPoints');
-    if(v?.total>256)activeControls.splice(2,0,'points');if(spatial.selected)activeControls.splice(activeControls.length-1,0,'clear');if(capture.profile)activeControls.push('capture');
+    if(v?.total>256)activeControls.splice(2,0,'points');if(spatial.selected)activeControls.splice(activeControls.length-1,0,'clear');if(capture.profile)activeControls.push('capture');if(capture.choices().length>1&&captureEditable())activeControls.push('captureProfile');
     const live=$('currentReference').checked;let scene={geometry:[],markers:[]},offset=null;pointAim=null;
     if(v&&(!live||capture.matches(displayContext(v),ref))){
       if(!live&&(!virtualOffset||virtualContext!==displayContext(v).key)){const b=bounds(v),front=transformPoint(head,[0,-.1,-Math.max(1.5,b.radius*2.5)]);virtualOffset=front.map((x,i)=>x-b.center[i]);virtualContext=displayContext(v).key;}
       offset=live?[0,0,0]:virtualOffset;
     }
-    const basis=JSON.stringify([activeControls,capture.active,state.value?.configuration,v?.basis_sha256,v?.context.key,v?.projection?.target.key,v?.condition,v?.offset,v?.overlay?.offset,offset]);
+    const basis=JSON.stringify([activeControls,capture.active,capture.profileId,capture.descriptor(),state.value?.configuration,v?.basis_sha256,v?.context.key,v?.projection?.target.key,v?.condition,v?.offset,v?.overlay?.offset,offset]);
     const hand=pointer.update({frame:f,reference:ref,now,head,draw,controls:activeControls,basis,value:offset?v:null,offset,capturing:capture.active});
     if(hand){aim={control:hand.control,ready:hand.ready};pointAim=hand.point;
       if(hand.action==='stop')capture.stop('Capture stopped by Bird click');
@@ -191,8 +195,8 @@ function frame(_t,f){
     scene.geometry.push(...hand?.geometry??[]);
     const selected=offset&&displayedOriginals(v).find(p=>p.row.id===spatial.selected),chosen=selected?.row,posterior=state.posterior(now);
     const alternatives=chosen?Object.entries(posterior?.interpretation.marginals[chosen.entity]?.[chosen.slot]??{}).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).slice(0,3).map(([id,p])=>`${id}: ${(p*100).toFixed(1)}%`).join(' · '):'';
-    const labels={overlay:overlayChoice?'Hide target':'Show target',targetPoints:'Target points',comparison:'Compare reference',condition:'Interpretation',frame:'Frame',exit:'Exit',points:'Next points',clear:'Clear point',capture:capture.active?'Stop capture':'Start capture'};
-    draw(f,ref,'',[],{...panel,...scene,controls:activeControls,buttonLabels:activeControls.map(k=>labels[k]),control:aim.control,armed:aim.ready,warnings:[live?(capture.matches(displayContext(v),ref)?'Current XR reference · conditional model, not calibrated physical confidence':'No matching current XR reference; geometry withheld'):'Virtual scene · life size · not registered to the physical lab',v?`${v.context.frame} / ${v.context.reference.slice(0,12)} / ${v.context.generation} · ${v.condition}${v.projection?' → '+v.projection.target.frame+'/'+v.projection.target.reference.slice(0,12)+'/'+v.projection.target.generation+' · conditional '+v.projection.source_basis+'/'+v.projection.target_basis+' comparison':''}`:'Spatial evidence unavailable'],feedback:{...panel.feedback,...(chosen?{notice:'Selected original · read-only inspection'+(v.overlay?(selected.projected?' · projected source':' · target reference'):''),title:chosen.entity+' / '+chosen.slot,progressRow:chosen.feature??'No correspondence under this condition',instruction:`Native ${chosen.clock} @ ${chosen.time_ns} ns`,detail:alternatives||'No model alternatives for this original'}:{}),controls:capture.active?'Any Bird click stops capture · a submitted sample may still complete':'Bird: reach, open then curl index · right controller: look and trigger',...(!chosen?{detail:capture.active?capture.notice:(v?`${v.points.length}/${v.total} source${v.overlay?' + '+v.overlay.points.length+'/'+v.overlay.total+' target originals':''} · ${v.projection?'orange model-projected':'cyan original'} / gold model`:panel.feedback.detail)}:{})}});
+    const labels={captureProfile:'Next capture placement',overlay:overlayChoice?'Hide target':'Show target',targetPoints:'Target points',comparison:'Compare reference',condition:'Interpretation',frame:'Frame',exit:'Exit',points:'Next points',clear:'Clear point',capture:capture.active?'Stop capture':'Start capture'};
+    draw(f,ref,'',[],{...panel,...scene,controls:activeControls,buttonLabels:activeControls.map(k=>labels[k]),control:aim.control,armed:aim.ready,warnings:[...(capture.profile?[`Capture: ${capture.choices().find(p=>p.id===capture.profileId)?.label??capture.profile.group} · ${capture.profile.group} / ${capture.profile.frame}${capture.active?' · collecting':' · stopped'}`]:[]),live?(capture.matches(displayContext(v),ref)?'Current XR reference · conditional model, not calibrated physical confidence':'No matching current XR reference; geometry withheld'):'Virtual scene · life size · not registered to the physical lab',v?`${v.context.frame} / ${v.context.reference.slice(0,12)} / ${v.context.generation} · ${v.condition}${v.projection?' → '+v.projection.target.frame+'/'+v.projection.target.reference.slice(0,12)+'/'+v.projection.target.generation+' · conditional '+v.projection.source_basis+'/'+v.projection.target_basis+' comparison':''}`:'Spatial evidence unavailable'],feedback:{...panel.feedback,...(chosen?{notice:'Selected original · read-only inspection'+(v.overlay?(selected.projected?' · projected source':' · target reference'):''),title:chosen.entity+' / '+chosen.slot,progressRow:chosen.feature??'No correspondence under this condition',instruction:`Native ${chosen.clock} @ ${chosen.time_ns} ns`,detail:alternatives||'No model alternatives for this original'}:{}),controls:capture.active?'Any Bird click stops capture · a submitted sample may still complete':'Bird: reach, open then curl index · right controller: look and trigger',...(!chosen?{detail:capture.active?capture.notice:(v?`${v.points.length}/${v.total} source${v.overlay?' + '+v.overlay.points.length+'/'+v.overlay.total+' target originals':''} · ${v.projection?'orange model-projected':'cyan original'} / gold model`:panel.feedback.detail)}:{})}});
   }finally{if(f.session===xr)xr.requestAnimationFrame(frame);}
 }
 async function enterXR(){
@@ -221,7 +225,14 @@ async function enterXR(){
   }catch(error){if(session){try{await session.end();}catch{}}if(xr===session)ended(session);$('xrStatus').textContent=error.message;}
   finally{if(!xr){$('enter').disabled=false;$('exit').disabled=true;}}
 }
-$('captureLoad').onclick=async()=>{try{const raw=await fileBytes('captureProfile',2*1024*1024);if(!state.current(performance.now()))throw Error('A current application state is required');capture.configure(JSON.parse(new TextDecoder().decode(raw)),state.value.binding);clearAim();}catch(e){capture.stop(e.message);}};
+$('captureLoad').onclick=async()=>{
+ if(!captureEditable())return;captureLoadBusy=true;const binding=JSON.stringify(state.value.binding);renderCapture();
+ try{const raw=await fileBytes('captureProfile',2*1024*1024);if(!state.current(performance.now())||binding!==JSON.stringify(state.value.binding)||setupBusy||revisionBusy||pendingRevision)throw Error('Application or pending action changed while loading profiles');const value=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw));if(value?.format==='labspace-capture-profiles-v1')capture.loadProfiles(value,state.value.binding);else capture.configure(value,state.value.binding);captureProfileChanged();}
+ catch(e){capture.notice=e.message;}
+ finally{captureLoadBusy=false;renderCapture();}
+};
+$('captureChoice').onchange=()=>chooseCaptureProfile($('captureChoice').value);
+$('captureNext').onclick=nextCaptureProfile;
 $('captureImport').onclick=async()=>{try{const bytes=await fileBytes('capturePendingFile',2*1024*1024);capture.loadPending(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}catch(e){capture.stop(e.message);}};
 $('captureStart').onclick=()=>{try{startCapture();}catch(e){capture.stop(e.message);}};
 $('captureClear').onclick=()=>capture.clear();$('captureStop').onclick=()=>capture.stop();$('captureRetry').onclick=()=>capture.retry();

@@ -1,15 +1,30 @@
 // Original foreground measurements, never fitted geometry or inferred sensor noise.
 export const JOINTS=['wrist',...['thumb','index-finger','middle-finger','ring-finger','pinky-finger'].flatMap(f=>(f==='thumb'?['metacarpal','phalanx-proximal','phalanx-distal','tip']:['metacarpal','phalanx-proximal','phalanx-intermediate','phalanx-distal','tip']).map(p=>`${f}-${p}`))];
 const finite=v=>v.every(Number.isFinite);
+const bounded=value=>{if(new TextEncoder().encode(JSON.stringify(value)).byteLength>2*1024*1024)throw Error('Capture profiles exceed 2 MiB');};
+function validateProfile(profile){
+ if(!profile||Object.keys(profile).sort().join(',')!=='frame,group,interval_ms,maximum_samples,maximum_seconds,uncertainty'||typeof profile.frame!=='string'||!profile.frame||typeof profile.group!=='string'||!profile.group)throw Error('Complete collector profile required');
+ for(const [k,lo,hi] of [['interval_ms',500,60000],['maximum_samples',1,128],['maximum_seconds',1,3600]])if(!Number.isInteger(profile[k])||profile[k]<lo||profile[k]>hi)throw Error('Collector settings exceed bounds');
+ if(!profile.uncertainty||typeof profile.uncertainty!=='object'||Array.isArray(profile.uncertainty))throw Error('Explicit uncertainty declaration required');
+}
 export class HandCapture {
- constructor(send,changed=()=>{}){this.send=send;this.changed=changed;this.profile=null;this.pending=null;this.busy=false;this.active=false;this.referenceSpace=null;this.context=null;this.sources=new WeakMap();this.notice='Choose an explicit uncertainty profile before capture.';this.saved=0;}
+ constructor(send,changed=()=>{}){this.send=send;this.changed=changed;this.profile=null;this.profiles=[];this.profileId=null;this.pending=null;this.busy=false;this.active=false;this.referenceSpace=null;this.context=null;this.sources=new WeakMap();this.notice='Choose an explicit uncertainty profile before capture.';this.saved=0;}
+ mutable(){if(this.active||this.busy||this.pending)throw Error('Stop capture and resolve the pending sample before changing its profile');}
  configure(profile,binding){
-  if(this.active||this.busy||this.pending)throw Error('Stop capture and resolve the pending sample before changing its profile');
-  if(!profile||Object.keys(profile).sort().join(',')!=='frame,group,interval_ms,maximum_samples,maximum_seconds,uncertainty'||typeof profile.frame!=='string'||!profile.frame||typeof profile.group!=='string'||!profile.group)throw Error('Complete collector profile required');
-  for(const [k,lo,hi] of [['interval_ms',500,60000],['maximum_samples',1,128],['maximum_seconds',1,3600]])if(!Number.isInteger(profile[k])||profile[k]<lo||profile[k]>hi)throw Error('Collector settings exceed bounds');
-  if(!binding?.origin||!binding.scope)throw Error('Current application binding required');
-  this.profile=structuredClone(profile);this.binding={origin:binding.origin,scope:binding.scope};this.notice='Profile loaded; server validates full uncertainty on acceptance. Start is explicit.';this.changed();
+  this.loadProfiles({format:'labspace-capture-profiles-v1',profiles:[{id:'single',label:typeof profile?.group==='string'?profile.group.slice(0,80):null,profile}]},binding);
  }
+ loadProfiles(value,binding){
+  this.mutable();bounded(value);
+  if(!value||value.format!=='labspace-capture-profiles-v1'||Object.keys(value).sort().join(',')!=='format,profiles'||!Array.isArray(value.profiles)||value.profiles.length<1||value.profiles.length>8)throw Error('Supply one to eight complete named capture profiles');
+  const ids=new Set();for(const item of value.profiles){
+   if(!item||Object.keys(item).sort().join(',')!=='id,label,profile'||typeof item.id!=='string'||!item.id||item.id.length>128||ids.has(item.id)||typeof item.label!=='string'||!item.label.trim()||item.label.length>80)throw Error('Distinct profile IDs and short labels required');
+   ids.add(item.id);validateProfile(item.profile);
+  }
+  if(!binding?.origin||!binding.scope)throw Error('Current application binding required');
+  this.profiles=structuredClone(value.profiles);this.binding={origin:binding.origin,scope:binding.scope};this.selectProfile(this.profiles[0].id);
+ }
+ selectProfile(id){this.mutable();const selected=this.profiles.find(p=>p.id===id);if(!selected)throw Error('Unknown capture profile');this.profileId=id;this.profile=structuredClone(selected.profile);this.notice=`Profile loaded: selected ${selected.label} · ${this.profile.group}. Server validates full uncertainty on acceptance. Start is explicit.`;this.changed();}
+ choices(){return this.profiles.map(({id,label,profile})=>({id,label,frame:profile.frame,group:profile.group}));}
  open(session,referenceSpace){this.stop('New XR reference; capture remains stopped');this.session=session;this.referenceSpace=referenceSpace;this.acquisition=crypto.randomUUID();this.clock='xr-display-'+crypto.randomUUID();this.generation=0;this.context={reference:crypto.randomUUID(),generation:0};this.changed();}
  reset(){this.stop('XR reference reset; start explicitly with the new reference');this.generation++;this.context={reference:crypto.randomUUID(),generation:this.generation};this.changed();}
  close(){this.stop('XR closed; accepted measurements remain');this.referenceSpace=null;this.context=null;this.session=null;this.changed();}

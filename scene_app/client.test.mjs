@@ -203,14 +203,14 @@ console.log('Bird alternative inspection leaves the independently working interp
 const desc=setupReplies.proposal.descriptor,setupIds=()=>['test-acquisition177',desc.clock.replace('xr-display-',''),desc.reference,setupReplies.proposal.operation_id];
 const su=await fixture(setupReplies.states.before,setupIds(),true);
 const setFile=(node,value)=>{const raw=JSON.stringify(value),bytes=new TextEncoder().encode(raw);node.files=[{size:bytes.length,arrayBuffer:async()=>bytes.buffer}];};
-setFile(su.nodes.captureProfile,setupReplies.profile);await su.nodes.captureLoad.onclick();await su.nodes.enter.onclick();
+setFile(su.nodes.captureProfile,{format:'labspace-capture-profiles-v1',profiles:[{id:'first',label:'First',profile:setupReplies.profile},{id:'second',label:'Second',profile:{...clone(setupReplies.profile),group:'second-placement'}}]});await su.nodes.captureLoad.onclick();await su.nodes.enter.onclick();
 setFile(su.nodes.captureSceneFile,setupReplies.proposal.declaration);
 const oldBest=su.nodes.best.textContent;
 await su.nodes.prepareCaptureScene.onclick();assert.match(su.nodes.captureSceneStatus.textContent,/Prepared only/);
 assert.match(su.nodes.captureSceneReview.textContent,/previous177/);assert.equal(su.nodes.best.textContent,oldBest);
 assert.equal(su.requests.filter(r=>r.path==='/configuration').length,0);assert.equal(su.requests.filter(r=>r.path==='/xr-observations').length,0);
 su.setRevisionLoss(true);await su.nodes.applyCaptureScene.onclick();assert.match(su.nodes.revisionAck.textContent,/unresolved/);assert.match(su.nodes.captureSceneStatus.textContent,/unresolved/);
-assert.equal(su.nodes.prepareCaptureScene.disabled,true);
+assert.equal(su.nodes.prepareCaptureScene.disabled,true);assert.equal(su.nodes.captureNext.disabled,true);su.nodes.captureNext.onclick();assert.equal(su.nodes.captureChoice.value,'first');
 su.resets.reset();await su.nodes.retryRevision.onclick();assert.match(su.nodes.revisionAck.textContent,/durably accepted/);assert.match(su.nodes.captureSceneStatus.textContent,/durably accepted/);
 const setupPosts=su.requests.filter(r=>r.path==='/configuration');assert.equal(setupPosts.length,2);assert.equal(setupPosts[0].options.body,setupPosts[1].options.body);
 assert.equal(su.requests.filter(r=>r.path==='/xr-observations').length,0); // Applying never starts capture.
@@ -385,3 +385,57 @@ overlayPages.nodes.overlayTarget.checked=true;overlayPages.nodes.overlayTarget.o
 assert.match(overlayPages.nodes.spatialStatus.textContent,/differs from requested inspection/);
 assert.equal(overlayPages.nodes.pointDetails.textContent,'Select an observation in the scene.');
 console.log('Actual shared XR controls: explicit overlay toggle, independent target paging/wrap, held-edge suppression and missing requested overlay refusal pass.');
+
+// Complete named profiles drive both desktop and hands-only placement changes.
+const bank186={format:'labspace-capture-profiles-v1',profiles:[
+ {id:'a',label:'Placement A',profile:clone(captured.profile)},
+ {id:'b',label:'Placement B',profile:{...clone(captured.profile),group:'position-b'}}
+]};
+bank186.profiles[1].profile.uncertainty.conditions+=' Explicit placement B declaration';
+const placements=await fixture(captureReplies.states.revised);
+assert.equal(placements.nodes.captureLoad.disabled,false);
+setFile(placements.nodes.captureProfile,bank186);await placements.nodes.captureLoad.onclick();
+assert.equal(placements.nodes.captureChoice.value,'a');assert.equal(placements.nodes.captureNext.disabled,false);
+await placements.nodes.enter.onclick();const descriptor186=JSON.parse(placements.nodes.captureContext.textContent);
+placements.nodes.captureChoice.value='b';placements.nodes.captureChoice.onchange();
+assert.deepEqual(JSON.parse(placements.nodes.captureContext.textContent),{...descriptor186,group:'position-b'});
+assert.equal(placements.nodes.captureStop.disabled,true);assert.equal(placements.requests.filter(r=>r.options.method==='POST').length,0);
+placements.nodes.captureNext.onclick();assert.equal(placements.nodes.captureChoice.value,'a');
+placements.xr.inputSources=[rightHand];
+// Five controls: next placement is the last, at x=.44.
+for(const [t,closed] of [[0,false],[40,false],[60,true],[100,true]]){placements.setRightJoints(birdHand([.44,1.25,-.15],closed));placements.frame(t);}
+assert.equal(placements.nodes.captureChoice.value,'b');
+for(const t of [120,180]){placements.frame(t);}assert.equal(placements.nodes.captureChoice.value,'b'); // held choice never cycles
+assert.ok(placements.painted.some(t=>t.includes('Placement B')));
+assert.equal(placements.requests.filter(r=>r.options.method==='POST').length,0);
+// Loading is atomic: a bad later entry leaves the whole previous bank selected.
+const malformed186=clone(bank186);malformed186.profiles[1].profile.uncertainty=null;
+setFile(placements.nodes.captureProfile,malformed186);await placements.nodes.captureLoad.onclick();
+assert.equal(placements.nodes.captureChoice.value,'b');assert.match(placements.nodes.captureStatus.textContent,/uncertainty/);
+// Both asynchronous profile load and model actions prevent overlapping Start/choice.
+const bankBytes=new TextEncoder().encode(JSON.stringify(bank186));let releaseBank;placements.nodes.captureProfile.files=[{size:bankBytes.length,arrayBuffer:()=>new Promise(r=>{releaseBank=r;})}];
+const loadingBank=placements.nodes.captureLoad.onclick();assert.equal(placements.nodes.captureNext.disabled,true);assert.equal(placements.nodes.prepareCaptureScene.disabled,true);
+await placements.nodes.captureStart.onclick();assert.equal(placements.nodes.captureStop.disabled,true);
+placements.nodes.captureNext.onclick();assert.equal(placements.nodes.captureChoice.value,'b');releaseBank(bankBytes.buffer);await loadingBank;
+assert.equal(placements.nodes.captureChoice.value,'a');
+placements.xr.inputSources=[left];placements.setJoints(name=>{const j=sample.joints.find(j=>j.name===name);return {transform:{position:{x:j.position_m[0],y:j.position_m[1],z:j.position_m[2]},orientation:{x:0,y:0,z:0,w:1}},radius:j.radius_m,emulatedPosition:false};});
+placements.setHoldCapture(true);await placements.nodes.captureStart.onclick();placements.frame(200);await pause();await pause();
+assert.equal(placements.nodes.captureNext.disabled,true);placements.nodes.captureNext.onclick();assert.equal(placements.nodes.captureChoice.value,'a');
+placements.nodes.captureStop.onclick();placements.nodes.captureNext.onclick();assert.equal(placements.nodes.captureChoice.value,'a'); // in-flight original still locks
+placements.finishCapture();await pause();await pause();placements.nodes.captureNext.onclick();assert.equal(placements.nodes.captureChoice.value,'b');
+await placements.nodes.captureStart.onclick();placements.frame(800);await pause();await pause();placements.nodes.captureStop.onclick();placements.finishCapture();await pause();await pause();
+const original186=placements.requests.filter(r=>r.path==='/xr-observations').map(r=>JSON.parse(r.options.body));assert.equal(original186.length,2);
+assert.deepEqual(original186.map(r=>r.profile),bank186.profiles.map(p=>p.profile));
+assert.equal(original186[0].sample.reference,original186[1].sample.reference);assert.equal(original186[0].sample.clock,original186[1].sample.clock);assert.deepEqual(original186[0].sample.joints,original186[1].sample.joints);
+assert.ok(placements.requests.filter(r=>r.options.method==='POST').every(r=>r.path==='/xr-observations'));
+await placements.nodes.exit.onclick();assert.equal(placements.ended,1);
+// Selecting another complete profile invalidates a prepared capture scene, even
+// when its descriptor is identical and only the uncertainty declaration changes.
+const profileReview=await fixture(setupReplies.states.before,setupIds(),true),reviewBank=clone(bank186);
+reviewBank.profiles[0].profile=clone(setupReplies.profile);reviewBank.profiles[1].profile=clone(setupReplies.profile);reviewBank.profiles[1].profile.uncertainty.conditions+=' Alternative declared profile';
+setFile(profileReview.nodes.captureProfile,reviewBank);await profileReview.nodes.captureLoad.onclick();await profileReview.nodes.enter.onclick();
+setFile(profileReview.nodes.captureSceneFile,setupReplies.proposal.declaration);await profileReview.nodes.prepareCaptureScene.onclick();assert.equal(profileReview.nodes.applyCaptureScene.disabled,false);
+profileReview.nodes.captureNext.onclick();assert.equal(profileReview.nodes.applyCaptureScene.disabled,true);assert.equal(profileReview.nodes.captureSceneReview.textContent,'');
+assert.equal(profileReview.requests.filter(r=>r.path==='/configuration'||r.path==='/xr-observations').length,0);
+await profileReview.nodes.exit.onclick();
+console.log('Named placement profiles: desktop/Bird choice and held-edge suppression, reference continuity, atomic loading, in-flight/active locks, explicit separate Starts, exact original profile/sample preservation and setup-review invalidation pass.');
