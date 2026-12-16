@@ -284,41 +284,75 @@ def frame(name):
     )
 
 
-def solve(wire, noise, groups, probes=(), *, cancelled=None, sites=None):
+def context_key(value):
+    """Recorded identity, never an inferred transform or a clock conversion."""
+    return (value["session"], json.dumps(value["reference"], sort_keys=True))
+
+
+def solve(wire, noise, groups, probes=(), *, cancelled=None, sites=None, target=None):
     sites = SITES if sites is None else sites
-    contexts = {
-        (g["session"], json.dumps(g["reference"], sort_keys=True))
-        for g in [*groups, *probes]
-    }
-    if len(contexts) != 1:
-        raise ValueError(
-            "One session/reference required; no cross-reset or cross-session join"
-        )
-    session, reference_raw = next(iter(contexts))
+    groups = sorted(groups, key=lambda g: (context_key(g), g["id"]))
+    probes = sorted(probes, key=lambda p: (context_key(p), p["id"]))
+    contexts = sorted({context_key(g) for g in [*groups, *probes]})
+    if not contexts or len(contexts) > 16 or len(groups) > 128 or len(probes) > 128:
+        raise ValueError("Joint reference bounds: 1..16 contexts, 128 windows/probes")
+    if target is None:
+        if len(contexts) != 1:
+            raise ValueError(
+                "Explicit target session/reference required for joint solve"
+            )
+        target_key = contexts[0]
+    else:
+        target_key = context_key(target)
+        if target_key not in contexts:
+            return None  # A new, unobserved reference has no measured relationship.
+    session, reference_raw = target_key
     reference = json.loads(reference_raw)
     template = np.array([wire["hand_fiducial"]["joints_local_m"][n] for n in JOINTS])
-    local, observed = [], []
-    for g in groups:
-        local.extend(template + sites[g["site"]])
-        observed.extend(g["mean"])
-    for p in probes:
-        local.append(p["local"])
-        observed.append(p["observed"])
-    seed = fit.rigid(local, observed)
-    quest = f"vantage/quest-{session}"
     graph = SpatialGraph(
         "vantage",
         pb.Epoch(id="static-algebraic-slot-not-tai", start_ns=0, end_ns=1),
         "vantage-conditional-v3",
         frame("vantage/ideal"),
     )
-    graph.add_frame(
-        frame(quest), SE3.from_matrix(BASIS @ np.linalg.inv(seed) @ BASIS.T)
-    )
+    seeds, frames = {}, {}
+    for index, context in enumerate(contexts):
+        local, observed = [], []
+        for g in groups:
+            if context_key(g) == context:
+                local.extend(template + sites[g["site"]])
+                observed.extend(g["mean"])
+        for p in probes:
+            if context_key(p) == context:
+                local.append(p["local"])
+                observed.append(p["observed"])
+        try:
+            seed = fit.rigid(local, observed)
+        except ValueError:
+            a, b = np.asarray(local), np.asarray(observed)
+            if (
+                a.shape != b.shape
+                or a.ndim != 2
+                or a.shape[1] != 3
+                or not np.isfinite([a, b]).all()
+            ):
+                raise
+            # Rank-deficient initialization is only a starting point, not a pose
+            # prior. The solver reports its unconstrained directions explicitly.
+            u, _, vt = np.linalg.svd((a - a.mean(0)).T @ (b - b.mean(0)))
+            fix = np.diag([1.0, 1.0, np.linalg.det(vt.T @ u.T)])
+            seed = np.eye(4)
+            seed[:3, :3] = vt.T @ fix @ u.T
+            seed[:3, 3] = b.mean(0) - seed[:3, :3] @ a.mean(0)
+        quest = f"vantage/reference-{index}"
+        seeds[context], frames[context] = seed, quest
+        graph.add_frame(
+            frame(quest), SE3.from_matrix(BASIS @ np.linalg.inv(seed) @ BASIS.T)
+        )
+    quest = frames[target_key]
     measurements = []
     shape = np.array(noise["shared_shape_loading_m"])
     center = np.array(noise["center_m"])
-    R = seed[:3, :3]
     # Shared view-pose variation is an uncertainty model, never a made-up
     # pose observation. Inflate each 3x3 positional block by the number of
     # represented joint/view blocks. For a joint shared linear perturbation,
@@ -328,6 +362,7 @@ def solve(wire, noise, groups, probes=(), *, cancelled=None, sites=None):
     view_cov = np.array(noise["shared_view_covariance"])
     block_count = 25 * max(1, len(groups))
     for g in groups:
+        R = seeds[context_key(g)][:3, :3]
         for j, name in enumerate(JOINTS):
             p = template[j] + sites[g["site"]]
             d = p - center
@@ -337,6 +372,7 @@ def solve(wire, noise, groups, probes=(), *, cancelled=None, sites=None):
             measurements.append(
                 {
                     "id": f"{g['id']}-{j}",
+                    "context": context_key(g),
                     "feature": f"{g['site']}/{name}",
                     "local": p,
                     "observed": g["mean"][j],
@@ -363,9 +399,11 @@ def solve(wire, noise, groups, probes=(), *, cancelled=None, sites=None):
         # independent tip calibration. Condition explicitly on this tip offset.
         cov = np.array(noise["probe_covariance_m2"])
         for p in probes:
+            R = seeds[context_key(p)][:3, :3]
             measurements.append(
                 {
                     "id": p["id"],
+                    "context": context_key(p),
                     "feature": p["name"],
                     "local": p["local"],
                     "observed": p["observed"],
@@ -403,7 +441,7 @@ def solve(wire, noise, groups, probes=(), *, cancelled=None, sites=None):
             ),
             noise=pb.NoiseModel(covariance=v.matrix_message(C @ m["cov"] @ C.T)),
             point_in_frame=pb.PointInFrame(
-                frame=quest,
+                frame=frames[m["context"]],
                 landmark=landmark,
                 point=C @ m["observed"],
             ),
@@ -418,32 +456,70 @@ def solve(wire, noise, groups, probes=(), *, cancelled=None, sites=None):
             )
         graph.evidence.admit(f)
     result = graph.solve(max_iterations=30, cancelled=cancelled)
-    snapshot = result.inspect(quest, "vantage/ideal")
-    internal = SE3.from_quaternion(
-        snapshot.transform.quaternion_xyzw, snapshot.transform.translation
-    )
-    cov = (
-        v.matrix(snapshot.constrained_covariance)
-        if snapshot.HasField("constrained_covariance") and snapshot.nullspace.cols == 0
-        else None
-    )
-    native = SE3.from_matrix(BASIS.T).compose(internal).compose(SE3.from_matrix(BASIS))
-    if cov is not None:
-        native, cov = compose_with_cov(
-            SE3.from_matrix(BASIS.T), np.zeros((6, 6)), internal, cov
+
+    def native_estimate(target_frame, source_frame):
+        snapshot = result.inspect(target_frame, source_frame)
+        if target_frame == source_frame:
+            return snapshot, SE3.from_matrix(np.eye(4)), np.zeros((6, 6))
+        internal = SE3.from_quaternion(
+            snapshot.transform.quaternion_xyzw, snapshot.transform.translation
         )
-        native, cov = compose_with_cov(
-            native, cov, SE3.from_matrix(BASIS), np.zeros((6, 6))
+        covariance = (
+            v.matrix(snapshot.constrained_covariance)
+            if snapshot.HasField("constrained_covariance")
+            and snapshot.nullspace.cols == 0
+            else None
         )
+        native = (
+            SE3.from_matrix(BASIS.T).compose(internal).compose(SE3.from_matrix(BASIS))
+        )
+        if covariance is not None:
+            native, covariance = compose_with_cov(
+                SE3.from_matrix(BASIS.T), np.zeros((6, 6)), internal, covariance
+            )
+            native, covariance = compose_with_cov(
+                native, covariance, SE3.from_matrix(BASIS), np.zeros((6, 6))
+            )
+        return snapshot, native, covariance
+
+    estimates = {c: native_estimate(f, "vantage/ideal") for c, f in frames.items()}
+    snapshot, native, cov = estimates[target_key]
     matrix = native.matrix()
+    references = []
+    for context in contexts:
+        relative, pose, relative_cov = native_estimate(quest, frames[context])
+        old_snapshot, old_pose, old_cov = estimates[context]
+        references.append(
+            {
+                "session": context[0],
+                "reference": json.loads(context[1]),
+                "T_quest_vantage": old_pose.matrix().tolist(),
+                "conditional_covariance": None if old_cov is None else old_cov.tolist(),
+                "nullity": old_snapshot.nullspace.cols,
+                "T_target_reference": pose.matrix().tolist(),
+                "relative_conditional_covariance": None
+                if relative_cov is None
+                else relative_cov.tolist(),
+                "relative_nullity": 0
+                if context == target_key
+                else relative.nullspace.cols,
+            }
+        )
     residuals = [
         {
             "site": m["site"],
             "joint": m["joint"],
             "id": m["id"],
             "source_group_id": m["group_id"],
-            "residual_m": (m["observed"] - apply(matrix, m["local"])).tolist(),
-            "norm_m": float(np.linalg.norm(m["observed"] - apply(matrix, m["local"]))),
+            "residual_m": (
+                m["observed"] - apply(estimates[m["context"]][1].matrix(), m["local"])
+            ).tolist(),
+            "norm_m": float(
+                np.linalg.norm(
+                    m["observed"]
+                    - apply(estimates[m["context"]][1].matrix(), m["local"])
+                )
+            ),
         }
         for m in measurements
     ]
@@ -453,6 +529,8 @@ def solve(wire, noise, groups, probes=(), *, cancelled=None, sites=None):
             _, point_cov, _ = point_with_uncertainty(native, p, cov, np.zeros((6, 0)))
             vertex_sigmas[name] = float(np.sqrt(np.max(np.linalg.eigvalsh(point_cov))))
     return {
+        "references": references,
+        "reference_policy": "joint-originals-v1",
         "vertex_max_direction_conditional_sigma_m": vertex_sigmas,
         "format": "labspace-vantage-estimate-v1",
         "session": session,
@@ -476,7 +554,7 @@ def solve(wire, noise, groups, probes=(), *, cancelled=None, sites=None):
         "revision": result.revision,
         "residuals": residuals,
         "source_groups": [
-            {"id": g["id"], "site": g["site"], "record_ids": g["record_ids"]}
+            {k: g[k] for k in ("id", "site", "record_ids", "session", "reference")}
             for g in groups
         ]
         + [{"id": p["id"], "site": "probe", "record_ids": [p["id"]]} for p in probes],

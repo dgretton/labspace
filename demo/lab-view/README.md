@@ -82,12 +82,12 @@ the reason, before creating the output or starting a worker/listener. There is n
 silent partial restore or fresh-run fallback. Omit the option to start fresh.
 
 The page opens with a previous-run warning naming that source. After **Enter and
-Start**, choose **Restore deck** or **Keep fresh**. Nothing is restored automatically.
-The latest nonempty deck context is offered, even if later contexts contain no
-complete deck windows/touches. The source's declared/inferred site mode is selected
-and retained so its labels keep their meaning. This restores deck windows/probes
-only; restart the conductor against **NEW-RUN** as usual. No arm windows, commands,
-command outcomes, ownership, sequence or recording deadline are resumed.
+Start**, choose **Import verified previous deck references** or acknowledge the
+warning without importing. Nothing is imported automatically. The selected original
+contexts are offered together, including retained old contexts; explicit exclusions
+remain excluded. The source's declared/inferred site mode is preserved. This imports
+deck windows/probes only. No arm windows, commands, command outcomes, ownership,
+sequence or recording deadline are resumed.
 
 Verification checks every source acquisition packet's exact bytes against its
 receipt hash, run/owner/sequence/count and context, with no packet/receipt gaps.
@@ -102,11 +102,11 @@ and no arm measurements are imported.
 
 The existing restore audit records the source run path/session, verified-file digest,
 selected observations, original run/frame lineage, new run/context and operator.
-Only the explicitly derived selection adopts the new run/frame. Its estimate says
-**restored from previous run / pre-reset frame (assumed same)** until fresh inputs
-supersede it site by site (placement by placement in infer mode). The same frozen
-baseline comparison below applies. No new storage system or process recovery service
-is introduced; this is the demo's explicit import, separate from the continuous app.
+The derived selection retains its original sessions/references/coordinates. New
+reference poses are estimated jointly from new observations, without the former
+identity assumption or frozen-fit comparison. Saved fits are never input evidence.
+No new storage system or process recovery service is introduced; this is the demo's
+explicit import, separate from the continuous app.
 
 A run that previously imported another run is verified through the source path
 recorded in its restore audit. Keep those source directories accessible and unchanged;
@@ -194,10 +194,10 @@ soon as the position's exact archive receipt is acknowledged**, independently of
 solver progress. These 25 arithmetic joint means stay in their original reference,
 without display drift or model fitting. The selected site's receipt-backed positions
 and current solve positions are shown together, deduplicated by ID; restored
-positions remain orange. Stop retains the points. Reference reset clears the local
+previous-reference positions are orange only after conditional projection. Stop retains the points. Reference reset clears the local
 point display; it never retags them. Receipt loss never displays unacknowledged
 positions as saved. This small in-memory display is bounded by the same 128-position
-context limit, uses the existing receipt stream, and is not another archive or
+selection limit, uses the existing receipt stream, and is not another archive or
 server restart recovery mechanism.
 
 Deck also requires an upright hand: wrist toward the floor, all four non-thumb
@@ -208,8 +208,8 @@ row records its angle/threshold and the deck policy revision. **Arm has no uprig
 restriction**: its angled mount still uses one window per explicit Ready, followed
 by Stop or a new Ready.
 
-The combined page admits at most **128 new deck windows per reference context**
-(previously 12); the UI stops visibly at that bound. Server exhaustion preserves
+The combined page admits at most **128 selected deck windows across retained references**
+(previously 12 per context); the server refuses additional derived selections at that bound. Server exhaustion preserves
 raw packets and prior selections, reports the reason, and never drops old windows
 to make space. New context receipts record their admission limit; restoration of
 older contexts keeps their original 12-window bound, so previously refused raw
@@ -345,62 +345,69 @@ opens a fresh reference, re-anchors the panel and resumes after reference settli
 Reset during Start is handled too. Old raw packets and deck alignment/assignment
 remain in the archive with their original binding. A persistent timestamped warning
 appears on reset (including during Start) and after explicit reload continuation.
-**Keep fresh** acknowledges it; **Restore deck** makes the explicit continuity
-assumption described below. Late solver completion/failure cannot publish into a
-new context.
+**Acknowledge reset** dismisses the warning. Selected deck windows and probe
+observations remain in their original session/reference/generation. Arm windows keep
+their original command bindings. Late solver completion/failure cannot publish into
+a newer context.
 
-The new `contexts/` archive permits 128 contexts, 64 KiB configuration, 2 MiB per
-context snapshot and 16 MiB total context bytes; these are not heap/disk/latency
-guarantees or server-process recovery. Context budget/receipt/network failure,
-existing byte/deadline exhaustion and actual XR end remain terminal. This is the
-Thursday shared viewer, not the completed continuous-domain application.
+## Joint recovery across references
 
-## Explicit restoration after reset
+The existing Vantage worker now creates one continuous rigid pose per recorded
+reference and solves all selected originals together. A fresh full hand fiducial at
+an explicitly declared site can immediately produce a provisional current-reference
+answer; every old site need not be remeasured. No saved fit, identity transform,
+new gravity observation or residual-based correction enters this solve. An unobserved
+new reference has no answer. Underconstrained evidence reports nullspace and has no
+full covariance; the renderer withholds unconstrained geometry.
 
-**Restore previous deck measurements** is available on the desktop and world panel.
-It never runs automatically. It selects the latest nonempty preceding deck context's
-hand windows and probe observations under an operator-asserted identity transform
-between references. Original packets, IDs, clocks, coordinates and earlier estimates
-stay unchanged. This implementation restores **deck only**: arm windows retain their
-original command/frame binding, and no command is sent, recovered or replayed.
+The declared template/CAD geometry stays fixed. The existing shared hand-shape loading
+has ONE common latent identity across references, with its loading expressed in each
+observed frame. Existing conservative independent/view covariance inflation still
+counts ALL selected windows. This preserves the previous empirical noise policy,
+including its limitations: old independent poses against exact landmarks do not
+necessarily improve a new pose, and adding data need not reduce this conservative
+covariance monotonically. Shared nonrigid shape information can improve the new pose;
+no additional tracking/site uncertainty or calibrated Quest covariance is invented.
+Relative transforms and covariance come from the same joint solver, retaining cross
+covariance. A self-query is exact identity with zero relative covariance. The model
+remains a local nonlinear conditional calculation, not physical accuracy/readiness.
 
-Each action records its source and destination contexts, exact selected derived
-observations, original frame lineage, timestamp, reason and requesting page owner.
-The optional operator label is recorded as supplied; it is not authenticated identity.
-The server checks the current owner/context under its ingestion lock. An unresolved
-Move/Skip refuses restore; the client also checks in-flight requests. Tracking quality
-and residuals do not veto the operator's continuity decision. Ordinary ownership,
-closed-run, malformed-request and archive bounds still apply.
+Declared mode retains every selected window. Infer mode still uses its existing
+bounded heuristic assignment policy separately within each recorded reference;
+clocks from separate references are never compared. Labels selected for a placement
+apply to its retained windows in that context. These are not joint posterior
+probabilities across references. An ambiguous/unavailable new assignment can still
+withhold that reference; the explicit named-site recovery uses declared mode.
 
-The existing numerical worker solves the explicitly reinterpreted deck selection.
-Its result and archive carry **restored from pre-reset frame (assumed same)** while
-any selected source remains restored. The conditional covariance does not account
-for this unmeasured frame-continuity assumption. A complete fresh window replaces
-restored windows for its declared site (or explicit placement in infer mode); a fresh
-probe touch replaces the corresponding restored feature. Fresh current inputs already
-present at restore take precedence. Repeated clicks do not add copies. Repeated resets
-retain original frame IDs and the preceding restore event in their lineage.
+Blue crosses are current-reference originals. Orange crosses are old originals
+projected through the estimated relative transform; original coordinates, IDs,
+sessions, references and clocks remain separately retained. Missing, mismatched,
+nonrigid or underconstrained relationships withhold old crosses, with no identity
+fallback. The saved-position editor can relabel/exclude retained old windows as well
+as new ones; edits are audited and never change source rows. A new probe touch replaces
+only the selected touch of that named feature in the SAME recorded reference.
 
-Each complete fresh window reports 25-joint RMS, maximum joint
-residual and mean displacement against the **frozen last pre-reset calculated
-alignment**, without refitting that baseline. Its original input revision and reference
-are archived with the comparison. This may be the last completed calculation while
-later old-frame rows were still being processed. Infer mode uses the previously
-assigned site for that placement, never a closest-site choice for this comparison.
-If no preceding fit exists, the initial restored-only calculation can supply the
-baseline; if it was superseded before completion, comparison remains unavailable.
-The panel and archive say so. A fresh fit is never substituted as its own comparison.
-The residual includes placement, shape and tracking error; it is not pure reset motion,
-independent validation or a confidence test. No manual nudge is implemented.
+**Import verified previous deck references** is explicit for a supplied `--restore-from`
+run. Receipt/configuration/context/selection/exclusion verification still precedes
+startup; historical authority databases are not involved. Original reference identities
+are recovered even from legacy identity-projected selection archives. Imported groups
+are not retagged to the new run and old fits are never used as evidence. The first new
+fiducial supplies the new pose. Source files remain read-only and ancestry is reverified.
+Unresolved Move/Skip and in-flight requests still block import. Recovery never sends,
+restores or retries commands and does not supply motion authority.
 
-`contexts/` now includes selected derived deck inputs and the last calculated
-alignment. `context-actions/` records explicit decisions and fresh comparisons:
-at most 2,048 entries, 2 MiB per entry and 16 MiB total, in addition to the existing
-context/raw/derived limits. `/context-action` accepts at most 16 KiB; its compact
-receipt does not send old observations back into the browser journal. Audit writing
-precedes selection. Exact retries require current ownership and an unchanged action;
-an action ID reused with changed content refuses. These are ordinary research files,
-not a server-restart recovery mechanism or heap/disk/latency guarantee.
+Bounds: 16 live reference contexts, 128 selected hand windows and 128 selected probes
+across the joint solve. Raw/partial-window and file byte limits remain. No history is
+silently pruned to fit. Context snapshots remain at most 2 MiB each / 16 MiB total;
+configuration is at most 64 KiB. Older archives retain their recorded admission limits.
+`context-actions/` remains at most 2,048 entries / 2 MiB each / 16 MiB total, and
+`/context-action` at most 16 KiB. Explicit import/edit audit precedes selection; exact
+retry requires current ownership and identical request bytes/content. A redundant
+in-run restore action records a no-op acknowledgement of already retained originals.
+The existing 64 MiB estimate archive and recording deadline remain. These bounds are
+not heap/disk/latency guarantees. A large joint solve can block its worker; an ordinary
+source-copy import into a NEW output is the supported process-reconstruction route.
+No commands are recovered, and no server restart or power-loss durability is asserted.
 
 Dana's December 10 clarification treats latched `Servo ID ... status: failed` text
 as informational. The client retains it in the command reply and does not interpret
@@ -417,11 +424,11 @@ construction, display prior and covariance invariance under a distant origin.
 an owned loopback server, plus a browser receiver check. `arm-window.test.mjs`
 covers indefinite rolling wait, weak/coarse shape, interruptions and one window. Python storage and
 loopback-route checks are in `test_lab_view_server.py`; they include reload/reset ownership, retained history, unresolved requests, budget
-refusal and late solver publication (stubbed concurrency boundary). New restore checks
-use generated synthetic deck windows and the actual numerical worker: a fresh 40 mm
-shift stays about 40 mm against the frozen baseline, with original packets unchanged,
-declared/inferred site handling and eventual fresh replacement of all restored inputs.
-They run no conductor, kinematics or hardware. The actual client/shared renderer checks
+refusal and late solver publication (stubbed concurrency boundary). New synthetic
+checks cover arbitrary nonidentity reset, one-fiducial progress, retained original
+influence through shared shape uncertainty, the separable fixed-geometry case,
+multiple contexts, source-qualified archive reconstruction, exact acknowledgements,
+exclusions, and relative covariance/nullspace. They run no conductor, kinematics or hardware. The actual client/shared renderer checks
 explicit actions, persistent warning/labels, receipt failure and unresolved commands.
 
 `python -m pytest demo/arm-conductor/test_integration.py` adds the shared archive →
@@ -449,8 +456,7 @@ in-flight command reply, then leaves the run active. A successful drain reloads 
 page into **Enter and Continue run**. Failed delivery keeps the tab available for
 Export. Done confirmation, original recording deadline and receipt/network failure
 remain terminal. A continuation opens a new reference and requires fresh Ready/Start;
-commands are never replayed. An intentional deck restore retains its explicit
-continuity assumption. The preparation window defaults to 12 hours for this page;
+commands are never replayed. Deck recovery retains separate references and estimates their relationship from originals. The preparation window defaults to 12 hours for this page;
 starting late does not extend the active recording duration.
 
 A bright magenta **Expected now (last move)** ghost is bound to the latest successful

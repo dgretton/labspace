@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+from copy import deepcopy
 from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
+from reference_history import import_originals
 
 MIB = 1024 * 1024
 
@@ -181,6 +183,7 @@ def _load(path, config, session_type, vantage, ancestors, cache, budget):
             or cfg["resource_sha256"] != config_hash
             or cfg["hand_fiducial_policy_sha256"] != policy_hash
             or cfg.get("site_mode", "declared") not in ("declared", "infer")
+            or c.get("reference_policy") not in (None, "joint-originals-v1")
             or ref["type"] != "local-floor"
             or type(ref["generation"]) is not int
             or ref["generation"] != 0
@@ -280,10 +283,17 @@ def _load(path, config, session_type, vantage, ancestors, cache, budget):
                 )
                 or request.get("owner") != contexts[cr - 1]["owner"]
                 or request.get("context_action") != a["type"]
-                or a.get("projection_version", 1) not in (1, 2)
+                or a.get("projection_version", 1) not in (1, 2, 3)
             ):
                 raise ValueError("Source restore action/request binding differs")
-            if a["type"] == "edit-deck":
+            if "retained_noop" in a and (
+                a["retained_noop"] is not True
+                or a.get("projection_version") != 3
+                or "source" in a
+                or contexts[cr - 1].get("reference_policy") != "joint-originals-v1"
+            ):
+                raise ValueError("Invalid retained selection acknowledgement")
+            if a["type"] == "edit-deck" or a.get("retained_noop") is True:
                 continue
             if cr in restores:
                 raise ValueError("Multiple restores in one source context")
@@ -294,7 +304,7 @@ def _load(path, config, session_type, vantage, ancestors, cache, budget):
     placements = {}
     for row in records.values():
         view = row["view_id"] if row["kind"] == "hand" else row["id"]
-        key = (row["reference"]["id"], view)
+        key = (row["session"], row["reference"]["id"], view)
         bindings[(*key, row["id"])] = row["clocks"]
         if row.get("placement_id"):
             placements[key] = row["placement_id"]
@@ -304,7 +314,12 @@ def _load(path, config, session_type, vantage, ancestors, cache, budget):
             for gid in a["original_positions"]:
                 if a["request"]["target"].startswith("placement-"):
                     placement_options.setdefault(
-                        (a["reference"]["id"], gid), set()
+                        (
+                            a["original_positions"][gid]["session"],
+                            a["original_positions"][gid]["reference"]["id"],
+                            gid,
+                        ),
+                        set(),
                     ).add(a["request"]["target"])
     for i, c in enumerate(contexts):
         preceding = (
@@ -325,13 +340,17 @@ def _load(path, config, session_type, vantage, ancestors, cache, budget):
         window_limit = c.get("hand_window_limit", 12)
         if type(window_limit) is not int or window_limit not in (12, 128):
             raise ValueError("Invalid source hand window limit")
+        joint = c.get("reference_policy") == "joint-originals-v1"
+        inherited_groups = deepcopy(preceding["groups"]) if joint else {}
+        inherited_probes = deepcopy(preceding["probes"]) if joint else {}
         state = SimpleNamespace(
             id=session,
             config=configuration,
             reference=cfg["reference"],
             assignment_mode=cfg.get("site_mode", "declared"),
-            groups={},
-            probes={},
+            groups=deepcopy(inherited_groups),
+            probes=deepcopy(inherited_probes),
+            reference_policy=c.get("reference_policy"),
             windows={},
             MAX_HAND_WINDOWS=window_limit,
             solve_error=None,
@@ -370,39 +389,61 @@ def _load(path, config, session_type, vantage, ancestors, cache, budget):
                 )
             if prior["site_mode"] != state.assignment_mode:
                 raise ValueError("Source restore changes declared/infer site meaning")
-            for g in prior["groups"].values():
-                key = (state.reference["id"], g["id"])
-                for rid, clock in zip(g["record_ids"], g["clocks"], strict=True):
-                    bindings[(*key, rid)] = clock
-                if g.get("placement_id"):
-                    placements[key] = g["placement_id"]
-                    placement_options.setdefault(key, set()).add(g["placement_id"])
-            for p in prior["probes"].values():
-                bindings[(state.reference["id"], p["id"], p["id"])] = p["clocks"]
-            unit = "placement_id" if state.assignment_mode == "infer" else "site"
-            fresh_units = {g.get(unit) for g in state.groups.values()}
-            for key, old in prior["groups"].items():
-                if old.get(unit) not in fresh_units:
-                    if key in state.groups:
-                        raise ValueError("Restored/fresh view ID conflict")
-                    state.groups[key] = session_type.project_restored(
-                        state, old, supplied, action["operation_id"]
+            if action.get("projection_version") == 3:
+                state.groups, state.probes = import_originals(
+                    state.groups, state.probes, prior
+                )
+                for g in state.groups.values():
+                    key = (g["session"], g["reference"]["id"], g["id"])
+                    for rid, clock in zip(g["record_ids"], g["clocks"], strict=True):
+                        bindings[(*key, rid)] = clock
+                    if g.get("placement_id"):
+                        placements[key] = g["placement_id"]
+                        placement_options.setdefault(key, set()).add(g["placement_id"])
+                for p in state.probes.values():
+                    bindings[(p["session"], p["reference"]["id"], p["id"], p["id"])] = (
+                        p["clocks"]
                     )
-            for key, old in prior["probes"].items():
-                if key not in state.probes:
-                    state.probes[key] = session_type.project_restored(
-                        state, old, supplied, action["operation_id"]
-                    )
-            if action.get("projection_version", 1) == 1:
-                # 157's within-run audit predates cross-run session provenance.
-                for value in [*state.groups.values(), *state.probes.values()]:
-                    continuity = value.get("frame_continuity")
-                    if (
-                        continuity
-                        and continuity["operation_id"] == action["operation_id"]
-                    ):
-                        for key in ("source_session", "original_session", "source_run"):
-                            continuity.pop(key, None)
+            else:
+                for g in prior["groups"].values():
+                    key = (state.id, state.reference["id"], g["id"])
+                    for rid, clock in zip(g["record_ids"], g["clocks"], strict=True):
+                        bindings[(*key, rid)] = clock
+                    if g.get("placement_id"):
+                        placements[key] = g["placement_id"]
+                        placement_options.setdefault(key, set()).add(g["placement_id"])
+                for p in prior["probes"].values():
+                    bindings[(state.id, state.reference["id"], p["id"], p["id"])] = p[
+                        "clocks"
+                    ]
+                unit = "placement_id" if state.assignment_mode == "infer" else "site"
+                fresh_units = {g.get(unit) for g in state.groups.values()}
+                for key, old in prior["groups"].items():
+                    if old.get(unit) not in fresh_units:
+                        if key in state.groups:
+                            raise ValueError("Restored/fresh view ID conflict")
+                        state.groups[key] = session_type.project_restored(
+                            state, old, supplied, action["operation_id"]
+                        )
+                for key, old in prior["probes"].items():
+                    if key not in state.probes:
+                        state.probes[key] = session_type.project_restored(
+                            state, old, supplied, action["operation_id"]
+                        )
+                if action.get("projection_version", 1) == 1:
+                    # 157's within-run audit predates cross-run session provenance.
+                    for value in [*state.groups.values(), *state.probes.values()]:
+                        continuity = value.get("frame_continuity")
+                        if (
+                            continuity
+                            and continuity["operation_id"] == action["operation_id"]
+                        ):
+                            for key in (
+                                "source_session",
+                                "original_session",
+                                "source_run",
+                            ):
+                                continuity.pop(key, None)
         edits = [
             a
             for a in actions
@@ -417,6 +458,7 @@ def _load(path, config, session_type, vantage, ancestors, cache, budget):
                 prior,
                 session_type,
                 vantage,
+                inherited=(inherited_groups, inherited_probes),
             )
         snapshot = plain(
             {
@@ -475,7 +517,11 @@ def _load(path, config, session_type, vantage, ancestors, cache, budget):
         fitted_placements = {}
         fitted_windows = {g["id"]: g for g in result.get("hand_windows", [])}
         for group in result["source_groups"]:
-            key = (result["reference"]["id"], group["id"])
+            key = (
+                group.get("session", result["session"]),
+                group.get("reference", result["reference"])["id"],
+                group["id"],
+            )
             if not group["record_ids"] or group["site"] not in (
                 *configuration["sites"],
                 "probe",
@@ -492,7 +538,8 @@ def _load(path, config, session_type, vantage, ancestors, cache, budget):
                     raise ValueError(
                         "Saved estimate placement has no original/edit binding"
                     )
-                fitted_placements[placement] = group["site"]
+                if key[:2] == (result["session"], result["reference"]["id"]):
+                    fitted_placements[placement] = group["site"]
         if result.get("placement_sites", fitted_placements) != fitted_placements:
             raise ValueError("Saved estimate placement/site binding differs")
         if result["reference"] == latest["reference"]:
@@ -534,16 +581,31 @@ def _load(path, config, session_type, vantage, ancestors, cache, budget):
 
 
 def _replay_position_edits(
-    state, packets, start_sequence, actions, prior, session_type, vantage
+    state,
+    packets,
+    start_sequence,
+    actions,
+    prior,
+    session_type,
+    vantage,
+    inherited=({}, {}),
 ):
     """Replay ordered edits at their exact raw receipt boundary; never solve/write."""
     from copy import deepcopy
 
     from deck_edits import replay_edit
 
-    state.groups, state.windows, state.probes = {}, {}, {}
+    state.groups, state.windows, state.probes = (
+        deepcopy(inherited[0]),
+        {},
+        deepcopy(inherited[1]),
+    )
     overrides = {}
-    relevant = [a for a in actions if a["type"] in ("restore-deck", "edit-deck")]
+    relevant = [
+        a
+        for a in actions
+        if a["type"] in ("restore-deck", "edit-deck") and not a.get("retained_noop")
+    ]
     seqs = [a.get("next_sequence") for a in relevant]
     if any(
         type(n) is not int or not start_sequence <= n <= start_sequence + len(packets)
@@ -561,6 +623,8 @@ def _replay_position_edits(
                 state.groups.pop(key, None)
             elif key in state.groups:
                 state.groups[key] = deepcopy(group)
+        if getattr(state, "reference_policy", None) == "joint-originals-v1":
+            return
         for key, group in list(state.groups.items()):
             if "frame_continuity" in group or (
                 key in old and group["record_ids"] == old[key]["record_ids"]
@@ -587,6 +651,11 @@ def _replay_position_edits(
         else:
             if prior is None:
                 raise ValueError("Missing restored source for edit replay")
+            if action.get("projection_version") == 3:
+                state.groups, state.probes = import_originals(
+                    state.groups, state.probes, prior
+                )
+                continue
             unit = "site" if state.assignment_mode == "declared" else "placement_id"
             fresh_units = {g.get(unit) for g in state.groups.values()}
             for key, group in prior["groups"].items():

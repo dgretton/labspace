@@ -21,6 +21,7 @@ from model import (
     JOINTS,
     TRANSFER,
     comparison,
+    context_key,
     fit,
     hand_points,
     probe_rows,
@@ -179,9 +180,9 @@ class Session(base.Session):
         for r in self.estimation_rows(rows):
             if r["kind"] == "hand":
                 key = r["view_id"]
-                if key not in self.windows and len(self.windows) >= getattr(
-                    self, "MAX_HAND_WINDOWS", 12
-                ):
+                if key not in self.windows and len(
+                    set(self.windows) | set(self.groups)
+                ) >= getattr(self, "MAX_HAND_WINDOWS", 12):
                     self.solve_error = (
                         f"{getattr(self, 'MAX_HAND_WINDOWS', 12)} window budget reached; "
                         "raw data retained, start a fresh run"
@@ -189,7 +190,8 @@ class Session(base.Session):
                     continue
                 window = self.windows.setdefault(key, deque(maxlen=21))
                 if window and (
-                    r["site_id"] != window[-1]["site_id"]
+                    r["reference"] != window[-1]["reference"]
+                    or r["site_id"] != window[-1]["site_id"]
                     or r.get("placement_id") != window[-1].get("placement_id")
                     or r.get("tracking_interruption_count")
                     != window[-1].get("tracking_interruption_count")
@@ -246,7 +248,19 @@ class Session(base.Session):
                     accept_needs_review_tip=self.config["accept_needs_review_tip"],
                 )[0]
                 # Explicit new touch replaces this active selection; raw old rows remain.
-                self.probes[p["name"]] = p
+                key = (
+                    json.dumps(
+                        [p["session"], p["reference"], p["name"]], sort_keys=True
+                    )
+                    if getattr(self, "reference_policy", None) == "joint-originals-v1"
+                    else p["name"]
+                )
+                if key not in self.probes and len(self.probes) >= 128:
+                    self.solve_error = (
+                        "128 probe selection budget reached; raw retained"
+                    )
+                    continue
+                self.probes[key] = p
                 dirty = True
         return dirty
 
@@ -301,7 +315,7 @@ class Session(base.Session):
                     [
                         p
                         for n, p in self.probes.items()
-                        if n not in self.config["excluded_probe_features"]
+                        if p["name"] not in self.config["excluded_probe_features"]
                     ]
                 )
                 revision = self.revision
@@ -319,28 +333,60 @@ class Session(base.Session):
             try:
                 assignment = None
                 if assignment_mode == "infer" and groups:
-                    # Multiple explicit views of a placement replace its current
-                    # scoring window; all earlier rows/claims remain in the archive.
-                    latest = {}
-                    for g in groups:
-                        p = g["placement_id"]
-                        if (
-                            p not in latest
-                            or g["clocks"][-1]["performance_now_ms"]
-                            > latest[p]["clocks"][-1]["performance_now_ms"]
+                    # Native times are compared only inside their recorded context.
+                    # The existing assignment model remains context-local; its scores
+                    # are not a joint probability across unknown reset poses.
+                    selections, per_reference = [], []
+                    for context in sorted({context_key(g) for g in groups}):
+                        latest = {}
+                        context_groups = [
+                            g for g in groups if context_key(g) == context
+                        ]
+                        for g in context_groups:
+                            p = g["placement_id"]
+                            if (
+                                p not in latest
+                                or g["clocks"][-1]["performance_now_ms"]
+                                > latest[p]["clocks"][-1]["performance_now_ms"]
+                            ):
+                                latest[p] = g
+                        selected = list(latest.values())
+                        scored = score_assignments(
+                            self.config["wire"],
+                            self.config["noise"],
+                            selected,
+                            self.config["sites"],
+                            JOINTS,
+                            cancelled=lambda: (
+                                self.shutdown.is_set() or self.reason is not None
+                            ),
+                        )
+                        scored.update(
+                            session=context[0], reference=json.loads(context[1])
+                        )
+                        per_reference.append(scored)
+                        if context == context_key(
+                            {"session": self.id, "reference": reference}
                         ):
-                            latest[p] = g
-                    selected = list(latest.values())
-                    assignment = score_assignments(
-                        self.config["wire"],
-                        self.config["noise"],
-                        selected,
-                        self.config["sites"],
-                        JOINTS,
-                        cancelled=lambda: (
-                            self.shutdown.is_set() or self.reason is not None
-                        ),
-                    )
+                            assignment = scored
+                        if scored["status"] == "assigned":
+                            by_placement = {
+                                g["placement_id"]: scored["selected"][g["id"]]
+                                for g in selected
+                            }
+                            selections.extend(
+                                {**g, "site": by_placement[g["placement_id"]]}
+                                for g in (
+                                    context_groups
+                                    if getattr(self, "reference_policy", None)
+                                    == "joint-originals-v1"
+                                    else selected
+                                )
+                            )
+                    assignment = assignment or {
+                        "status": "pending",
+                        "reason": "New reference needs observations",
+                    }
                     assignment.update(
                         input_revision=revision,
                         session=self.id,
@@ -348,15 +394,9 @@ class Session(base.Session):
                         reference=reference,
                         resource_sha256=self.config_hash,
                         supersedes=predecessor,
+                        reference_assignments=deepcopy(per_reference),
                     )
-                    groups = (
-                        [
-                            {**g, "site": assignment["selected"][g["id"]]}
-                            for g in selected
-                        ]
-                        if assignment["status"] == "assigned"
-                        else []
-                    )
+                    groups = selections
                 result = (
                     solve(
                         self.config["wire"],
@@ -367,11 +407,12 @@ class Session(base.Session):
                             self.shutdown.is_set() or self.reason is not None
                         ),
                         sites=self.config["sites"],
+                        target={"session": self.id, "reference": reference},
                     )
                     if groups or len(probes) >= 3
                     else None
                 )
-                if groups and len(probes) >= 3:
+                if result is not None and groups and len(probes) >= 3:
                     routes = {
                         "hand": solve(
                             self.config["wire"],
@@ -381,6 +422,7 @@ class Session(base.Session):
                                 self.shutdown.is_set() or self.reason is not None
                             ),
                             sites=self.config["sites"],
+                            target={"session": self.id, "reference": reference},
                         ),
                         "probe": solve(
                             self.config["wire"],
@@ -391,6 +433,7 @@ class Session(base.Session):
                                 self.shutdown.is_set() or self.reason is not None
                             ),
                             sites=self.config["sites"],
+                            target={"session": self.id, "reference": reference},
                         ),
                     }
                     result["route_comparison"] = comparison(
@@ -404,12 +447,24 @@ class Session(base.Session):
                         solve_seconds=time.monotonic() - started,
                         resource_sha256=self.config_hash,
                         source_groups=[
-                            {k: g[k] for k in ["id", "site", "record_ids", "clocks"]}
+                            {
+                                k: g[k]
+                                for k in [
+                                    "id",
+                                    "site",
+                                    "record_ids",
+                                    "clocks",
+                                    "session",
+                                    "reference",
+                                ]
+                            }
                             for g in groups
                         ]
                         + [
                             {
                                 "id": p["id"],
+                                "session": p["session"],
+                                "reference": p["reference"],
                                 "site": "probe",
                                 "record_ids": [p["id"]],
                                 "clocks": [p["clocks"]],
@@ -418,7 +473,9 @@ class Session(base.Session):
                         ],
                         probe_record_ids=[p["id"] for p in probes],
                     )
-                    result.update(self.result_metadata(groups, probes))
+                    result.update(
+                        self.result_metadata(groups, probes, target_reference=reference)
+                    )
                     result.update(context_metadata)
                 with self.lock:
                     self.expire()
@@ -458,7 +515,7 @@ class Session(base.Session):
             # One active solve, latest bounded state only; no detached queue.
             self.shutdown.wait(0.5)
 
-    def result_metadata(self, groups, probes):
+    def result_metadata(self, groups, probes, *, target_reference=None):
         """Application audit metadata, bound to the worker's frozen inputs."""
         return {}
 

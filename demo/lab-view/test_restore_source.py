@@ -92,17 +92,10 @@ def test_previous_run_real_solve_explicit_restore_fresh_comparison(tmp_path):
         assert receipt["reference_notice"]["source_run"]["path"] == str(old.output)
         assert not s.groups and s.estimate()["restore_available"]
         s.context_action(context_action(s, op="import"))
-        result = wait_result(s)
-        assert (
-            result["session"] == s.id != old.id and result["reference"] == s.reference
-        )
-        np.testing.assert_allclose(
-            result["T_quest_vantage"], baseline["T_quest_vantage"], atol=1e-8
-        )
-        assert "previous run" in result["frame_continuity"]["label"]
+        assert s.result is None  # No identity relationship after import.
         assert len(s.groups) == 3 and not s.receipts and not s.command_unresolved
         assert all(
-            g["frame_continuity"]["original_session"] == old.id
+            g["session"] == old.id and g["reference"] == old.reference
             for g in s.groups.values()
         )
         new_arm = deepcopy(arm)
@@ -113,15 +106,12 @@ def test_previous_run_real_solve_explicit_restore_fresh_comparison(tmp_path):
                 s, deck_rows(s, new_arm, tag="fresh", site=site, shift=(0.04, 0, 0))
             )
         )
-        comparison = s.fresh_comparisons["fresh"]
-        assert comparison["rms_m"] == pytest.approx(0.04, abs=1e-7)
-        assert comparison["baseline_reference"] == old.reference
-        assert "old-0" not in s.groups and len(s.groups) == 3
         mixed = wait_result(s)
-        assert (
-            mixed["session"] == s.id
-            and "previous run" in mixed["frame_continuity"]["label"]
-        )
+        assert len(s.groups) == 4 and len(mixed["references"]) == 2
+        expected = np.array(baseline["T_quest_vantage"])
+        expected[0, 3] += 0.04
+        np.testing.assert_allclose(mixed["T_quest_vantage"], expected, atol=1e-7)
+        assert not s.fresh_comparisons and s.restore_baseline is None
         audit = json.loads((s.output / "context-actions/000000.json").read_bytes())
         assert audit["source"]["source_run"]["session"] == old.id
         assert audit["actor"]["page_owner"] == s.owner
@@ -165,8 +155,8 @@ def test_latest_nonempty_context_and_in_run_restore(tmp_path):
     finally:
         old.close()
     loaded = load_source(old.output, CONFIG, server.Session, server.vantage)
-    assert loaded["context_revision"] == 2
-    assert loaded["groups"] == expected["groups"] and "old-0" not in loaded["groups"]
+    assert loaded["context_revision"] == 3
+    assert loaded["groups"] == expected["groups"] and "old-0" in loaded["groups"]
 
 
 def test_chained_previous_runs_reverify_original(tmp_path):
@@ -180,10 +170,7 @@ def test_chained_previous_runs_reverify_original(tmp_path):
         s.close()
     loaded = load_source(s.output, CONFIG, server.Session, server.vantage)
     assert len(loaded["groups"]) == 3
-    assert all(
-        g["frame_continuity"]["original_session"] == old.id
-        for g in loaded["groups"].values()
-    )
+    assert all(g["session"] == old.id for g in loaded["groups"].values())
     p = old.output / "packets/000000.json"
     p.write_bytes(p.read_bytes() + b" ")
     with pytest.raises(ValueError, match="hash|changed"):
@@ -319,12 +306,12 @@ def test_infer_mode_and_probe_originals_survive_import(tmp_path):
         s.context_action(context_action(s))
         assert len(s.groups) == 3 and len(s.probes) == 1
         assert all(
-            g["session"] == s.id for g in [*s.groups.values(), *s.probes.values()]
+            g["session"] == old.id for g in [*s.groups.values(), *s.probes.values()]
         )
         fresh = deepcopy(row)
         fresh.update(id="fresh-probe", session=s.id, reference=s.reference)
         s.ingest(current_packet(s, [fresh]))
-        assert next(iter(s.probes.values()))["id"] == "fresh-probe"
+        assert len(s.probes) == 2 and list(s.probes.values())[-1]["id"] == "fresh-probe"
         assert identities(old.output) == before
     finally:
         s.close()
@@ -488,3 +475,27 @@ def test_nonempty_initial_context_snapshot_refuses(tmp_path):
     with pytest.raises(ValueError, match="Archived context selection"):
         destination(tmp_path, old.output)
     assert not (tmp_path / "new").exists()
+
+
+def test_imported_exclusions_survive_reset_without_reoffering_source(tmp_path):
+    from test_deck_edits import edit
+
+    old, _ = source_run(tmp_path)
+    old.close()
+    s = destination(tmp_path, old.output)
+    try:
+        begin(s)
+        s.context_action(context_action(s, op="import"))
+        s.context_action(edit(s, list(s.groups), exclude=True))
+        s.start(continuation(s, reference_id="after-exclusion"))
+        assert (
+            not s.groups
+            and s.restore_source is None
+            and not s.estimate()["restore_available"]
+        )
+        s.context_action(context_action(s, op="redundant"))
+        assert not s.groups
+    finally:
+        s.close()
+    with pytest.raises(ValueError, match="no complete"):
+        load_source(s.output, CONFIG, server.Session, server.vantage)

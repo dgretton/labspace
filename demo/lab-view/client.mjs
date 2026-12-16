@@ -7,7 +7,7 @@ import {ArmWindow} from './arm-window.mjs';
 import {DeckCollection,DECK_POLICY} from './deck-collection.mjs';
 import {Bird,BirdIntent,BIRD_POLICY} from './bird.mjs';
 import {ConductorLink} from './conductor-link.mjs';
-import {Drift,armGeometry,priorMarker,boundEstimate,finite3,point,uncertaintyAt,crosses,rigid,dockGeometry,displayPoint,estimateLabel} from './display.mjs';
+import {Drift,armGeometry,priorMarker,boundEstimate,finite3,point,uncertaintyAt,crosses,rigid,dockGeometry,displayPoint,estimateLabel,referencePoints} from './display.mjs';
 const conductor=new ConductorLink(),deckDrift=new Drift(),armDrift=new Drift();
 let models,armGate,deckGate,conductorTimer,armMissing=false,lastGateReason=null,commandRequest=null,dispatching=false,contextChanging=false,resetPending=false,contextRevision=0,audioContext=null,confirmation=null,measurementPose=null;
 const bird=new Bird(),birdIntent=new BirdIntent();
@@ -16,13 +16,13 @@ let pointerState=null,controllerTarget=null,controllerPress=null;
 let recordedPositions=[],positionCatalog=null,positionBasis=null,curatedIds=new Set(),editingDeck=false,editIndex=0,targetIndex=0;
 const editTargets=()=>siteMode==='infer'?Object.keys(resource.sites).map((_,i)=>`placement-${i+1}`):Object.keys(resource.sites);
 const editPosition=()=>positionCatalog?.[editIndex%Math.max(1,positionCatalog.length)];
-function editStatus(){const p=editPosition();return p?`Position ${editIndex+1}/${positionCatalog.length} · ${p.id.slice(0,10)}\nCurrent: ${siteMode==='infer'?p.placement_id:p.site} · ${p.record_count} original rows\nTarget: ${editTargets()[targetIndex]}\nRelabel changes interpretation; Exclude keeps raw data`:'No complete positions in this reference';}
+function editStatus(){const p=editPosition();return p?`Position ${editIndex+1}/${positionCatalog.length} · ${p.id.slice(0,10)}\nReference: ${p.reference?.id??'current'} · Current: ${siteMode==='infer'?p.placement_id:p.site} · ${p.record_count} original rows\nTarget: ${editTargets()[targetIndex]}\nRelabel changes interpretation; Exclude keeps raw data`:'No complete positions in this reference';}
 const controllers=new ControllerView();
 const $=id=>document.getElementById(id),owner=crypto.randomUUID(),reference={id:crypto.randomUUID(),type:'local-floor',generation:0};
 const controls=['view','site','mode','capture','feature','done'],resetControls=['restore','fresh'];
 let referenceNotice=null,restoreAvailable=false,restoring=false,freshComparison=null,contextRequest=null,contextReadGeneration=0;
 const panelControls=()=>referenceNotice?[...controls,...resetControls]:controls;
-const labels=()=>[...(editingDeck?['Previous','Next','Target','Relabel','Exclude','Back']:mode==='arm'?[armGate?.armedAt!==null?'Stop':'Ready','Move','Deck','Skip','Status',doneArmedAt!==null?'Confirm Done':'Done']:[positionId?'Stop':'Start',siteMode==='infer'?'Placement':'Next site','Mode',mode==='hand'?'Positions':'Capture','Arm',doneArmedAt!==null?'Confirm Done':'Done']),...(referenceNotice?['Restore deck','Keep fresh']:[])];
+const labels=()=>[...(editingDeck?['Previous','Next','Target','Relabel','Exclude','Back']:mode==='arm'?[armGate?.armedAt!==null?'Stop':'Ready','Move','Deck','Skip','Status',doneArmedAt!==null?'Confirm Done':'Done']:[positionId?'Stop':'Start',siteMode==='infer'?'Placement':'Next site','Mode',mode==='hand'?'Positions':'Capture','Arm',doneArmedAt!==null?'Confirm Done':'Done']),...(referenceNotice?['Import deck','Acknowledge']:[])];
 function buttons(){for(const [i,c] of controls.entries())$(c).textContent=labels()[i];}
 let doneArmedAt=null,shutdownPromise=null;
 function cancelDone(){doneArmedAt=null;$('done').textContent=editingDeck?'Back':'Done';}
@@ -52,7 +52,7 @@ function pauseTracking(reason){
  if(mode==='hand'&&positionId){deckGate.pause(reason);lastGateReason=null;bird.reset();birdIntent.reset();pointerState=null;controllerTarget=null;controllerPress=null;draw?.clearAim();aim={control:null,ready:false};aimAt=-Infinity;}
  else clearCollection(reason);
 }
-function resetWarning(){if(referenceNotice?.source_run)return `Previous run ${referenceNotice.source_run.path}: verified deck measurements are available. Restore deck assumes the same frame; Keep fresh starts without them.`;return referenceNotice?`Tracking reset at ${new Date(referenceNotice.wallclock_ns/1e6).toLocaleTimeString()}. Earlier deck/arm measurements are in the previous frame.`:'';}
+function resetWarning(){if(referenceNotice?.source_run)return `Previous run ${referenceNotice.source_run.path}: verified deck measurements are available. Import keeps their original references. A fresh fiducial estimates the new relationship.`;return referenceNotice?`Tracking reset at ${new Date(referenceNotice.wallclock_ns/1e6).toLocaleTimeString()}. Earlier deck measurements remain in the joint alignment. Start a fresh fiducial to align this reference. Arm bindings remain historical.`:'';}
 function resetButtons(){
  $('resetWarning').textContent=resetWarning();$('restore').disabled=!active||ended||restoring||contextChanging||!restoreAvailable||dispatching||conductor.busy||conductor.uncertain||!!conductor.state?.in_flight;$('fresh').disabled=!active||ended||restoring||contextChanging||!referenceNotice;
 }
@@ -161,8 +161,8 @@ function stop(reason,close=true){
 async function poll(){
  if(ended)return;const readGeneration=contextReadGeneration;
  try{const e=await request('/estimate');if(e.session!==info.session)throw Error('Run replaced');if(e.phase==='closed'){if(active)throw Error('Run closed');$('alignment').textContent='Session closed; estimates are historical in its archive.';return;}
-  if(!ended&&readGeneration===contextReadGeneration&&!restoring&&!contextChanging){if(e.reference?.id===reference.id&&!contextChanging&&!restoring){positionCatalog=e.positions??null;positionBasis=e.position_basis??null;curatedIds=new Set(e.curated_position_ids??[]);if(positionCatalog)editIndex=Math.min(editIndex,Math.max(0,positionCatalog.length-1));referenceNotice=e.reference_notice??null;restoreAvailable=!!e.restore_available;freshComparison=e.fresh_comparisons?.at(-1)??null;resetButtons();}estimateBusy=!!e.busy;estimateError=e.error??null;assignment=e.assignment??null;$('assignment').textContent=[...(resource?.site_warnings??[]),describeAssignment(assignment)].join('\n');result=current(e.result,info.session,reference)?e.result:null;$('alignment').textContent=(e.result?`${e.result.solver_status} · ${(e.result.rms_m*1000).toFixed(1)} mm RMS · conditional model; physical accuracy unavailable`:e.historical_alignment?'Previous deck alignment retained in archive; new reference is unaligned':'No alignment yet. Aim Bird at Start to collect upright still positions automatically; any Bird click stops collection. Or Capture named points in Probe mode.')+`\n${e.busy?'Solving latest observations…':''} ${e.error??''}`;
-  $('alignment').textContent += `\n${e.result?.frame_continuity?.label??''}\n${freshComparison?`Fresh vs restored: ${(freshComparison.rms_m*1000).toFixed(1)} mm joint RMS; ${(freshComparison.max_joint_m*1000).toFixed(1)} mm worst joint. No refit; includes placement/tracking error.`:e.restore_receipt?(e.comparison_status??'Start fresh deck collection for comparison'):''}`;
+  if(!ended&&readGeneration===contextReadGeneration&&!restoring&&!contextChanging){if(e.reference?.id===reference.id&&!contextChanging&&!restoring){positionCatalog=e.positions??null;positionBasis=e.position_basis??null;curatedIds=new Set(e.curated_position_ids??[]);if(positionCatalog)editIndex=Math.min(editIndex,Math.max(0,positionCatalog.length-1));referenceNotice=e.reference_notice??null;restoreAvailable=!!e.restore_available;freshComparison=e.fresh_comparisons?.at(-1)??null;resetButtons();}estimateBusy=!!e.busy;estimateError=e.error??null;assignment=e.assignment??null;$('assignment').textContent=[...(resource?.site_warnings??[]),describeAssignment(assignment)].join('\n');result=current(e.result,info.session,reference)?e.result:null;$('alignment').textContent=(e.result?`${e.result.solver_status} · ${(e.result.rms_m*1000).toFixed(1)} mm RMS · conditional model; physical accuracy unavailable`:e.historical_alignment?'Earlier deck measurements retained; new reference needs a fresh fiducial':'No alignment yet. Aim Bird at Start to collect upright still positions automatically; any Bird click stops collection. Or Capture named points in Probe mode.')+`\n${e.busy?'Solving latest observations…':''} ${e.error??''}`;
+  $('alignment').textContent += `\n${e.result?.references?.length??0} recorded references in joint solve. Orange points are projected originals; blue points belong to this reference.`;
   $('details').textContent=JSON.stringify({assignment,frame_continuity:e.result?.frame_continuity??null,fresh_comparisons:e.fresh_comparisons??[],comparison_status:e.comparison_status??null,...(e.result?{reference:e.result.reference,conditional_covariance:e.result.conditional_covariance,residuals:e.result.residuals,source_groups:e.result.source_groups,route_comparison:e.result.route_comparison,route_estimates:e.result.route_estimates}:{status:e.error??'Waiting for a still hand position or three noncollinear probe points'})},null,2);}
  }catch(e){result=null;estimateError=String(e);deckDrift.clear();if(!ended)status(`Deck estimate unreachable / stale: ${e}`);}
  if(!ended)pollTimer=setTimeout(poll,1000);
@@ -291,7 +291,14 @@ function activeSitePositions(){
  for(const p of recordedPositions)if(!curatedIds.has(p.id)&&p.packet.ack&&(siteMode==='infer'?p.placement_id===placement():p.site===site()))positions.set(p.id,p);
  return [...positions.values()];
 }
-function activeSiteGeometry(){const positions=editingDeck?(editPosition()?[editPosition()]:[]):activeSitePositions();return mode==='arm'?[]:positions.filter(w=>w.points_m?.length===25&&w.points_m.every(finite3)).map(w=>crosses(w.points_m,editingDeck?[1,1,.3,1]:w.restored?[1,.55,.3,1]:[.3,.85,1,1],.003));}
+function activeSiteGeometry(){
+ const positions=editingDeck?(editPosition()?[editPosition()]:[]):activeSitePositions();
+ if(mode==='arm')return [];
+ return positions.flatMap(w=>{
+  const displayed=referencePoints(w,result,info.session,reference);
+  return displayed?[crosses(displayed.points,editingDeck?[1,1,.3,1]:displayed.projected?[1,.55,.3,1]:[.3,.85,1,1],.003)]:[];
+ });
+}
 function positionStatus(){const pending=recordedPositions.filter(p=>!p.packet.ack).length;return `${activeSitePositions().length} saved positions at ${siteLabel()}${pending?` · ${pending} awaiting receipt`:''}`;}
 function configuration(){return {format:'labspace-deck-arm-view-v1',acquisition_id:owner,hand_fiducial_policy_sha256:models.hand_fiducial_sha256,reference:{...reference},resource_sha256:resource.config_sha256,axes:'Native WebXR Y-up metres xyzw',input_policy:BIRD_POLICY,panel_policy:{revision:'world-panel-bird-v2',deck_stop:'any right Bird click while collecting; aimed action consumed',selection:'exact button rectangle, no gaze latch or grace',controller:'right-controller-ray-dwell-and-fresh-press'},measurement_accept:'aimed Bird Start; repeated automatic deck positions; any Bird click stops deck; otherwise aimed Bird or controller actions; no free pinch',deck_gate:DECK_POLICY,tracking_interruption_policy:'fresh-reference-continue-v2',site_mode:siteMode,tip_sha256:resource.tip_sha256,tip_needs_review_accepted:resource.tip_accepted};}
 async function changeReference(){
@@ -336,7 +343,7 @@ async function contextAction(name){
    if(receipt.session!==info.session||receipt.context_revision!==revision)throw Error('Context action receipt mismatch');
    if(contextRevision!==revision||ended)return;
    referenceNotice=null;if(name==='restore')restoreAvailable=false;event('context-action-acknowledged',{receipt});
-   notice=name==='restore'?'Deck restored under operator continuity assumption; arm windows remain historical. Start fresh collection for comparison':'Reset warning acknowledged; collecting fresh measurements';
+   notice=name==='restore'?'Original deck references imported. Start fresh collection to align this reference; arm bindings remain historical':'Reset warning acknowledged; old references remain in the joint alignment';
   }catch(e){notice=`Context action not acknowledged: ${e}. Inspect archive/status before proceeding`;status(notice);}
   finally{restoring=false;resetButtons();if(resetPending)void changeReference();}
  })();await contextRequest;

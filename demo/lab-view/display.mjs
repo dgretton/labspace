@@ -113,3 +113,14 @@ export function dockGeometry(d,T){
   {point_m:P(d.slope_arrow_vantage_m[1]),label:'coupling slope cue ↑ toward door (nominal)'},
   ...pickups.map(([name,p])=>({point_m:P(p),label:`${name} pickup (declared)`})),...transferMarkers]};
 }
+
+// Original source coordinates remain separate from their conditional display.
+export function referencePoints(window,estimate,session,reference){
+ const same=(a,b)=>a&&b&&a.id===b.id&&a.type===b.type&&a.generation===b.generation;
+ if(window.points_m?.length!==25||!window.points_m.every(finite3))return null;
+ if(!window.reference||(window.session===session&&same(window.reference,reference)))return {points:window.points_m,projected:false};
+ if(!estimate||estimate.session!==session||!same(estimate.reference,reference)||estimate.nullity!==0||!Array.isArray(estimate.references)||estimate.references.length>16)return null;
+ const matches=estimate.references.filter(r=>r.session===window.session&&same(r.reference,window.reference));
+ if(matches.length!==1||matches[0].relative_nullity!==0||!rigid(matches[0].T_target_reference))return null;
+ return {points:window.points_m.map(p=>point(matches[0].T_target_reference,p)),projected:true};
+}

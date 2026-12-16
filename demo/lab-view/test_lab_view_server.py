@@ -202,7 +202,7 @@ def test_reload_and_reset_archive_old_binding_preserve_deadline(tmp_path):
         receipt = s.start(request)
         assert receipt["remaining_s"] == 7
         assert receipt["next_sequence"] == 1 and receipt["context_revision"] == 2
-        assert s.deadline == 10 and not s.groups and s.result is None
+        assert s.deadline == 10 and list(s.groups) == ["old-view"] and s.result is None
         assert (s.output / "start.json").read_bytes() == original_start
         assert (
             json.loads((s.output / "contexts/000001.json").read_bytes())[
@@ -310,8 +310,11 @@ def test_solver_completion_after_reset_cannot_retag_or_clear_current(
 
     monkeypatch.setattr(server.vantage, "score_assignments", blocked)
     s.assignment_mode = "infer"
+    s.contexts[-1]["configuration"]["site_mode"] = "infer"
     s.groups["old"] = {
         "id": "old",
+        "session": s.id,
+        "reference": deepcopy(s.reference),
         "placement_id": "placement-1",
         "clocks": [{"performance_now_ms": 1}],
     }
@@ -437,94 +440,91 @@ def wait_result(s):
     raise AssertionError("Owned numerical worker did not finish")
 
 
-def test_actual_restoration_fresh_shift_supersession_and_unchanged_originals(tmp_path):
+def test_reset_joint_one_fiducial_preserves_old_originals(tmp_path):
     import numpy as np
+    from model import SE3, apply
 
     s, arm, _ = setup(tmp_path)
     try:
-        sites = list(s.config["sites"])[:3]
-        original = current_packet(
+        sites = list(s.config["sites"])
+        raw = current_packet(
             s,
             [
                 r
                 for i, site in enumerate(sites)
-                for r in deck_rows(s, arm, tag=f"original-157-{i}", site=site)
+                for r in deck_rows(s, arm, tag=f"old-{i}", site=site)
             ],
         )
-        s.ingest(original)
+        s.ingest(raw)
         s.thread = threading.Thread(target=s.work)
         s.thread.start()
         before = wait_result(s)
-        assert before["solver_status"] == "STATIONARY"
-        old_reference = deepcopy(s.reference)
-        old_ids = {i for g in s.groups.values() for i in g["record_ids"]}
-        notice = s.start(continuation(s))["reference_notice"]
-        assert notice and s.estimate()["reference_notice"] == notice
-        assert s.result is None and not s.groups  # No automatic restoration.
-        request = context_action(s)
-        restored = s.context_action(request)
-        assert restored["scope"].startswith("deck only") and "source" not in restored
-        assert s.context_action(request) == restored
-        assert s.context_action(context_action(s, op="another-click")) == restored
-        assert len(s.context_actions) == 1
-        assert s.reference_notice is None
-        after = wait_result(s)
-        assert (
-            after["frame_continuity"]["label"]
-            == "restored from pre-reset frame (assumed same)"
+        old = deepcopy(s.deck_snapshot())
+        s.start(continuation(s))
+        assert s.result is None and not s.estimate()["restore_available"]
+        reset = SE3.from_rodrigues([0.8, -0.6, 1.1], [0.4, -0.8, 0.3]).matrix()
+        rows = deck_rows(s, arm, tag="new", site=sites[0])
+        for row in rows:
+            for joint in row["joints"]:
+                joint["position_m"] = apply(reset, joint["position_m"]).tolist()
+        s.ingest(current_packet(s, rows))
+        recovered = wait_result(s)
+        assert len(recovered["references"]) == 2 and recovered["nullity"] == 0
+        np.testing.assert_allclose(
+            recovered["T_quest_vantage"],
+            reset @ np.array(before["T_quest_vantage"]),
+            atol=1e-7,
+        )
+        assert {g["id"] for g in recovered["source_groups"]} == {
+            "old-0",
+            "old-1",
+            "old-2",
+            "new",
+        }
+        for key, g in old["groups"].items():
+            assert s.deck_snapshot()["groups"][key] == g
+        assert (s.output / "packets/000000.json").read_bytes() == raw
+        http = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        http.state = s
+        thread = threading.Thread(target=http.serve_forever)
+        thread.start()
+        try:
+            with urllib.request.urlopen(
+                f"http://127.0.0.1:{http.server_port}/estimate"
+            ) as response:
+                actual = json.load(response)
+            assert actual["result"] == recovered
+            (tmp_path / "joint-replies.json").write_text(
+                json.dumps({"before": before, "after": recovered, "state": actual})
+            )
+        finally:
+            http.shutdown()
+            thread.join()
+            http.server_close()
+        from restore_source import load_source
+
+        loaded = load_source(
+            s.output,
+            server.VANTAGE / "resources/vantage-20261207-conditional.json",
+            server.Session,
+            server.vantage,
+        )
+        rebuilt = server.vantage.solve(
+            s.config["wire"],
+            s.config["noise"],
+            list(loaded["groups"].values()),
+            list(loaded["probes"].values()),
+            sites=s.config["sites"],
+            target={"session": s.id, "reference": s.reference},
         )
         np.testing.assert_allclose(
-            after["T_quest_vantage"], before["T_quest_vantage"], atol=1e-9
+            rebuilt["T_quest_vantage"], recovered["T_quest_vantage"], atol=1e-8
         )
-        assert after["reference"] == s.reference and after["reference"] != old_reference
-        assert {i for g in s.groups.values() for i in g["record_ids"]} == old_ids
-        assert all(
-            g["frame_continuity"]["original_reference"] == old_reference
-            for g in s.groups.values()
-        )
-        assert (s.output / "packets/000000.json").read_bytes() == original
-        archived = json.loads((s.output / "context-actions/000000.json").read_text())
-        assert (
-            archived["actor"]["page_owner"] == s.owner
-            and archived["actor"]["authenticated_person"] is False
-        )
-        assert archived["source"]["reference"] == old_reference
-        baseline = deepcopy(s.restore_baseline)
-        # One fresh 40 mm-shifted view reports that displacement BEFORE its refit.
-        s.ingest(
-            current_packet(
-                s,
-                deck_rows(s, arm, tag="fresh-157-a", site=sites[0], shift=(0.04, 0, 0)),
-            )
-        )
-        report = s.estimate()["fresh_comparisons"][0]
-        assert abs(report["rms_m"] - 0.04) < 0.0001
-        assert report["restored_T_quest_vantage"] == before["T_quest_vantage"]
-        assert report["baseline_reference"] == old_reference
-        assert "original-157-0" not in s.groups and len(s.groups) == 3
-        assert s.restore_baseline == baseline
-        mixed = wait_result(s)
-        assert len(mixed["frame_continuity"]["sources"]) == 2
-        # Further complete current views supersede the remaining restored units.
-        for i, site in enumerate(sites[1:], 1):
-            s.ingest(
-                current_packet(
-                    s,
-                    deck_rows(
-                        s, arm, tag=f"fresh-157-{i}", site=site, shift=(0.04, 0, 0)
-                    ),
-                )
-            )
-        fresh = wait_result(s)
-        assert "frame_continuity" not in fresh
-        assert len(s.fresh_comparisons) == 3
         np.testing.assert_allclose(
-            np.asarray(fresh["T_quest_vantage"])[:3, 3],
-            np.asarray(before["T_quest_vantage"])[:3, 3] + [0.04, 0, 0],
-            atol=0.0001,
+            rebuilt["conditional_covariance"],
+            recovered["conditional_covariance"],
+            atol=1e-10,
         )
-        assert len(list((s.output / "context-actions").glob("*.json"))) == 4
-        assert (s.output / "packets/000000.json").read_bytes() == original
     finally:
         s.close()
 
@@ -552,10 +552,10 @@ def test_restore_only_explicit_current_context_and_unresolved_blocks(tmp_path):
         s.command_unresolved = "unresolved-move"
         with pytest.raises(ValueError, match="unresolved"):
             s.context_action(request)
-        assert not s.groups and not s.context_actions and s.reference_notice
+        assert len(s.groups) == 1 and not s.context_actions and s.reference_notice
         # Acknowledge the warning without restoring, even with an unresolved move.
         s.context_action(context_action(s, "acknowledge-reset", "ack-157"))
-        assert s.reference_notice is None and not s.groups
+        assert s.reference_notice is None and len(s.groups) == 1
         s.command_unresolved = None  # Test setup, never a production recovery action.
         s.context_action(request)
         assert all("role" not in g for g in s.groups.values())
@@ -570,29 +570,20 @@ def test_restore_only_explicit_current_context_and_unresolved_blocks(tmp_path):
         s.close()
 
 
-def test_repeated_reset_preserves_source_and_original_lineage(tmp_path):
+def test_repeated_reset_preserves_original_context_and_never_supersedes(tmp_path):
     s, arm, _ = setup(tmp_path)
     try:
-        s.ingest(
-            current_packet(
-                s,
-                deck_rows(s, arm, tag="157-chain", site=next(iter(s.config["sites"]))),
+        site = next(iter(s.config["sites"]))
+        s.ingest(current_packet(s, deck_rows(s, arm, tag="old", site=site)))
+        old = s.deck_snapshot()["groups"]["old"]
+        for index in range(3):
+            s.start(continuation(s, reference_id=f"reset-{index}"))
+            assert s.result is None
+            s.ingest(
+                current_packet(s, deck_rows(s, arm, tag=f"new-{index}", site=site))
             )
-        )
-        original = deepcopy(s.reference)
-        s.start(continuation(s))
-        s.start(continuation(s, reference_id="third-empty-frame"))
-        s.context_action(context_action(s))
-        assert (
-            next(iter(s.groups.values()))["frame_continuity"]["original_reference"]
-            == original
-        )
-        s.start(continuation(s, reference_id="fourth-frame"))
-        s.context_action(context_action(s, op="second-restore"))
-        ancestry = next(iter(s.groups.values()))["frame_continuity"]
-        assert ancestry["original_reference"] == original
-        assert ancestry["prior_operation_id"] == "restore-157"
-        assert len(s.groups) == 1
+        assert len(s.groups) == 4 and s.deck_snapshot()["groups"]["old"] == old
+        assert not s.fresh_comparisons and s.restore_baseline is None
     finally:
         s.close()
 
@@ -611,14 +602,14 @@ def test_fresh_current_window_wins_and_archive_failure_leaves_selection(
         with pytest.raises(ValueError, match="budget"):
             s.context_action(context_action(s))
         assert (
-            list(s.groups) == ["157-current"]
+            set(s.groups) == {"157-old", "157-current"}
             and s.revision == revision
             and s.reference_notice
         )
         s.action_bytes = 0
         s.context_action(context_action(s))
         assert (
-            list(s.groups) == ["157-current"]
+            set(s.groups) == {"157-old", "157-current"}
             and "frame_continuity" not in s.groups["157-current"]
         )
     finally:
@@ -686,11 +677,11 @@ def test_probe_restore_then_new_touch_supersedes_without_copying_raw(tmp_path):
         s.start(continuation(s))
         s.context_action(context_action(s))
         probe = next(iter(s.probes.values()))
-        assert probe["frame_continuity"]["original_reference"] == row["reference"]
+        assert probe["reference"] == row["reference"]
         row.update(id="fresh-probe-157", reference=deepcopy(s.reference))
         s.ingest(current_packet(s, [row]))
-        assert len(s.probes) == 1
-        assert next(iter(s.probes.values()))["id"] == "fresh-probe-157"
+        assert len(s.probes) == 2
+        assert list(s.probes.values())[-1]["id"] == "fresh-probe-157"
         assert "frame_continuity" not in next(iter(s.probes.values()))
         assert (s.output / "packets/000000.json").read_bytes() == original
     finally:
@@ -708,40 +699,37 @@ def test_context_action_malformed_refuses_without_effect(tmp_path, value):
         s.close()
 
 
-def test_inferred_restore_comparison_uses_previous_assignment_not_nearest_site(
-    tmp_path,
-):
+def test_inferred_reference_assignments_keep_native_clocks_separate(tmp_path):
     s, arm, _ = setup(tmp_path)
     try:
-        s.assignment_mode = "infer"
-        s.contexts[-1]["configuration"]["site_mode"] = "infer"
-        sites = list(s.config["sites"])[:3]
-        rows = []
-        for i, site in enumerate(sites):
-            batch = deck_rows(s, arm, tag=f"157-infer-{i}", site=site)
-            for row in batch:
-                row["site_id"] = sites[0]  # Deliberately wrong operator hint.
-            rows.extend(batch)
-        s.ingest(current_packet(s, rows))
+        request = continuation(s)
+        request["configuration"]["site_mode"] = "infer"
+        s.start(request)
+        sites = list(s.config["sites"])
         s.thread = threading.Thread(target=s.work)
         s.thread.start()
-        before = wait_result(s)
-        assert {g["id"]: g["site"] for g in before["source_groups"]} == {
-            f"157-infer-{i}": site for i, site in enumerate(sites)
+        for context in range(2):
+            if context:
+                s.start(continuation(s, reference_id="third"))
+            rows = []
+            for i, site in enumerate(sites):
+                batch = deck_rows(
+                    s,
+                    arm,
+                    tag=f"{context}-{i}",
+                    site=site,
+                    shift=(0, 0, 0),
+                )
+                for row in batch:
+                    row["site_id"] = sites[0]
+                rows.extend(batch)
+            s.ingest(current_packet(s, rows))
+            result = wait_result(s)
+        assert len(result["references"]) == 2 and len(result["source_groups"]) == 6
+        assert {g["id"]: g["site"] for g in result["source_groups"]} == {
+            f"{c}-{i}": site for c in range(2) for i, site in enumerate(sites)
         }
-        s.start(continuation(s))
-        s.context_action(context_action(s))
-        wait_result(s)
-        batch = deck_rows(
-            s, arm, tag="157-infer-fresh", site=sites[2], shift=(0.04, 0, 0)
-        )
-        for row in batch:
-            row["site_id"] = sites[0]
-        s.ingest(current_packet(s, batch))
-        comparison = s.estimate()["fresh_comparisons"][0]
-        assert comparison["site"] == sites[2]
-        assert abs(comparison["rms_m"] - 0.04) < 0.0001
-        assert "157-infer-2" not in s.groups
+        assert len(s.assignment["reference_assignments"]) == 2
     finally:
         s.close()
 
@@ -761,30 +749,23 @@ def test_restore_preserves_all_windows_then_fresh_replaces_whole_site(tmp_path):
         s.context_action(context_action(s))
         assert set(s.groups) == {"157-window-one", "157-window-two"}
         s.ingest(current_packet(s, deck_rows(s, arm, tag="157-fresh-one", site=site)))
-        assert list(s.groups) == ["157-fresh-one"]
+        assert set(s.groups) == {"157-window-one", "157-window-two", "157-fresh-one"}
     finally:
         s.close()
 
 
-def test_comparison_archive_failure_closes_run_after_raw_commit(tmp_path):
+def test_joint_reset_has_no_frozen_fit_comparison_or_action_dependency(tmp_path):
     s, arm, _ = setup(tmp_path)
     try:
         site = next(iter(s.config["sites"]))
-        s.ingest(
-            current_packet(s, deck_rows(s, arm, tag="157-audit-original", site=site))
-        )
-        s.thread = threading.Thread(target=s.work)
-        s.thread.start()
-        wait_result(s)
+        s.ingest(current_packet(s, deck_rows(s, arm, tag="old", site=site)))
         s.start(continuation(s))
-        s.context_action(context_action(s))
         s.action_bytes = 16 * 1024 * 1024
-        raw = current_packet(s, deck_rows(s, arm, tag="157-audit-fresh", site=site))
-        with pytest.raises(ValueError, match="budget"):
-            s.ingest(raw)
-        assert s.reason and s.estimate()["result"] is None
+        raw = current_packet(s, deck_rows(s, arm, tag="new", site=site))
+        s.ingest(raw)
+        assert s.reason is None and not s.context_actions and not s.fresh_comparisons
+        assert set(s.groups) == {"old", "new"}
         assert (s.output / "packets/000001.json").read_bytes() == raw
-        assert list(s.groups) == ["157-audit-fresh"]
     finally:
         s.close()
 
@@ -826,14 +807,18 @@ def test_display_windows_bind_actual_solve_snapshot_and_restoration(tmp_path):
         s.start(continuation(s))
         assert s.estimate()["result"] is None
         s.context_action(context_action(s, op="163-restore"))
-        restored = wait_result(s)
-        assert all(w["restored"] for w in restored["hand_windows"])
-        assert [w["points_m"] for w in restored["hand_windows"]] == [
+        assert s.result is None
+        assert [w["points_m"] for w in s.estimate()["positions"]] == [
             w["points_m"] for w in frozen
         ]
         s.ingest(current_packet(s, deck_rows(s, arm, tag="163-fresh", site=sites[0])))
         fresh = wait_result(s)
-        assert {w["id"] for w in fresh["hand_windows"]} == {"163-fresh", "163-c"}
+        assert {w["id"] for w in fresh["hand_windows"]} == {
+            "163-a",
+            "163-b",
+            "163-c",
+            "163-fresh",
+        }
         assert solved["hand_windows"] == frozen
         assert (s.output / "packets/000000.json").read_bytes() == original
         assert len(server.vantage.base.encoded(fresh["hand_windows"])) < 16384

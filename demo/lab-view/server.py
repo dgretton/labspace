@@ -24,6 +24,7 @@ sys.path.insert(0, str(VANTAGE))
 sys.path.insert(0, str(WEB))
 sys.path.insert(0, str(ROOT))
 from deck_edits import apply_edit, basis
+from reference_history import import_originals
 
 from lab_geometry.dock import declared_dock
 
@@ -33,6 +34,7 @@ spec.loader.exec_module(vantage)
 
 
 class Session(vantage.Session):
+    reference_policy = "joint-originals-v1"
     MAX_HAND_WINDOWS = 128  # Rolling deck collection; standalone Vantage remains 12.
     MAX_DURATION = 43200  # New combined page only; original viewers keep their limits.
     MAX_PREPARE = 43200  # Dana: a fresh run must still be startable whenever she returns to the headset.
@@ -140,6 +142,12 @@ class Session(vantage.Session):
                 raise ValueError(
                     "Invalid active run/resource/policy/fresh reference binding"
                 )
+            if (self.groups or self.probes) and c.get(
+                "site_mode", "declared"
+            ) != self.assignment_mode:
+                raise ValueError(
+                    "Retained selections require the same declared/infer meaning"
+                )
             if self.restore_source and c.get(
                 "site_mode", "declared"
             ) != self.restore_source.get("site_mode", self.assignment_mode):
@@ -156,7 +164,7 @@ class Session(vantage.Session):
                 or value["previous_context_revision"] != len(self.contexts)
             ):
                 raise ValueError("Explicit current owner/context continuation required")
-            if len(self.contexts) >= 128 or any(
+            if len(self.contexts) >= 16 or any(
                 x["configuration"]["reference"]["id"] == r["id"] for x in self.contexts
             ):
                 raise ValueError("Context budget or reused reference")
@@ -166,6 +174,7 @@ class Session(vantage.Session):
                 "configuration": deepcopy(c),
                 "context_revision": len(self.contexts) + 1,
                 "hand_window_limit": self.MAX_HAND_WINDOWS,
+                "reference_policy": self.reference_policy,
                 "next_sequence": len(self.receipts),
                 "next_event_sequence": len(self.event_receipts),
                 "duration_s": self.duration,
@@ -203,8 +212,8 @@ class Session(vantage.Session):
             self.assignment_mode = c.get("site_mode", "declared")
             self.contexts.append(receipt)
             self.context_bytes += len(raw)
-            if self.groups or self.probes or self.position_edits:
-                self.restore_source = archived["deck_selection"]
+            # In-run selections remain in their original contexts automatically.
+            # Only explicitly verified cross-run input needs an import action.
             self.reference_notice = (
                 {
                     "wallclock_ns": receipt["wallclock_ns"],
@@ -219,10 +228,7 @@ class Session(vantage.Session):
             self.restore_revision = None
             self.fresh_comparisons = {}
             receipt["reference_notice"] = deepcopy(self.reference_notice)
-            self.position_edits.clear()
-            self.groups.clear()
-            self.windows.clear()
-            self.probes.clear()
+            self.windows.clear()  # Never join an incomplete window across reset.
             if self.result is not None:
                 self.historical_alignment = {
                     key: deepcopy(self.result[key])
@@ -231,6 +237,7 @@ class Session(vantage.Session):
                 }
             self.result = self.assignment = self.solve_error = None
             self.revision += 1  # Old in-flight solver results cannot publish here.
+            self.changed.set()
             return deepcopy(receipt)
 
     def deck_snapshot(self):
@@ -246,6 +253,7 @@ class Session(vantage.Session):
         return plain(
             {
                 "context_revision": len(self.contexts),
+                "reference_policy": self.reference_policy,
                 "reference": deepcopy(self.reference),
                 "site_mode": self.assignment_mode,
                 "session": self.id,
@@ -360,29 +368,21 @@ class Session(vantage.Session):
         groups, probes = deepcopy(self.groups), deepcopy(self.probes)
         if action == "restore-deck":
             source = self.restore_source
-            if source is None:
+            if source is None and len(self.contexts) < 2:
                 raise ValueError("No previous deck measurements to restore")
             event.update(
-                reason="operator asserted continuity after reset",
-                assumption="identity transform between references; not measured",
+                reason="explicit verified import"
+                if source
+                else "original references already retained",
+                assumption="separate reference poses estimated jointly; no identity transform",
                 scope="deck only; arm windows retain original command/frame binding",
-                projection_version=2,
-                source=deepcopy(source),
+                projection_version=3,
             )
-            unit = "placement_id" if self.assignment_mode == "infer" else "site"
-            fresh_units = {g.get(unit) for g in groups.values()}
-            for name, old in source["groups"].items():
-                if old.get(unit) in fresh_units:
-                    continue  # A fresh current-context window already supersedes this unit.
-                if name in groups:
-                    raise ValueError("Restored/fresh position ID conflict")
-                groups[name] = self.project_restored(old, source, op)
-                groups[name]["mean"] = np.asarray(groups[name]["mean"])
-            for name, old in source["probes"].items():
-                if name not in probes:
-                    probes[name] = self.project_restored(old, source, op)
-                    for k in ("local", "observed", "tip_loading"):
-                        probes[name][k] = np.asarray(probes[name][k])
+            if source:
+                event["source"] = deepcopy(source)
+                groups, probes = import_originals(groups, probes, source)
+            else:
+                event["retained_noop"] = True
             event["selected_group_ids"] = list(groups)
             event["selected_probe_ids"] = [p["id"] for p in probes.values()]
         receipt = self.save_context_action(
@@ -391,19 +391,11 @@ class Session(vantage.Session):
         self.reference_notice = None
         if action == "restore-deck":
             self.restore_receipt = receipt
+            self.restore_source = (
+                None  # Never re-offer an imported source after later exclusions/reset.
+            )
             self.groups, self.probes = groups, probes
-            self.restore_baseline = deepcopy(source.get("last_alignment"))
-            if self.restore_baseline:
-                self.restore_baseline["frame_continuity"] = self.result_metadata(
-                    [
-                        self.project_restored(g, source, op)
-                        for g in source["groups"].values()
-                    ],
-                    [
-                        self.project_restored(p, source, op)
-                        for p in source["probes"].values()
-                    ],
-                )["frame_continuity"]
+            self.restore_baseline = None  # Saved fits are never recovery evidence.
             self.result = self.assignment = self.solve_error = None
             self.revision += 1
             self.restore_revision = self.revision
@@ -411,6 +403,7 @@ class Session(vantage.Session):
         return receipt
 
     def project_restored(self, old, source, operation_id):
+        """Legacy archive verification only; live recovery never calls this."""
         projected = deepcopy(old)
         projected["session"] = self.id
         projected["reference"] = deepcopy(self.reference)
@@ -435,27 +428,14 @@ class Session(vantage.Session):
         }
         return projected
 
-    def result_metadata(self, groups, probes):
-        restored = [
-            {"id": g["id"], **deepcopy(g["frame_continuity"])}
-            for g in [*groups, *probes]
-            if "frame_continuity" in g
-        ]
-        metadata = (
-            {
-                "frame_continuity": {
-                    "label": "restored from previous run / pre-reset frame (assumed same)"
-                    if any(g.get("source_run") for g in restored)
-                    else "restored from pre-reset frame (assumed same)",
-                    "sources": restored,
-                    "uncertainty": "Frame continuity is operator asserted, not measured or represented by the conditional covariance",
-                }
-            }
-            if restored
-            else {}
-        )
+    def result_metadata(self, groups, probes, *, target_reference=None):
+        metadata = {"reference_policy": self.reference_policy}
         metadata["placement_sites"] = {
-            g["placement_id"]: g["site"] for g in groups if g.get("placement_id")
+            g["placement_id"]: g["site"]
+            for g in groups
+            if g.get("placement_id")
+            and g["reference"] == (target_reference or self.reference)
+            and g["session"] == self.id
         }
         # Capture from this solve's immutable group snapshot, never from the live
         # collector after it has advanced. These are exactly the 25 window means
@@ -467,7 +447,9 @@ class Session(vantage.Session):
                 "placement_id": g.get("placement_id"),
                 "points_m": np.asarray(g["mean"]).tolist(),
                 "record_count": len(g["record_ids"]),
-                "restored": "frame_continuity" in g,
+                "restored": False,
+                "session": g["session"],
+                "reference": deepcopy(g["reference"]),
                 "interpretation": deepcopy(g.get("interpretation")),
             }
             for g in groups
@@ -506,27 +488,24 @@ class Session(vantage.Session):
                     }
                 ),
                 "fresh_comparisons": deepcopy(list(self.fresh_comparisons.values())),
-                "comparison_status": (
-                    "First complete fresh position versus the frozen last pre-reset alignment (no refit)"
-                    if self.restore_baseline
-                    else "No calculated restored baseline available yet; fresh fit is not a comparison"
-                )
-                if self.restore_receipt
-                else None,
+                "comparison_status": None,
             }
 
     def ingest(self, raw):
         with self.lock:
             value = json.loads(raw)
-            if (
-                self.restore_baseline is None
-                and self.result
-                and self.result.get("frame_continuity")
-                and self.result.get("input_revision") == self.restore_revision
-            ):
-                self.restore_baseline = deepcopy(self.result)
-            old_groups = deepcopy(self.groups)
             old_count = len(self.receipts)
+            for row in value.get("records", []):
+                old = self.groups.get(row.get("view_id"))
+                if (
+                    old
+                    and row.get("role") != "arm"
+                    and (
+                        row.get("reference") != old["reference"]
+                        or row.get("session") != old["session"]
+                    )
+                ):
+                    raise ValueError("View ID reused across recorded contexts")
             receipt = super().ingest(raw)
             for key, edit in self.position_edits.items():
                 group = self.groups.get(key)
@@ -538,29 +517,6 @@ class Session(vantage.Session):
                 elif group is not None:
                     self.groups[key] = deepcopy(edit["group"])
             if len(self.receipts) != old_count:
-                # A new full window replaces restored windows for that site/placement.
-                # It is compared with the frozen restored fit before a fresh refit.
-                for key, group in list(self.groups.items()):
-                    if "frame_continuity" in group or (
-                        key in old_groups
-                        and group["record_ids"] == old_groups[key]["record_ids"]
-                    ):
-                        continue
-                    unit = "placement_id" if self.assignment_mode == "infer" else "site"
-                    for old_key, old in list(self.groups.items()):
-                        if "frame_continuity" in old and old.get(unit) == group.get(
-                            unit
-                        ):
-                            del self.groups[old_key]
-                    try:
-                        self.compare_fresh(group)
-                    except (ValueError, OSError):
-                        # Raw append already committed. Do not allow an unaudited
-                        # derived transition to continue after archive failure.
-                        self.stop(
-                            "Fresh comparison archive failed; raw packet retained"
-                        )
-                        raise
                 for row in value["records"]:
                     if row.get("kind") != "event":
                         continue
@@ -574,52 +530,6 @@ class Session(vantage.Session):
                     ):
                         self.command_unresolved = None
             return receipt
-
-    def compare_fresh(self, group):
-        baseline = self.restore_baseline
-        if baseline is None or group["id"] in self.fresh_comparisons:
-            return
-        site = group["site"]
-        if self.assignment_mode == "infer":
-            # Freeze the old assigned label for this explicit placement. Never
-            # choose the closest site to make this comparison look good.
-            site = baseline["placement_sites"].get(group.get("placement_id"))
-            if site is None:
-                return
-        local = (
-            np.array(
-                [
-                    self.config["wire"]["hand_fiducial"]["joints_local_m"][n]
-                    for n in vantage.JOINTS
-                ]
-            )
-            + self.config["sites"][site]
-        )
-        T = np.asarray(baseline["T_quest_vantage"])
-        residuals = np.asarray(group["mean"]) - (local @ T[:3, :3].T + T[:3, 3])
-        norms = np.linalg.norm(residuals, axis=1)
-        event = {
-            "type": "fresh-versus-restored",
-            "operation_id": f"comparison-{len(self.contexts)}-{len(self.fresh_comparisons)}",
-            "session": self.id,
-            "context_revision": len(self.contexts),
-            "reference": deepcopy(self.reference),
-            "wallclock_ns": time.time_ns(),
-            "view_id": group["id"],
-            "site": site,
-            "record_ids": list(group["record_ids"]),
-            "clocks": deepcopy(group["clocks"]),
-            "restored_input_revision": baseline["input_revision"],
-            "baseline_reference": baseline["reference"],
-            "restored_T_quest_vantage": baseline["T_quest_vantage"],
-            "frame_continuity": baseline["frame_continuity"],
-            "rms_m": float(np.sqrt(np.mean(norms**2))),
-            "max_joint_m": float(norms.max()),
-            "mean_residual_m": residuals.mean(0).tolist(),
-            "meaning": "First complete fresh position minus frozen restored prediction, without refit. Includes tracking, shape and placement errors; not pure reset motion or independent validation.",
-        }
-        self.save_context_action(event)
-        self.fresh_comparisons[group["id"]] = event
 
     @staticmethod
     def _arm_row(r):
