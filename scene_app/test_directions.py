@@ -106,6 +106,15 @@ def test_mixed_originals_reverse_and_kind_refusal(tmp_path):
             2**60 + 2
         )
         assert view["directions"][0]["direction"] == list(rows[-2].samples[0].value)
+        query = view["directions"][0]["model_direction"]
+        assert query["state"] == "observable" and query["nullity"] == 0
+        reverse = snapshot(model, b, context=c["key"], condition="declared")
+        np.testing.assert_allclose(
+            query["covariance_rad2"],
+            reverse["directions"][0]["model_direction"]["covariance_rad2"],
+            atol=1e-9,
+        )
+        assert "model_direction" not in json.loads(a.evidence[-1])
         assert "feature/up" not in view["features"]
         assert [validation.observation(r) for r in rows] == before
         wrong = copy.deepcopy(scene)
@@ -306,20 +315,37 @@ def test_actual_axis_http_lost_ack_extension_originals_restart_and_grants(
                 runtime.ingest_webxr(canonical(changed))
             runtime.ingest_webxr(raw_b)
             state = tick(runtime, clock)
+            states["partial_direction"] = state
             assert state["posterior"]["used_count"] == 31
             b = next(
                 c for c in state["spatial"]["contexts"] if c["frame"] == "sensor/b"
             )
-            partial = runtime.spatial(
-                basis=runtime._spatial.basis_sha256,
-                context=b["key"],
-                condition="declared",
+            code, raw = request(
+                server,
+                "/spatial?"
+                + urlencode(
+                    {
+                        "basis": runtime._spatial.basis_sha256,
+                        "context": b["key"],
+                        "condition": "declared",
+                        "offset": 0,
+                    }
+                ),
             )
+            assert code == 200, raw
+            partial = json.loads(raw)
             assert (
                 partial["pose_status"]["nullity"] == 4
                 and len(partial["directions"]) == 1
                 and partial["total"] == 0
             )
+            query = partial["directions"][0]["model_direction"]
+            assert query["state"] == "observable" and query["nullity"] == 0
+            assert partial["frame_pose"] is None
+            np.testing.assert_allclose(query["mean"], [0, 1, 0], atol=1e-7)
+            assert np.linalg.eigvalsh(query["covariance_rad2"]).min() > 0
+            code, module = request(server, "/direction_view.mjs")
+            assert code == 200 and b"directionDiagram" in module
             runtime.ingest(validation.observation(rows[2]))
             states["after"] = tick(runtime, clock)
             assert states["after"]["posterior"]["used_count"] == 56
@@ -343,6 +369,9 @@ def test_actual_axis_http_lost_ack_extension_originals_restart_and_grants(
             assert recovered["pose_status"]["nullity"] == 0 and recovered["directions"][
                 0
             ]["direction"] == [0, 1, 0]
+            assert (
+                recovered["directions"][0]["model_direction"]["state"] == "observable"
+            )
             for _ in range(6):
                 states["delivered"] = tick(runtime, clock)
             originals = runtime._outbox.observations()
@@ -381,6 +410,11 @@ def test_actual_axis_http_lost_ack_extension_originals_restart_and_grants(
                 recovered["frame_pose"]["pose_covariance_left"],
                 atol=1e-9,
             )
+            np.testing.assert_allclose(
+                now["directions"][0]["model_direction"]["covariance_rad2"],
+                recovered["directions"][0]["model_direction"]["covariance_rad2"],
+                atol=1e-9,
+            )
             owner = service.connect("person/owner144")
             owner.set_log_grant(
                 client.scope, "observations", client.origin, "read", allowed=False
@@ -400,6 +434,7 @@ def test_actual_axis_http_lost_ack_extension_originals_restart_and_grants(
             {
                 "state": states["after"],
                 "allSpatial": views,
+                "partialDirection": partial,
                 "states": states,
                 "originals": [r.hex() for r in originals],
                 "profile": data["profile"],

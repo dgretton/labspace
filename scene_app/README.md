@@ -164,6 +164,34 @@ are not drawn as fake positions or translated points. Both point and direction
 originals condition the same current pose query; existing cross covariance and
 origin-contour semantics remain.
 
+**Directions in these recordings** now separates each original from its
+`model_direction`: the declared feature's joint estimate in that original's native
+reference. It can report a constrained direction while the full pose still has
+unresolved yaw or translation. All supported original points/directions and shared
+errors participate in the SAME joint solve; frame/direction cross covariance is
+retained. The query does not add a measurement, correspondence, prior or acceptance
+gate. Unknown/unused originals remain inspectable with the derived query unavailable.
+
+Choose a source or target direction to inspect three unit-sphere projections in its
+OWN native axes. Cyan is the original, gold the joint estimate, and the purple ring
+is a local one-standard-deviation angular contour. These diagrams have no position,
+metre scale or registration offset. The returned 3×2 query basis at the estimated
+mean and 2×2 angular covariance are separate from the original's measured basis and
+noise. A contour reaching the antipode is withheld rather than clipped; exact values
+remain in details. Unavailable or underconstrained direction queries withhold their
+means/contours, without hiding originals or stopping publication. The full pose still
+uses its existing observability rule. Shared XR reports original and observable joint
+direction counts; no new capture action is introduced.
+
+The result is a local nonlinear angular marginal, correlated with other queries and
+with the source observation itself. It is not independent evidence, predictive residual
+uncertainty, a normalized global directional posterior, calibrated confidence or
+gravity accuracy. It inherits the same response/model/evidence/definition/read binding
+and solver status. Permission loss, malformed replies or the existing five-second age
+bound clear this inspection. Selection changes no model or original. At most one
+private query per observed frame/feature pair is computed (bounded by the existing
+128 supported direction originals here); no new queue, schema or provider API is added.
+
 **Record the reference up axis** is an explicit foreground action, also available
 as a shared XR control after loading a profile and registering the exact current
 context. The browser must hold the actual visible `local-floor` reference object.

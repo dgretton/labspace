@@ -35,6 +35,14 @@ function validateDirections(page,ids,bindings){
   for(const k of ['origin','frame','acquisition','reference','generation'])if(r[k]!==page.context[k])throw Error('Direction context differs');
   for(let i=0;i<2;i++){const a=r.tangent_basis.map(x=>x[i]);if(Math.abs(dot(a,r.direction))>1e-10)throw Error('Direction chart is not tangent');for(let j=0;j<2;j++)if(Math.abs(dot(a,r.tangent_basis.map(x=>x[j]))-(i===j?1:0))>1e-10)throw Error('Direction chart is not orthonormal');}
   if(!Array.isArray(r.shared)||r.shared.length>16||new Set(r.shared.map(t=>t.id)).size!==r.shared.length||r.shared.some(t=>typeof t.id!=='string'||!t.id||!positive(t.covariance)||!mat(t.loading,2,t.covariance.length)))throw Error('Malformed shared direction uncertainty');
+  const q=r.model_direction;
+  if(!q||Object.keys(q).sort().join(',')!=='basis,covariance_rad2,feature,frame,mean,nullity,state,tangent_basis'||q.basis!=='joint'||q.frame!==page.context.numerical_frame||q.feature!==r.feature||!['observable','underconstrained','unavailable'].includes(q.state))throw Error('Direction query binding differs');
+  if(q.state==='observable'){
+   if(!r.used||q.nullity!==0||!finite3(q.mean)||Math.abs(dot(q.mean,q.mean)-1)>1e-10||!mat(q.tangent_basis,3,2)||!mat(q.covariance_rad2,2,2))throw Error('Malformed joint direction');
+   for(let i=0;i<2;i++){const a=q.tangent_basis.map(x=>x[i]);if(Math.abs(dot(a,q.mean))>1e-10)throw Error('Query chart is not tangent');for(let j=0;j<2;j++)if(Math.abs(dot(a,q.tangent_basis.map(x=>x[j]))-(i===j?1:0))>1e-10)throw Error('Query chart is not orthonormal');}
+   const [[a,b],[c,d]]=q.covariance_rad2,scale=Math.max(1,Math.abs(a),Math.abs(b),Math.abs(c),Math.abs(d)),tol=1e-12*scale;
+   if(Math.abs(b-c)>tol||(a+d-Math.hypot(a-d,b+c))/2< -tol)throw Error('Invalid joint angular covariance');
+  }else if(q.mean!==null||q.tangent_basis!==null||q.covariance_rad2!==null||(q.state==='unavailable'?q.nullity!==null:!r.used||![1,2].includes(q.nullity)))throw Error('Unsupported joint direction must be withheld');
   ids.add(r.id);
  }
 }

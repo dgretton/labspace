@@ -175,6 +175,31 @@ def snapshot(
         ]
     originals = [json.loads(raw) for raw in solution.evidence]
 
+    def direction_estimate(row, frame):
+        feature = model.definition["bindings"].get(row["entity"], {}).get(row["slot"])
+        estimate = result.inspect_direction(frame["numerical_frame"], feature)
+        available = row["id"] in solution.used and estimate is not None
+        nullity = (
+            len(estimate.nullspace[0])
+            if available and estimate.nullspace is not None
+            else None
+        )
+        observable = available and nullity == 0
+        return {
+            "frame": frame["numerical_frame"],
+            "feature": feature,
+            "basis": "joint",
+            "state": "observable"
+            if observable
+            else "underconstrained"
+            if nullity is not None
+            else "unavailable",
+            "nullity": nullity,
+            "mean": list(estimate.mean) if observable else None,
+            "tangent_basis": estimate.tangent_basis if observable else None,
+            "covariance_rad2": estimate.constrained_covariance if observable else None,
+        }
+
     def page(frame, start, predicted):
         rows = [
             row
@@ -190,6 +215,7 @@ def snapshot(
                 .get(row["entity"], {})
                 .get(row["slot"]),
                 waiting=dict(solution.waiting).get(row["id"]),
+                model_direction=direction_estimate(row, frame),
             )
             for row in originals
             if key(row) == frame["key"] and row.get("kind") == "unit-direction"

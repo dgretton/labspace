@@ -28,6 +28,7 @@ ASSETS.update(
         "/app.mjs": (ROOT / "app.mjs", "text/javascript"),
         "/state.mjs": (ROOT / "state.mjs", "text/javascript"),
         "/spatial.mjs": (ROOT / "spatial.mjs", "text/javascript"),
+        "/direction_view.mjs": (ROOT / "direction_view.mjs", "text/javascript"),
         "/capture.mjs": (ROOT / "capture.mjs", "text/javascript"),
         "/reference_axis.mjs": (ROOT / "reference_axis.mjs", "text/javascript"),
         "/capture_setup.mjs": (ROOT / "capture_setup.mjs", "text/javascript"),
