@@ -42,6 +42,10 @@ export class HandCapture {
   this.active=true;this.count=0;this.started=now;this.next=now;this.source=null;this.notice='Collecting original left-hand poses';this.changed();
  }
  descriptor(){return this.context&&this.profile?{frame:this.profile.frame,...this.context,group:this.profile.group,clock:this.clock}:null;}
+ descriptors(){
+  if(!this.context||!this.profiles.length)return null;
+  const seen=new Set();return this.profiles.flatMap(({profile})=>{const key=JSON.stringify([profile.frame,profile.group]);if(seen.has(key))return [];seen.add(key);return [{frame:profile.frame,...this.context,group:profile.group,clock:this.clock}];});
+ }
  matches(context,referenceSpace){const d=this.descriptor();return !!d&&this.referenceSpace===referenceSpace&&this.session?.visibilityState==='visible'&&context?.frame===d.frame&&context.reference===d.reference&&context.generation===d.generation;}
  sample(frame,referenceSpace,timestamp,now){
   if(!this.active)return;

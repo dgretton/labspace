@@ -18,6 +18,7 @@ const comparisonReplies=JSON.parse(await fs.readFile(process.argv[10],'utf8'));
 const templateReplies=JSON.parse(await fs.readFile(process.argv[11],'utf8'));
 const jointSetupReplies=JSON.parse(await fs.readFile(process.argv[12],'utf8'));
 const overlayReplies=JSON.parse(await fs.readFile(process.argv[13],'utf8'));
+const placementsSetupReplies=JSON.parse(await fs.readFile(process.argv[14],'utf8'));
 const allSpatial=[...overlayReplies.spatial,...comparisonReplies.overlays,comparisonReplies.empty_overlay,...templateReplies.spatial,...comparisonReplies.spatial,comparisonReplies.prior,...pagedReplies.pages,...Object.values(spatialReplies).flat(),...revisionReplies.spatial,...siteReplies.spatial,...captureReplies.spatial];
 const clone=structuredClone,pause=()=>new Promise(r=>setTimeout(r,5));
 const appModel=new SceneView();appModel.accept(appState,0);assert.ok(appModel.calculation(0));
@@ -439,3 +440,29 @@ profileReview.nodes.captureNext.onclick();assert.equal(profileReview.nodes.apply
 assert.equal(profileReview.requests.filter(r=>r.path==='/configuration'||r.path==='/xr-observations').length,0);
 await profileReview.nodes.exit.onclick();
 console.log('Named placement profiles: desktop/Bird choice and held-edge suppression, reference continuity, atomic loading, in-flight/active locks, explicit separate Starts, exact original profile/sample preservation and setup-review invalidation pass.');
+
+
+// One explicit setup covers the entire foreground placement bank, with one ordinary revision.
+const pd=placementsSetupReplies.proposal.descriptors[0];
+const placementSetupIds=()=>['test-acquisition187',pd.clock.replace('xr-display-',''),pd.reference,placementsSetupReplies.proposal.operation_id];
+async function preparePlacements(data=placementsSetupReplies){
+ const u=await fixture(data.states.before,placementSetupIds(),data);
+ const profiles=clone(data.profiles);
+ // Two settings for one frame/group do not invent another placement.
+ profiles.profiles.push({id:'same-placement',label:'Same placement, explicit other profile',profile:clone(profiles.profiles[0].profile)});
+ profiles.profiles.at(-1).profile.uncertainty.conditions+=' Another explicit declaration';
+ setFile(u.nodes.captureProfile,profiles);await u.nodes.captureLoad.onclick();await u.nodes.enter.onclick();
+ u.nodes.captureSceneAll.checked=true;u.nodes.captureSceneAll.onchange();
+ setFile(u.nodes.captureSceneFile,data.proposal.declaration);await u.nodes.prepareCaptureScene.onclick();return u;
+}
+const ps=await preparePlacements();assert.match(ps.nodes.captureSceneStatus.textContent,/Prepared only/);
+const pr=JSON.parse(ps.nodes.captureSceneReview.textContent);assert.deepEqual(pr.descriptors,placementsSetupReplies.proposal.descriptors);assert.deepEqual(pr.positions,placementsSetupReplies.proposal.declaration.positions);assert.equal(pr.previous_positions['position-b'],null);
+assert.equal(ps.requests.filter(r=>r.path==='/capture-scene').length,1);assert.equal(ps.requests.filter(r=>r.path==='/configuration'||r.path==='/xr-observations').length,0);
+ps.setRevisionLoss(true);await ps.nodes.applyCaptureScene.onclick();assert.match(ps.nodes.revisionAck.textContent,/unresolved/);assert.equal(ps.nodes.captureSceneAll.disabled,true);assert.equal(ps.nodes.captureNext.disabled,true);
+ps.resets.reset();await ps.nodes.retryRevision.onclick();const pposts=ps.requests.filter(r=>r.path==='/configuration');assert.equal(pposts.length,2);assert.equal(pposts[0].options.body,pposts[1].options.body);assert.deepEqual(JSON.parse(pposts[0].options.body),placementsSetupReplies.preview.request);
+assert.equal(ps.requests.filter(r=>r.path==='/xr-observations').length,0);ps.setReply(placementsSetupReplies.states.after);await ps.timers.at(-1).f();assert.match(ps.nodes.best.textContent,/Rear/);
+for(const change of [u=>{u.nodes.captureSceneAll.checked=false;u.nodes.captureSceneAll.onchange();},u=>u.nodes.captureNext.onclick(),u=>u.resets.reset(),u=>u.nodes.captureSceneFile.onchange()]){
+ const u=await preparePlacements();assert.equal(u.nodes.applyCaptureScene.disabled,false);change(u);assert.equal(u.nodes.applyCaptureScene.disabled,true);await u.nodes.applyCaptureScene.onclick();assert.equal(u.requests.filter(r=>r.path==='/configuration').length,0);
+}
+const malformedPlacementReply=clone(placementsSetupReplies);malformedPlacementReply.preview.review.descriptors.pop();const mp=await preparePlacements(malformedPlacementReply);assert.match(mp.nodes.captureSceneStatus.textContent,/differs/);assert.equal(mp.nodes.applyCaptureScene.disabled,true);assert.equal(mp.requests.filter(r=>r.path==='/configuration').length,0);
+console.log('All loaded placements -> one complete real HTTP preparation/revision, exact deduped descriptors/prior review, no implicit capture, lost-ack reset retry, profile/scope/file/reset invalidation and malformed-list refusal pass.');

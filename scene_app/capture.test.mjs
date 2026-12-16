@@ -24,6 +24,9 @@ let shift=0,missing=false,emulated=false;
 const frame={session,getJointPose(name,reference){assert.equal(reference,ref);if(missing)return null;const i=JOINTS.indexOf(name);return {transform:{position:{x:(i%5)*.01,y:Math.floor(i/5)*.013,z:(i%3)*.017+shift},orientation:{x:0,y:0,z:0,w:1}},radius:.01,emulatedPosition:emulated};}};
 const settled=async()=>{for(let i=0;i<100&&c.busy;i++)await new Promise(r=>setTimeout(r,5));assert.equal(c.busy,false);};
 c.open(session,ref);const firstContext=c.descriptor();assert.equal(c.active,false);assert(c.matches({...firstContext},ref));assert(!c.matches({...firstContext,generation:99},ref));assert(!c.matches(firstContext,{}));
+const allDescriptors=c.descriptors();assert.deepEqual(allDescriptors,[firstContext,{...firstContext,group:'position-b'}]);allDescriptors[1].group='caller-change';assert.equal(c.descriptors()[1].group,'position-b');
+const repeated=new HandCapture(send);repeated.loadProfiles({...bank,profiles:[{id:'first',label:'First',profile},{id:'same',label:'Same placement',profile},{id:'frame',label:'Another frame',profile:{...profile,frame:'other/frame'}}]},binding);
+repeated.open(session,ref);assert.equal(repeated.descriptors().length,2);assert.equal(repeated.descriptors()[0].reference,repeated.descriptors()[1].reference);assert.equal(repeated.descriptors()[0].clock,repeated.descriptors()[1].clock);repeated.close();assert.equal(repeated.descriptors(),null);
 c.sample(frame,ref,123,0);assert.equal(requests.length,0);c.start(0);assert.throws(()=>c.selectProfile('b'));c.sample(frame,ref,123.1234567,0);await settled();assert.equal(requests.length,1);assert.equal(c.saved,1);assert.equal(JSON.parse(requests[0]).sample.joints.length,25);
 c.sample(frame,ref,200,100);assert.equal(requests.length,1);c.stop();c.sample(frame,ref,800,800);assert.equal(requests.length,1);
 // New explicit placement, same actual reference; later position revises earlier site.

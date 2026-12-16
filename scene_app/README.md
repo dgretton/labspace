@@ -164,7 +164,8 @@ node --experimental-vm-modules scene_app/client.test.mjs \
   /new-test-folder/test_actual_http_comparison_re0/actual-comparison-http.json \
   /new-test-folder/test_actual_http_templates_rev1/actual-template-http.json \
   /new-test-folder/test_browser_capture_setup_rev1/actual-joint-setup-http.json \
-  /new-test-folder/test_actual_http_two_recording0/actual-overlay-http.json
+  /new-test-folder/test_actual_http_two_recording0/actual-overlay-http.json \
+  /new-test-folder/test_actual_http_prepare_apply1/actual-capture-placements-http.json
 ```
 
 Next integration work includes calibrated live sensor-model/time bindings, richer application conditions and registration across independently acquired references. Foreground capture can now display originals in its own still-live reference, as below. It does not supply those broader missing models or relationships. The reusable reasoner stays Nestbox-free. This is a continuous executable workflow, not completed headset-on autonomy, live calibration, deployment, private custody or physical verification.
@@ -723,8 +724,31 @@ actual descriptor, then supply a small explicit declaration containing only:
   meanings used by the [point model](../reconcile/POSTERIOR.md). Supply these from
   justified setup assumptions; neither a previous fit nor the headset supplies them.
 
+To prepare the complete loaded [capture placement list](#foreground-hand-capture-and-the-current-xr-reference)
+in one revision, check **Prepare all loaded capture placements**. Supply a declaration
+with `positions` and `frame_priors` instead of the single-placement shape above:
+
+- `positions`: exactly every distinct loaded group → its complete explicit position
+  declaration. Several profiles with the same group retain one modelled placement.
+- `frame_priors`: exactly every distinct loaded frame → every existing joint frame
+  hypothesis → its explicit `rotation`, `translation_mean`, `translation_covariance`.
+  Each frame must already exist in the fixed numerical definition. Sharing an actual
+  XR reference does not supply or copy a numerical pose prior.
+- For a coupled-prior scene, each position supplies only its label, and `joint_prior`
+  supplies the COMPLETE replacement table for **all resulting placements**, including
+  unchanged ones. No intermediate partial expansion or marginal-product guess occurs.
+
+The collector supplies one descriptor per distinct frame/group pair, in loaded order;
+different profile settings for the same pair do not create another placement. All
+1–8 descriptors must have the same current reference, generation and native clock.
+The preparation reviews all former/proposed positions and frame priors together and
+returns one complete ordinary scene revision. One invalid later entry refuses the
+whole preparation. Existing 8-placement/256-condition limits still apply to the full
+result, including unchanged placements and zero-prior alternatives. Multiple profiles
+do not imply segmentation, simultaneous acquisition or physical site identity.
+
 Click **Prepare model for current reference**. The server copies the current site
-profile, explicitly sets this placement and each hypothesis's selected frame prior,
+profile, explicitly sets the requested placements and each hypothesis's affected frame priors,
 then fills only the reference ID and generation from the collector descriptor.
 It validates the complete expanded model against the fixed numerical definition
 and available original evidence. It does not copy an old pose prior or create a
@@ -752,7 +776,9 @@ remains available for other point scenes.
 
 Capture must be stopped and its pending sample resolved before preparation or
 application. Applying leaves capture stopped. Reset, re-entry, a changed descriptor,
-a new model revision or a changed declaration invalidates the prepared proposal.
+a new model revision, changed declaration, setup scope or any loaded/selected capture
+profile invalidates the prepared proposal. Choosing all placements does not select a
+profile, start sampling, or change uncertainty in any profile.
 Replies taking more than5seconds are discarded. Unknown application acknowledgement
 uses the existing **Retry exact request**, even after a reference reset: that retry
 names the original proposed model and cannot retag it to the new reference. There
@@ -763,8 +789,13 @@ Python `SceneRuntime.prepare_capture_scene(value)` and protected JSON
 `POST /capture-scene` return the same complete proposal. The request has
 `format: "labspace-capture-scene-setup-v1"`, `operation_id`,
 `expected_scene_sha256`, `descriptor` (exact `frame`, `reference`, `generation`,
-`group`, `clock`) and the `declaration` above. Preparation is read-only despite
-using POST for its explicit bounded body. Request and complete preview are each
+`group`, `clock`) and the `declaration` above. For the placement-list form, use
+`format: "labspace-capture-placements-setup-v1"` with `descriptors` (a list of those
+same exact descriptor objects) instead of `descriptor`, and the batch declaration
+above. Duplicate pairs, mixed reference/generation/clock, missing or extra position
+or frame entries, and incomplete hypothesis priors refuse. The browser checks the
+entire returned descriptor list and its actual live reference object before applying
+or exporting. Preparation is read-only despite using POST for its explicit bounded body. Request and complete preview are each
 at most2MiB; no truncated model is offered. Existing revision/model/history limits
 also apply. Local-only validation is marked; a permission refusal remains latched
 through preparation and application until explicit Resume. Later evidence can
