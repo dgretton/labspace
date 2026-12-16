@@ -6,8 +6,10 @@ Numerical definitions can now be extended through the existing **Revise the scen
 model** form and protected `/configuration` route. Supply the complete scene,
 matching geometry or null, and optional complete `definition` JSON plus
 `expected_definition_sha256`. The initial application binding stays fixed; the
-active configuration reports the new definition hash. An extension adds frames
-and exact recorded-context bindings, with at most128 total numerical frames and
+active configuration reports the new definition hash. An extension adds frames,
+point or unit-direction features and exact recorded-context bindings. Adding
+features permits at most128 total numerical features; frame-only extensions retain
+larger legacy finite definitions. There are at most128 numerical frames and
 128 context bindings. Existing frame definitions/initial guesses, landmarks,
 fixed/estimated choices, gauge, epoch, model ID, calibrations and process assumptions
 must remain unchanged. Existing context bindings cannot be removed or rebound.
@@ -16,6 +18,25 @@ contexts using previous numerical frames; this check uses source identities, nev
 fits or posterior scores. Later unregistered originals may wait without blocking
 other supported data.
 No automatic frame allocation, identity pose prior or geometry migration occurs.
+
+To add a labelled point or another fiducial after startup, provide the complete
+extended definition and scene through **Revise the scene model**. Each new point
+has an explicit ID, gauge parent, metre coordinates and fixed/estimated declaration
+using the existing definition format. Coordinates of an estimated point are only
+an initial guess; they supply no measurement or prior. A fixed point is an explicit
+model assumption. Uncertainty and shared dependence come from the original
+measurements, not from copying a previous fit. Existing features cannot be removed,
+reseeded, changed in kind or switched between fixed and estimated by an extension.
+Only points and unit directions can be added through this path.
+
+The complete scene supplies group/slot correspondences to the new features. Already
+retained originals waiting for those correspondences can contribute immediately
+after revision; useful old claims continue while new claims are delivered. Adding
+unobserved estimated geometry does not itself constrain a reset pose. Another full
+labelled fiducial can improve the joint relationship when its observations provide
+information. No complete-delivery, fit or confidence gate is added. Capture remains
+stopped after Apply. The known capture setup helper can then bind loaded profiles
+to these features; it never creates geometry implicitly.
 
 The complete extension and scene revision are one durable journal event before
 acknowledgement. Exact manual retry recovers the original acknowledgement after a
@@ -137,8 +158,8 @@ vector is estimated unless explicitly fixed; an initial vector is a numerical
 seed, not a gravity prior. A floor/deck is not assumed level. The ordinary durable
 configuration revision can append new direction features and frame/context rows,
 while retaining every old feature, fixed/estimated choice, pose initialization,
-process assumption and original. Only new unit directions are allowed by this
-feature extension; existing geometry cannot be replaced. New claims are projected
+process assumption and original. New point features can also be appended through
+the same revision; existing geometry cannot be replaced. New claims are projected
 from originals at the new exact definition hash, with partial leased publication.
 Lost acknowledgements, INITIAL-file reconstruction, grant refusal and exact manual
 retry use the existing journal and queue paths.
@@ -1094,7 +1115,7 @@ Hand and axis profiles may deliberately name the same new frame; they then share
 one registered pose. Every hand descriptor has all 25 canonical joint slots; an axis
 descriptor has its one supplied slot. Axis setup requires the mixed known-spatial
 scene format. Their feature kinds must match. Features must
-already exist in the definition; adding geometry or a new direction feature uses
+already exist in the definition; appending points or directions uses
 the complete configuration form first. Axis uncertainty remains in its separate
 explicit profile and is checked on original ingress.
 

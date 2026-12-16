@@ -52,7 +52,7 @@ def request(value):
 
 
 def extend_definition(previous, value):
-    """Append poses, context bindings and directions; preserve all old assumptions."""
+    """Append poses, contexts and spatial features; preserve all old assumptions."""
     if "definition" not in value:
         return previous
     if hashlib.sha256(previous).hexdigest() != value["expected_definition_sha256"]:
@@ -91,13 +91,13 @@ def extend_definition(previous, value):
         or new_fixed & old_features.keys() != old_fixed
         or any(
             pb.Landmark.FromString(bytes.fromhex(raw)).kind
-            != pb.Landmark.UNIT_DIRECTION
+            not in (pb.Landmark.POINT, pb.Landmark.UNIT_DIRECTION)
             for name, raw in new_features.items()
             if name not in old_features
         )
     ):
         raise ValueError(
-            "Extension preserves old features/fixed choices and only adds unit directions (128 total)"
+            "Extension preserves old features/fixed choices and only adds points or unit directions (128 total)"
         )
 
     def frames(document):
