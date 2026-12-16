@@ -47,7 +47,7 @@ export class HandCapture {
   if(!this.context||!this.profiles.length)return null;
   const seen=new Set();return this.profiles.flatMap(({profile})=>{const key=JSON.stringify([profile.frame,profile.group]);if(seen.has(key))return [];seen.add(key);return [{frame:profile.frame,...this.context,group:profile.group,clock:this.clock}];});
  }
- matches(context,referenceSpace){const d=this.descriptor();return !!d&&this.referenceSpace===referenceSpace&&this.session?.visibilityState==='visible'&&context?.frame===d.frame&&context.reference===d.reference&&context.generation===d.generation;}
+ matches(context,referenceSpace){const d=this.descriptor();return !!d&&this.referenceSpace===referenceSpace&&this.session?.visibilityState==='visible'&&context?.frame===d.frame&&context.reference===d.reference&&context.generation===d.generation&&(context.origin===undefined||(context.origin===this.recordedContext().origin&&context.acquisition===this.acquisition));}
  sample(frame,referenceSpace,timestamp,now){
   if(!this.active)return;
   if(frame.session!==this.session||referenceSpace!==this.referenceSpace||this.session.visibilityState!=='visible'){this.stop('Capture stopped: reference or visibility changed');return;}

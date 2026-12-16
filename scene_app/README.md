@@ -37,17 +37,90 @@ stopped after application and never retries automatically. A pending old sample
 still retains its original context and can be retried exactly against its retained
 registration. Files/profiles are caller-owned; none are installed automatically.
 
-The generic join can also resolve historical observations that reused a native
-frame name, without rewriting original bytes. **The current finite scene policy
-does not yet consume such remappings**: it explicitly refuses nonidentity frame
-bindings. Its finite rotations, translation priors and normalized alternative
-probabilities remain unchanged. General arbitrary-reset recovery in this app still
-needs the explicit continuous-pose policy and spatial presentation; direction
-measurements remain separate pending work. Definition extension is the durable
-foundation for that work, not a claim of measured registration or completed reset
-recovery. The demo's separately delivered joint recovery is unchanged.
+The generic join resolves historical observations that reused a native frame name,
+without rewriting original bytes. The explicit **known-point continuous policy**
+now uses those source-qualified bindings in the running application. The existing
+finite point scene remains supported with its original normalized probabilities;
+it still requires identity native-to-numerical frame bindings. Gravity/direction
+measurements remain pending. The demo's separate joint recovery is unchanged.
 
-The supported model is still the explicitly configured finite [point scene](../reconcile_plugins/point_scene.py). This is an integration of that model, not automatic discovery of every lab condition or a calibrated live hand sensor model. It does not infer absence, contact, dropout, physical frame continuity, or sensor noise. No device is captured or controlled by starting the application or opening its view.
+## Known correspondences and continuous reset poses
+
+Select this profile with a complete scene declaration at startup or through the
+ordinary durable revision form:
+
+```json
+{
+  "format": "labspace-known-point-scene-v1",
+  "id": "explicit-lab-correspondences",
+  "bindings": {"named-placement": {"wrist": "feature/wrist", "index-tip": "feature/index-tip"}}
+}
+```
+
+Every group/slot mapping is an explicit identity assumption. This example only
+illustrates the format; two points do not determine a full pose. Supply all actual
+labelled fiducial points and an explicit spatial-definition v5 with registered
+contexts, gauge, numerical initial guesses and fixed/estimated point geometry.
+No pose prior, identity transform, noise, clock relationship or feature identity
+is generated. Existing definition-extension rules still preserve all old geometry,
+fixed/estimated choices and initial guesses. Switching from a fixed finite model
+does not silently make its geometry uncertain.
+
+Each registered original context has its own continuous pose. Contexts include
+origin, native frame, acquisition/session, reference and generation. Reused native
+names stay exact in originals and resolve only through the explicit table. A new
+collector frame must be registered before capture, using the existing profile and
+complete definition form. The finite-site capture-setup helper remains specific
+to finite site declarations; known-point setup uses the complete configuration.
+
+Known correspondences produce claims immediately, even for a single point or
+while other claims are undelivered. Claim eligibility never runs or reads a pose
+solve. The independent declaration module has no Nestbox dependency. Its application
+adapter uses the existing generic spatial graph for an ephemeral **joint** solve
+from all currently supported original points, including owned pending originals.
+Estimated geometry and explicit shared errors retain their joint dependence.
+One new noncollinear full fiducial may constrain a reset pose through geometry
+also observed before reset. More evidence can refine it. Exact fixed independent
+geometry need not make an old pose informative about a new one. This is a local
+nonlinear estimate, not a physical-accuracy or calibrated-confidence guarantee.
+
+The spatial route computes that joint geometry on demand. It may reuse the
+calculation only for identical original bytes, model and numerical definition.
+It never uses a prior fit as an initialization, prior, extra observation or gate.
+The ordinary downstream estimate remains separately visible and still requires
+its original mapped-time rules. The local static calculation uses the declared
+epoch's start as an **algebraic solver slot only**; original native/mapped clocks
+are neither rewritten nor mapped. No acquisition age is inferred from that slot.
+Temporal processes and nonstatic numerical frames are refused by this profile.
+
+The existing desktop/shared XR renderer shows declared correspondences without
+alternative percentages. Each source page retains original coordinates, context,
+source IDs and exact integer native time. Relative projection and optional target
+page use the same joint solve, including cross covariance. A 6x6 left-tangent pose
+covariance is separate from the 3x3 covariance of the transformed origin; the
+latter includes rotation/translation cross terms. The purple contour is drawn at
+that origin, **not** as a predictive envelope around a selected point. Underconstrained
+absolute geometry is withheld while originals and declared claims remain usable.
+An estimated feature glyph is shown only when an original observes it from a
+gauge-observable frame; otherwise its declared correspondence remains visible
+without a predicted point. This conservative display rule does not exclude any
+measurement or delay claims or the joint pose answer.
+An observable relative relationship can still project two recordings when their
+shared relationship to the gauge is unconstrained. Unobserved/unregistered or
+underconstrained comparisons refuse rather than substitute identity. Current XR
+placement additionally matches the original origin/acquisition and actual live
+reference object; historical reuse cannot pass by matching a frame label alone.
+
+Bounds for this profile:1–16 registered contexts,1–128 groups with1–128 slots each,
+128 total numerical point landmarks,10,000 supported point slots,128 shared-error
+dimensions,2MiB declaration/definition and64MiB original evidence. The existing
+iteration setting (default100,0–1000), revision, queue, page (256 per recording),
+response and authorization limits remain. No pruning or frame recycling. A solve
+can block the single application owner and exceed HTTP deadlines. No heap, latency,
+disk, power-loss, global convergence or physical readiness guarantee is implied.
+This profile does not score arbitrary alternatives; those require a justified
+normalized model such as the existing finite policy. Direction support is separate
+work; no headset gravity, noise or time settings are installed here.
 
 ## Start and resume
 
@@ -73,7 +146,7 @@ The trusted local setup factory takes no arguments and returns exactly:
 
 Setup supplies the existing `CorrespondenceClient` and actual enrollment/grants; it must not capture, command instruments or silently provision permissions. There is no default authority, historical database, fixed epoch, second application client, application channel access or fake scene. If the factory itself needs an unavailable authority to construct its connection, startup fails visibly; it is not a deferred authentication service. An already constructed client can enter the runtime while the authority is offline.
 
-The initial scene and exact spatial definition are read at startup, at most 2 MiB each. The point model's static fixed features must exactly match the definition's gauge-frame landmarks, with declared frames and rotations. The standalone model's moving features are not silently projected as static landmarks. Restart with the same directory and exact **initial** configuration; accepted scene revisions reconstruct from the journal. A different initial scene/definition/node/domain refuses before the observation queue opens. An initialized application with a missing queue or missing binding refuses rather than starting fresh. No implicit model migration or source-directory scan is performed.
+The initial scene and exact spatial definition are read at startup, at most 2 MiB each. The finite point model's static fixed features must exactly match the definition's gauge-frame landmarks, with declared frames and rotations. The standalone model's moving features are not silently projected as static landmarks. Restart with the same directory and exact **initial** configuration; accepted scene revisions reconstruct from the journal. A different initial scene/definition/node/domain refuses before the observation queue opens. An initialized application with a missing queue or missing binding refuses rather than starting fresh. No implicit model migration or source-directory scan is performed.
 
 The existing `Journal` stores the exact initial configuration hashes, initialization marker and explicit scene revisions in `binding.jsonl`; the existing `ObservationOutbox` stores original measurements in `observations.sqlite`. Both hold writer ownership. All retained observation bytes/checksums validate on open and before steps, including acknowledged entries. No posterior, remote-read or solver-result cache is persisted. Do not open a historical authority DB as an application queue. One serialized writer per node/domain remains required, including other applications outside this directory.
 

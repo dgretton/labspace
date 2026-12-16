@@ -17,7 +17,7 @@ function renderCapture(){ renderCaptureSetup();const choices=capture.choices();o
 const conditionLabel=(p,id)=>p?.interpretation.condition_labels?.[id]??id;
 function renderSpatial(){
  const now=performance.now(),v=spatial.current(state,now);orbit.update(v,spatial.selected);
- $('spatialStatus').textContent=v?`${v.context.frame} · reference ${v.context.reference} / ${v.context.generation} · ${v.condition} ${(v.probability*100).toFixed(2)}% · points ${v.points.length?v.offset+1:0}-${v.offset+v.points.length} of ${v.total}${v.frame_pose?' · '+v.frame_pose.basis+' geometry':' · no model frame; original points only'}`:spatial.error||'Waiting for current spatial evidence';
+ $('spatialStatus').textContent=v?`${v.context.frame} · reference ${v.context.reference} / ${v.context.generation} · ${v.policy==='known-continuous'?'declared correspondences · '+v.pose_status.state:v.condition+' '+(v.probability*100).toFixed(2)+'%'} · points ${v.points.length?v.offset+1:0}-${v.offset+v.points.length} of ${v.total}${v.frame_pose?' · '+v.frame_pose.basis+' geometry':' · no model frame; original points only'}`:spatial.error||'Waiting for current spatial evidence';
  if(v?.projection)$('spatialStatus').textContent+=` → ${v.projection.target.frame} / ${v.projection.target.reference} / ${v.projection.target.generation} · model-derived comparison (${v.projection.source_basis} → ${v.projection.target_basis})`;
  if(v?.overlay)$('spatialStatus').textContent+=` · target originals ${v.overlay.points.length?v.overlay.offset+1:0}-${v.overlay.offset+v.overlay.points.length} of ${v.overlay.total}`;
  $('overlayTarget').checked=overlayChoice;$('overlayTarget').disabled=!targetChoice||targetChoice===contextChoice;

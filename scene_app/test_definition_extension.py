@@ -280,8 +280,9 @@ def test_http_extension_lost_ack_outage_restart_and_grant_latch(tmp_path, monkey
     )
 
 
+@pytest.mark.parametrize("known", [False, True])
 def test_future_capture_requires_exact_registration_before_queue_acceptance(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, known
 ):
     from observation_ingest.test_delivery import setup
     from observation_ingest.webxr import observation
@@ -298,6 +299,14 @@ def test_future_capture_requires_exact_registration_before_queue_acceptance(
         args, raws, _clock = capture_configured(
             client, tmp_path / "capture-app", samples
         )
+        if known:
+            args["scene"] = {
+                "format": "labspace-known-point-scene-v1",
+                "id": "explicit-capture191",
+                "bindings": copy.deepcopy(
+                    next(iter(args["scene"]["conditions"].values()))["bindings"]
+                ),
+            }
         _, original = observation(raws[0], origin=client.origin, scope=client.scope)
         graph = SpatialGraph.from_definition(args["definition"])
         graph.bind_reference_frames(
@@ -344,11 +353,12 @@ def test_future_capture_requires_exact_registration_before_queue_acceptance(
             graph.seal_private_history()
             scene = copy.deepcopy(args["scene"])
             # This fixture supplies explicit finite pose priors; production does not copy them.
-            scene.pop("site_profile")
-            for condition in scene["conditions"].values():
-                pose = copy.deepcopy(condition["frames"]["sensor/frame"])
-                pose.update(reference=new_original.reference, generation=1)
-                condition["frames"]["sensor/new"] = pose
+            if not known:
+                scene.pop("site_profile")
+                for condition in scene["conditions"].values():
+                    pose = copy.deepcopy(condition["frames"]["sensor/frame"])
+                    pose.update(reference=new_original.reference, generation=1)
+                    condition["frames"]["sensor/new"] = pose
             value = extension(runtime, scene, raw_definition)
             runtime.revise_scene(value)
             assert runtime.ingest_webxr(canonical(future))["added"]

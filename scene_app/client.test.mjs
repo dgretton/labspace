@@ -399,7 +399,7 @@ setFile(placements.nodes.captureProfile,bank186);await placements.nodes.captureL
 assert.equal(placements.nodes.captureChoice.value,'a');assert.equal(placements.nodes.captureNext.disabled,false);
 await placements.nodes.enter.onclick();const descriptor186=JSON.parse(placements.nodes.captureContext.textContent);
 placements.nodes.captureChoice.value='b';placements.nodes.captureChoice.onchange();
-assert.deepEqual(JSON.parse(placements.nodes.captureContext.textContent),{...descriptor186,group:'position-b'});
+assert.deepEqual(JSON.parse(placements.nodes.captureContext.textContent),{...descriptor186,descriptor:{...descriptor186.descriptor,group:'position-b'}});
 assert.equal(placements.nodes.captureStop.disabled,true);assert.equal(placements.requests.filter(r=>r.options.method==='POST').length,0);
 placements.nodes.captureNext.onclick();assert.equal(placements.nodes.captureChoice.value,'a');
 placements.xr.inputSources=[rightHand];

@@ -270,7 +270,9 @@ class PointSceneSelection:
             tuple(sorted(selected)),
             canonical(
                 {
-                    "profile": "point-scene-selection-v1",
+                    "profile": getattr(
+                        self, "selection_profile", "point-scene-selection-v1"
+                    ),
                     "model": posterior.model_sha256,
                     "basis": posterior.basis_sha256,
                     "best": posterior.best,
@@ -278,7 +280,11 @@ class PointSceneSelection:
                     "waiting": len(posterior.waiting),
                     "unsupported": len(unsupported),
                     "undelivered": len(desired) - len(selected),
-                    "meaning": "Best-effort provisional joint interpretation",
+                    "meaning": getattr(
+                        self,
+                        "selection_meaning",
+                        "Best-effort provisional joint interpretation",
+                    ),
                 }
             ).decode(),
         )

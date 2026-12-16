@@ -73,6 +73,10 @@ def frame_key(frame, reference, generation):
 
 
 def contexts(model, posterior):
+    if model.definition.get("format") == "labspace-known-point-scene-v1":
+        from scene_app.known_spatial import contexts as known_contexts
+
+        return known_contexts(posterior)
     values = {}
     for raw in posterior.evidence:
         row = json.loads(raw)
@@ -119,6 +123,19 @@ def snapshot(
     target_offset=None,
 ):
     """Page original points, but condition on ALL supported evidence in the model."""
+    if model.definition.get("format") == "labspace-known-point-scene-v1":
+        from scene_app.known_spatial import snapshot as known_snapshot
+
+        return known_snapshot(
+            model,
+            posterior,
+            context=context,
+            condition=condition,
+            offset=offset,
+            geometry=geometry,
+            target=target,
+            target_offset=target_offset,
+        )
     if type(offset) is not int or offset < 0 or offset > 10000:
         raise ValueError("Bounded point page required")
     if target_offset is not None and (

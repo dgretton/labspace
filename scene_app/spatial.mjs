@@ -3,6 +3,16 @@ const finite3=v=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite);
 const hash=v=>typeof v==='string'&&/^[0-9a-f]{64}$/.test(v);
 const add=(a,b)=>a.map((x,i)=>x+b[i]),sub=(a,b)=>a.map((x,i)=>x-b[i]),mul=(a,s)=>a.map(x=>x*s),dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0);
 const matrix=v=>Array.isArray(v)&&v.length===3&&v.every(finite3);
+function jointPose(p){
+ const C=p?.pose_covariance_left,R=p?.rotation,t=p?.translation_mean,A=p?.translation_axes,T=p?.translation_covariance;
+ if(!Array.isArray(C)||C.length!==6||C.some(row=>!Array.isArray(row)||row.length!==6||!row.every(Number.isFinite))||!matrix(R)||!finite3(t)||!matrix(T)||!matrix(A))throw Error('Malformed joint pose');
+ const work=C.map(row=>[...row]),scale=Math.max(1,...C.flat().map(Math.abs)),tol=1e-12*scale;
+ for(let i=0;i<6;i++)for(let j=0;j<6;j++)if(Math.abs(C[i][j]-C[j][i])>tol)throw Error('Asymmetric joint covariance');
+ for(let i=0;i<6;i++){if(work[i][i]<-tol)throw Error('Indefinite joint covariance');if(work[i][i]<=tol){if(work[i].slice(i+1).some(x=>Math.abs(x)>tol))throw Error('Invalid null covariance');continue;}for(let j=i+1;j<6;j++)for(let k=i+1;k<6;k++)work[j][k]-=work[j][i]*work[i][k]/work[i][i];}
+ const [x,y,z]=t,J=[[0,z,-y,1,0,0],[-z,0,x,0,1,0],[y,-x,0,0,0,1]];
+ for(let i=0;i<3;i++)for(let j=0;j<3;j++){const predicted=J[i].reduce((s,a,k)=>s+a*C[k].reduce((q,b,l)=>q+b*J[j][l],0),0);if(Math.abs(predicted-T[i][j])>1e-10*scale||Math.abs(T[i][j]-A.reduce((s,a)=>s+a[i]*a[j],0))>1e-10*scale||Math.abs(dot(R[i],R[j])-(i===j?1:0))>1e-8)throw Error('Joint pose covariance or rotation differs');}
+ const det=R[0][0]*(R[1][1]*R[2][2]-R[1][2]*R[2][1])-R[0][1]*(R[1][0]*R[2][2]-R[1][2]*R[2][0])+R[0][2]*(R[1][0]*R[2][1]-R[1][1]*R[2][0]);if(Math.abs(det-1)>1e-8)throw Error('Improper joint pose');
+}
 const rotate=(r,p)=>r.map(row=>dot(row,p));
 export const displayContext=value=>value?.projection?.target??value?.context;
 export const displayPoint=(value,p)=>value?.projection?add(rotate(value.projection.rotation,p),value.projection.translation_mean):p;
@@ -11,21 +21,22 @@ export function displayedOriginals(value){
  if(!value)return [];
  return [...value.points.map(row=>({row,context:value.context,point:displayPoint(value,row.point),predicted:row.predicted?displayPoint(value,row.predicted):null,projected:!!value.projection})),...(value.overlay?.points??[]).map(row=>({row,context:value.overlay.context,point:row.point,predicted:row.predicted,projected:false}))];
 }
-function validatePage(page,features,ids){
+function validatePage(page,features,ids,bindings=null){
  if(!page||!Array.isArray(page.points)||page.points.length>256||!Number.isInteger(page.offset)||page.offset<0||!Number.isInteger(page.total)||page.total!==page.context.count||page.total>10000||page.offset>page.total||(page.offset>0&&page.offset===page.total)||page.points.length!==Math.min(256,page.total-page.offset)||page.next_offset!==(page.offset+page.points.length<page.total?page.offset+page.points.length:null))throw Error('Malformed spatial page');
- for(const r of page.points){if(!r.id||ids.has(r.id)||!finite3(r.point)||(r.predicted!==null&&!finite3(r.predicted))||typeof r.used!=='boolean'||typeof r.clock!=='string'||typeof r.time_ns!=='string'||!Array.isArray(r.sources)||typeof r.entity!=='string'||typeof r.slot!=='string'||(r.used&&(!r.feature||!features[r.feature])))throw Error('Malformed original point');ids.add(r.id);}
+ for(const r of page.points){if(!r.id||ids.has(r.id)||!finite3(r.point)||(r.predicted!==null&&!finite3(r.predicted))||typeof r.used!=='boolean'||typeof r.clock!=='string'||typeof r.time_ns!=='string'||!Array.isArray(r.sources)||typeof r.entity!=='string'||typeof r.slot!=='string'||(r.used&&(!r.feature||(bindings?bindings[r.entity]?.[r.slot]!==r.feature:!features[r.feature]))))throw Error('Malformed original point');ids.add(r.id);}
 }
 export class SpatialView {
  constructor(){this.value=null;this.received=0;this.duration=0;this.error='';this.selected=null;}
  clear(reason=''){this.value=null;this.error=reason;}
  accept(value,state,now,duration){
-  const p=state.posterior(now),s=state.value?.spatial;
-  if(!p||s?.state!=='available'||value?.format!=='labspace-spatial-scene-v1'||JSON.stringify(value.binding)!==JSON.stringify(state.value.binding)||value.basis_sha256!==p.basis_sha256||value.model_sha256!==p.model_sha256||!hash(value.context?.key)||!s.contexts.some(c=>JSON.stringify(c)===JSON.stringify(value.context))||value.geometry_sha256!==s.geometry_sha256||!Object.hasOwn(p.probabilities,value.condition)||value.probability!==p.probabilities[value.condition]||value.best!==p.best)throw Error('Spatial evidence binding differs');
+  const p=state.posterior(now),s=state.value?.spatial,known=p?.interpretation.kind==='known-continuous';
+  if(!p||s?.state!=='available'||value?.format!=='labspace-spatial-scene-v1'||JSON.stringify(value.binding)!==JSON.stringify(state.value.binding)||value.basis_sha256!==p.basis_sha256||value.model_sha256!==p.model_sha256||!hash(value.context?.key)||!s.contexts.some(c=>JSON.stringify(c)===JSON.stringify(value.context))||value.geometry_sha256!==s.geometry_sha256||(known?(value.policy!=='known-continuous'||value.condition!=='declared'||value.probability!==null):(!Object.hasOwn(p.probabilities,value.condition)||value.probability!==p.probabilities[value.condition]))||value.best!==p.best)throw Error('Spatial evidence binding differs');
   if(Object.keys(value.features??{}).length>1024||!Array.isArray(value.objects)||value.objects.length>128)throw Error('Malformed spatial bounds');
-  const ids=new Set();validatePage(value,value.features,ids);
+  if(known){if(!value.pose_status||!(value.pose_status.nullity===null||Number.isInteger(value.pose_status.nullity)&&value.pose_status.nullity>=0&&value.pose_status.nullity<=6)||typeof value.pose_status.state!=='string')throw Error('Malformed observability');if(value.frame_pose){if(value.pose_status.nullity!==0||value.frame_pose.basis!=='joint')throw Error('Underconstrained joint geometry');jointPose(value.frame_pose);}if(value.projection)jointPose(value.projection);}
+  const ids=new Set(),bindings=known?p.interpretation.bindings:null;validatePage(value,value.features,ids,bindings);
   if(value.overlay!==null&&value.overlay!==undefined){
    if(!value.projection||value.overlay.context?.key===value.context.key||JSON.stringify(value.overlay.context)!==JSON.stringify(value.projection.target))throw Error('Overlay reference differs');
-   validatePage(value.overlay,value.features,ids);
+   validatePage(value.overlay,value.features,ids,bindings);
   }
   if(Object.values(value.features).some(v=>!finite3(v)))throw Error('Malformed scene features');
   let count=0;for(const obj of value.objects){if(!obj.id||typeof obj.label!=='string'||typeof obj.provenance!=='string'||!Array.isArray(obj.segments))throw Error('Malformed scene object');count+=obj.segments.length;for(const line of obj.segments)if(!Array.isArray(line)||line.length!==2||!line.every(finite3))throw Error('Malformed object segment');}if(count>4096)throw Error('Object expansion exceeded');
@@ -33,7 +44,7 @@ export class SpatialView {
   else if(Object.keys(value.features).length||value.objects.length||value.points.some(p=>p.predicted!==null))throw Error('Unbound context has projected geometry');
   if(value.projection){
    const r=value.projection,R=r.rotation,C=r.translation_covariance,A=r.translation_axes;
-   if(!value.frame_pose||!s.contexts.some(c=>JSON.stringify(c)===JSON.stringify(r.target))||!matrix(R)||!matrix(C)||!matrix(A)||!matrix(r.source_target_covariance)||!finite3(r.translation_mean)||!['prior','conditioned'].includes(r.source_basis)||!['prior','conditioned'].includes(r.target_basis)||r.source_basis!==value.frame_pose.basis)throw Error('Malformed reference comparison');
+   if((!known&&!value.frame_pose)||!s.contexts.some(c=>JSON.stringify(c)===JSON.stringify(r.target))||!matrix(R)||!matrix(C)||!matrix(A)||(!known&&!matrix(r.source_target_covariance))||!finite3(r.translation_mean)||!(known?['joint']:['prior','conditioned']).includes(r.source_basis)||!(known?['joint']:['prior','conditioned']).includes(r.target_basis)||(value.frame_pose&&r.source_basis!==value.frame_pose.basis))throw Error('Malformed reference comparison');
    const det=R[0][0]*(R[1][1]*R[2][2]-R[1][2]*R[2][1])-R[0][1]*(R[1][0]*R[2][2]-R[1][2]*R[2][0])+R[0][2]*(R[1][0]*R[2][1]-R[1][1]*R[2][0]);
    if(Math.abs(det-1)>1e-8)throw Error('Comparison rotation is not proper');
    for(let i=0;i<3;i++)for(let j=0;j<3;j++)if(Math.abs(dot(R[i],R[j])-(i===j?1:0))>1e-8||Math.abs(C[i][j]-C[j][i])>1e-10||Math.abs(C[i][j]-A.reduce((sum,axis)=>sum+axis[i]*axis[j],0))>1e-10*Math.max(1,Math.abs(C[i][j])))throw Error('Malformed comparison covariance or rotation');
@@ -52,7 +63,7 @@ export function geometry(value,selected=null){
  const originals=displayedOriginals(value),chosen=originals.find(p=>p.row.id===selected);
  for(const projected of [false,true])for(const used of [false,true])groups.push({color:!used?[.5,.55,.6,1]:projected?[1,.55,.2,1]:[.2,.8,1,1],vertices:originals.filter(p=>p.projected===projected&&p.row.used===used&&p.row.id!==selected).flatMap(p=>cross(p.point,.006))});
  if(chosen){groups.push({color:[1,1,.45,1],vertices:cross(chosen.point,.015)});markers.push({point_m:chosen.point,label:chosen.row.entity+' / '+chosen.row.slot});if(chosen.predicted){groups.push({color:[1,.45,.85,1],vertices:[...chosen.point,...chosen.predicted]});markers.push({point_m:chosen.predicted,label:chosen.row.feature});}}
- const fallback=Object.values(value.features)[0],at=chosen?.predicted??(fallback?displayPoint(value,fallback):null),axes=value.projection?.translation_axes??value.frame_pose?.translation_axes;
+ const fallback=Object.values(value.features)[0],at=value.policy==='known-continuous'?(value.projection?.translation_mean??value.frame_pose?.translation_mean):chosen?.predicted??(fallback?displayPoint(value,fallback):null),axes=value.projection?.translation_axes??value.frame_pose?.translation_axes;
  if(at&&axes){const vertices=[];for(const [a,b] of [[0,1],[1,2],[2,0]])for(let j=0;j<40;j++)for(const angle of [j/40*Math.PI*2,(j+1)/40*Math.PI*2])vertices.push(...add(at,add(mul(axes[a],Math.cos(angle)),mul(axes[b],Math.sin(angle)))));groups.push({color:[.6,.45,.85,1],vertices});}
  return {geometry:groups.filter(g=>g.vertices.length),markers};
 }

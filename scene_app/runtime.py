@@ -14,6 +14,9 @@ from observation_ingest import ObservationOutbox
 from reconcile import Journal
 from reconcile.core import canonical
 from reconcile_plugins.inputs import InputReader
+from reconcile_plugins.known_point_selection import KnownPointSelection
+from reconcile_plugins.known_points import FORMAT as KNOWN_FORMAT
+from reconcile_plugins.known_points import KnownPoints
 from reconcile_plugins.point_scene import PointSceneModel
 from reconcile_plugins.point_scene_selection import PointSceneSelection
 from reconcile_plugins.selection import SelectionReconciler
@@ -59,15 +62,29 @@ class SceneRuntime:
             or not 0 < maximum_age <= 60
         ):
             raise ValueError("Bounded delivery and age settings required")
-        self._model = PointSceneModel(scene)
+        self._model = (
+            KnownPoints(scene)
+            if scene.get("format") == KNOWN_FORMAT
+            else PointSceneModel(scene)
+        )
+        self._max_iterations = max_iterations
         self._definition = definition
         self._geometry = geometry_config(geometry, scene, definition)
         self._spatial = None
-        self._policy = PointSceneSelection(
+        self._policy = (
+            KnownPointSelection
+            if isinstance(self._model, KnownPoints)
+            else PointSceneSelection
+        )(
             self._model,
             definition,
             domain=client.scope,
             author=client.origin,
+            **(
+                {"max_iterations": max_iterations}
+                if isinstance(self._model, KnownPoints)
+                else {}
+            ),
         )
         self._estimate = EstimateInspection(
             definition, max_iterations=max_iterations, clock=clock
@@ -233,7 +250,13 @@ class SceneRuntime:
             inputs, local_observations=local
         )
         interpretation = self._model.interpretation(posterior)
-        self._spatial = posterior
+        # Reuse a current ephemeral calculation only for exactly identical original
+        # evidence/model/definition; never use it as a seed, prior or claim gate.
+        if (
+            self._spatial is None
+            or self._spatial.basis_sha256 != posterior.basis_sha256
+        ):
+            self._spatial = posterior
         self._uses_remote = inputs is not EMPTY
         self._posterior = {
             "state": posterior.state,
@@ -255,14 +278,32 @@ class SceneRuntime:
             else "local-only",
             "input_sha256": inputs.content_sha256 if self._uses_remote else None,
             "inference_seconds": max(0.0, self._clock() - began),
-            "meaning": "Provisional interpretation conditional on the declared model; not physical confidence",
+            "meaning": "Explicit declared correspondences; local nonlinear pose geometry is separate from selection, with no inferred alternative probabilities"
+            if isinstance(self._model, KnownPoints)
+            else "Provisional interpretation conditional on the declared model; not physical confidence",
         }
 
     def _build_configuration(self, value):
         definition = configuration.extend_definition(self._definition, value)
-        model = PointSceneModel(value["scene"])
-        policy = PointSceneSelection(
-            model, definition, domain=self._scope, author=self._origin
+        model = (
+            KnownPoints(value["scene"])
+            if value["scene"].get("format") == KNOWN_FORMAT
+            else PointSceneModel(value["scene"])
+        )
+        policy = (
+            KnownPointSelection
+            if isinstance(model, KnownPoints)
+            else PointSceneSelection
+        )(
+            model,
+            definition,
+            domain=self._scope,
+            author=self._origin,
+            **(
+                {"max_iterations": self._max_iterations}
+                if isinstance(model, KnownPoints)
+                else {}
+            ),
         )
         geometry = geometry_config(value["geometry"], value["scene"], definition)
         return model, policy, geometry, definition
